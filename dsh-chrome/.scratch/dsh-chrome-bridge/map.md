@@ -25,16 +25,11 @@
 - [本地桥传输、配对与安全](issues/04-transport-pairing-security.md)：按 Codex 改为 native messaging host + user-only UDS（无 TCP 端口、无 6 位配对码）；`allowed_origins` + 固定扩展 ID + 0700/0600 socket；每个 profile 一个 browserId；首调失败 2s 重试一次→诊断→新绑定，不重放写操作。
 - [DSH 接入与审批钩子调研](issues/01-dsh-integration-hooks.md)：一个 Host-only bundle 用 `ctx.tools.register` 原生 `chrome_*` 工具（不走 browserUse/MCP）；审批 choke point 是 `tools/pre-execute` + `guard` 兜底；四选项走 `ctx.userQuestions.ask`、高风险每次走 `ctx.approval`；v1 不对 subagent 暴露；状态用 `storageDomain` + `tool/result.meta`。
 - [DSH 接入形态与工具生命周期](issues/03-dsh-integration-shape.md)：主 Session 自动可见 `chrome_*`、子 Agent 不可见；共享 bridge，多 Session 各自拥有 tab（同 tab 写串行）；重启/恢复 fail-closed，激活即生效；站点 grant 用 DSH profile 级持久化，Allow once 仅当次。
+- [扩展控制面与能力开关](issues/05-control-surface-capabilities.md)：CDP 主干 + 扩展 API，v1 无 content script；核心读/交互默认开，history/上传/下载/JS/完整 CDP 各自默认关；高风险开关在扩展 popup（profile 级）+ 每次仍确认；可 claim/新建 tab，turn 结束清未标记的自建 tab；严格站点默认。
 
 ## Not yet specified
 
-- 规格文档的最终路径、章节结构与评审流程（等最终汇编票据）
-- 审批提示的具体 UI 形态与站点管理的最小入口（等 DSH 钩子调研的结论）
-- 历史/下载/上传/JS/CDP 的默认开关、作用域与撤销细节（等控制面与权限票据）
-- 扩展与本机桥的打包、安装、升级与卸载方式（等传输票据）
-- 每个 Session 的 tab group/标签归属与回收、断连重连和状态展示（等接入形态/控制面票据）
-- token 成本与工具结果截断策略（等工具面票据）
-- 是否需要独立原型验证审批 UX（等 DSH 钩子调研后判断）
+（暂无。剩余待决事项都在 open tickets 中。）
 
 ## Out of scope
 
