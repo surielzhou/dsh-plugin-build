@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Controls test page</title>
+</head>
+<body>
+  <h1>Controls test page</h1>
+  <label>Color
+    <select id="color" aria-label="Color">
+      <option value="red">Red</option>
+      <option value="green">Green</option>
+      <option value="blue">Blue</option>
+    </select>
+  </label>
+  <label>Field <input id="field" aria-label="Field" value="start"></label>
+  <button id="focus" type="button">Focus target</button>
+  <p id="status">idle</p>
+  <div id="spacer" style="height:2000px"></div>
+  <p id="bottom">Bottom marker</p>
+  <script>
+    document.getElementById('color').addEventListener('change', () => {
+      document.getElementById('status').textContent = 'color:' + document.getElementById('color').value;
+    });
+    document.getElementById('field').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        document.getElementById('status').textContent = 'enter:' + document.getElementById('field').value;
+      }
+    });
+  </script>
+</body>
+</html>

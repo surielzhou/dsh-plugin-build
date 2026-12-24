@@ -19,6 +19,9 @@ assert.equal(snap.elementCount, 4);
 const limited = compressAxTree(nodes, { maxNodes: 3, maxChars: 1000 });
 assert.match(limited.text, /truncated/);
 assert.equal(limited.elementCount, 3);
+const continued = compressAxTree(nodes, { startRef: 10 });
+assert.match(continued.text, /\[e10\] RootWebArea "Example"/);
+assert.equal(continued.refs.has('e1'), false);
 
 const text = compressPageText('a'.repeat(50), { maxChars: 20 });
 assert.equal(text.truncated, true);

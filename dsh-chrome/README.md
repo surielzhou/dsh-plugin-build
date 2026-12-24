@@ -1,6 +1,6 @@
 # dsh-chrome
 
-> 阶段：`Building`（M1 首轮实现） · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
+> 阶段：`Building`（M1 首轮实现完成；M2 首轮进行中） · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
 
 ## 这是什么
 
@@ -12,13 +12,17 @@
 2. **Native messaging host**（`native-host/dsh-chrome-host.py`）：由 Chrome 启动，把 4 字节长度前缀的 native messaging 帧转发到 UDS。无 TCP 端口、无配对码。
 3. **DSH Host 插件**（`index.js` + `lib/`）：UDS server（`$DSH_HOME/chrome-bridge/run/`）、`chrome_*` 工具、站点授权、blocklist、审计和 `/chrome-sites`。
 
-## 当前能做什么（M1）
+## 当前能做什么（M1 + M2 首轮）
 
 **已实现：**
 
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
 - `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。
 - `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
+- `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
+- `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
+- 显式 `navigate`、`back`、`forward` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
+- turn 结束时清理未标记的 Session 自建 tab（用户 claim 的 tab 只释放控制不关闭；`mark deliverable/handoff` 的创建 tab 保留）；同一 tab 的 `chrome_act` 写入按到达顺序排队串行。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
 - `/chrome-sites`：`list` / `revoke <origin>` / `block <origin>` / `unblock <origin>` / `clear-audit`。
 - 基础审计：`tool`、`actionClass`、`decision`、`origin`、`reasonCode`、`sessionId`、`callId` 写入 profile 级审计环（最多 1000 条 / 30 天）。
@@ -28,8 +32,10 @@
 
 **尚未实现（M2/M3）：**
 
-- `chrome_screenshot`、`chrome_act`、`chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp`。
-- 通知/事件、`turn/end` 自动清理、mark 的完整交付规则、多 Session 写串行、完整 `/chrome-sites` 状态面板、CDP 白名单。
+- `chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp`（M3 高风险，开关/每次确认/CDP 白名单均未开）。
+- 通知/事件、完整 `/chrome-sites` 状态面板（如需）、完整多 Session tab 生命周期验收、CDP 白名单。
+- M2 仍未完整验收：真实四选项授权 UI、`/chrome-sites` 命令调用、blocklist/revoke 交互、完整 S6 断连/重启、turn 清理的跨轮验证。自动化已验证的 `chrome_act`/`chrome_screenshot` 范围见 STATUS。
+- 已知边界：由 `click`/`key` 触发的跨 origin 跳转尚未在动作前预解析目标（显式 `navigate`/history 已预检）；点击导致的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。需要更严格时再补目标预检。
 - M2 的断连/重启 fail-closed 全量验收、S6 完整断言。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。
@@ -54,12 +60,13 @@
 2. **加载扩展**：Chrome → `chrome://extensions` → 打开“开发者模式” → “加载未打包的扩展程序” → 选择 `extension/`。
 3. **安装并启用 DSH bundle**：用 `plugin_manager install_bundle` 安装本目录、启用 `dsh-chrome` 行（本地 checkout 会 link，改代码后用 `set_plugin` 重载）。
 4. **打开新的 DSH Session**。扩展 popup 应显示 Connected。
-5. 让 Agent 调用 `chrome_tabs list` → `chrome_tabs claim <tabId>`（或 `create`）→ `chrome_snapshot`。
+5. 让 Agent 调用 `chrome_tabs list` → `chrome_tabs claim <tabId>`（或 `create`）→ `chrome_snapshot` → `chrome_act`（ref 来自最新快照）/ `chrome_screenshot`。
 
 本地无 DSH 依赖的自测：
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/snapshot-and-sites.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/act-helpers.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/bridge-roundtrip.test.mjs
 ```
 
@@ -84,11 +91,11 @@ dsh-chrome/
 ├── README.md / STATUS.md / AGENTS.md
 ├── index.js                    # Host 插件入口：Config、工具、pre-execute/guard、/chrome-sites
 ├── cordis.patch.yml            # bundle insert 行
-├── lib/                        # bridge.js、store.js、snapshot.js、sites.js、errors.js
+├── lib/                        # bridge.js、store.js、snapshot.js、sites.js、act.js、errors.js
 ├── extension/                  # MV3：manifest、background.js、popup.html/js
 ├── native-host/dsh-chrome-host.py
 ├── scripts/setup_macos.py      # 写 Chrome native messaging manifest
-├── test/                       # 本地协议回环测试 + snapshot/site 单元测试 + fixtures
+├── test/                       # 本地协议回环、snapshot/site/act 单元测试 + fixtures
 ├── docs/specs/                 # 可开工规格
 ├── docs/research/              # 6 份前期调研
 ├── docs/DETAIL.md              # 插件详情页内容

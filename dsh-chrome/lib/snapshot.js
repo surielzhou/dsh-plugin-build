@@ -24,7 +24,7 @@ function truncate(text, max) {
  * Depth-first walk of the CDP AX tree. Returns the text block plus the ref
  * table (the Host keeps refs against the snapshot generation for later acts).
  */
-export function compressAxTree(nodes, { maxNodes = 400, maxChars = 12000 } = {}) {
+export function compressAxTree(nodes, { maxNodes = 400, maxChars = 12000, startRef = 1 } = {}) {
   const list = Array.isArray(nodes) ? nodes : [];
   const byId = new Map(list.map((node) => [node.nodeId, node]));
   const lines = [];
@@ -32,7 +32,7 @@ export function compressAxTree(nodes, { maxNodes = 400, maxChars = 12000 } = {})
   let charCount = 0;
   let truncated = false;
   let elementCount = 0;
-  let nextRef = 1;
+  let nextRef = startRef;
 
   const root = list.find((node) => node.role?.value === 'RootWebArea')
     ?? list.find((node) => !node.parentId)
