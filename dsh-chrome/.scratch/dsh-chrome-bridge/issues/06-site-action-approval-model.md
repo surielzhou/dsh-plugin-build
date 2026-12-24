@@ -1,7 +1,7 @@
 # 站点授权与动作审批矩阵
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 01, 05
 
 ## Question
