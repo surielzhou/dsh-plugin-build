@@ -1,7 +1,7 @@
 # Agent 工具面与输出契约
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 03, 05
 
 ## Question
