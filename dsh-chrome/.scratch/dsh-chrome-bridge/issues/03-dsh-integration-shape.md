@@ -1,7 +1,7 @@
 # DSH 接入形态与工具生命周期
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 01
 
 ## Question
