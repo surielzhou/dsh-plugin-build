@@ -129,7 +129,7 @@ OpenAI 官方文档描述了 `@chrome`/Chrome 扩展的基线能力：在 Chrome
 
 **DSH 侧**
 
-- 本机安装版官方 `dsh-doc` 的 MCP 配置说明（提及 `@deepseek-ai/dsh-mcp-client`、`stdio` 与 `streamable-http`）：[mcp-bundle.md](</Applications/DeepSeek Harness.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-doc/references/mcp-bundle.md>)
+- 本机安装版官方 `dsh-doc` 的 MCP 配置说明（提及 `@deepseek-ai/dsh-mcp-client`、`stdio` 与 `streamable-http`）：`dsh-doc` skill 的 `references/mcp-bundle.md`（位于安装包 `app.asar` 内）。
 
 > 星标、fork、push 时间与归档状态来自 GitHub REST API（`https://api.github.com/repos/{owner}/{repo}`）；npm 版本与发布时间来自 `https://registry.npmjs.org`；release 标签与日期来自各仓库的 GitHub Releases Atom。抓取时间 2026-12-24。
 

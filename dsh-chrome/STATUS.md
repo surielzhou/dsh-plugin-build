@@ -17,7 +17,7 @@
 - [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) **已 resolved**：标准 origin、Codex 式四选项 + profile 持久 grant、高风险每次确认、`/chrome-sites` 命令、最小结构化审计。
 - [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) **已 resolved**：9 个工具语义组、a11y snapshot + ref 失效、一次一个动作、高风险始终注册/调用时拒绝、结构化错误 + 写不自动重试。
 - [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md) **已 resolved**：6 场景、3 里程碑（M1 骨架+只读 → M2 日常交互+生命周期/恢复 → M3 高风险全开）、自动为主 + 手工 UI 证据。
-- 当前 frontier：`汇编并评审可开工规格`（09，task）已解锁，尚未 claim。
+- [汇编并评审可开工规格](.scratch/dsh-chrome-bridge/issues/09-assemble-review-spec.md) 已 claim：规格草案 [docs/specs/dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md) 已写完（396 行），**等待用户评审**。
 
 ## Done
 
@@ -36,11 +36,12 @@
 
 ## Next
 
-1. 下一步 claim 并执行 [汇编并评审可开工规格](.scratch/dsh-chrome-bridge/issues/09-assemble-review-spec.md)（task）：把 01–08 的决议汇编为 `docs/specs/dsh-chrome-bridge.md`，逐项检查无待决项并请用户评审
+1. 用户评审 [规格草案](docs/specs/dsh-chrome-bridge.md)；通过后把 09 标 resolved、Stage 改为 `Spec`，并更新 PLUGINS/README
+2. 评审如提出新决定：补新 ticket（不擅自假设），更新规格后再评审
 
 ## Blockers / Decisions needed
 
-- 无外部阻塞；09 是当前唯一未阻塞、未 claim 的 frontier。
+- 无外部阻塞；等待用户对规格草案的评审结论。
 
 ## Verification
 

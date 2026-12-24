@@ -1,6 +1,6 @@
 # dsh-chrome
 
-> 阶段：`Research`（目标 `Spec`）· 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md)
+> 阶段：`Research` → `Spec` 评审中 · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 规格草案见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
 
 ## 这是什么
 
@@ -26,7 +26,7 @@
 ## 现在到哪了
 
 - 已完成：6 份调研文档；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）；01–08 已 resolved（研究 01/02、接入形态 03、传输与配对 04、控制面与能力开关 05、站点审批 06、工具面 07、验收与里程碑 08）
-- 下一步：09「汇编并评审可开工规格」→ 产出 `docs/specs/dsh-chrome-bridge.md` 并请用户评审
+- 评审中：09「汇编并评审可开工规格」已 claim；规格草案 [docs/specs/dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md) 已写好，等待用户评审
 
 ## 目录
 
@@ -36,6 +36,7 @@ dsh-chrome/
 ├── STATUS.md                  # 进度账本
 ├── AGENTS.md                  # 本插件局部规则（继承根 AGENTS.md）
 ├── docs/research/             # 已有调研文档
+├── docs/specs/                # 可开工规格（评审稿）
 └── .scratch/dsh-chrome-bridge/
     ├── map.md                 # Wayfinder 地图
     └── issues/                # 9 张 decision tickets
@@ -45,6 +46,7 @@ dsh-chrome/
 
 - [STATUS.md](STATUS.md) — 现在做到哪、下一步、阻塞
 - [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md) — 目的地、决策索引、未指定项、范围外
+- [可开工规格（评审稿）](docs/specs/dsh-chrome-bridge.md) — 架构、协议、权限、工具面、验收、里程碑
 - 调研文档：
   - [codex-chrome.md](docs/research/codex-chrome.md) — Codex `@Chrome` 官方能力基线
   - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md) — 开源项目与组件对比

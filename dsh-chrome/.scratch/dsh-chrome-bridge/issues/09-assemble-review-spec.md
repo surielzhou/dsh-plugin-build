@@ -1,7 +1,7 @@
 # 汇编并评审可开工规格
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 03, 04, 05, 06, 07, 08
 
 ## Question
