@@ -1,0 +1,41 @@
+# 地图：DSH 的 Codex @Chrome 式浏览器能力（自研扩展 + 本机桥）
+
+## Destination
+
+一份可开工的规格：在 DSH 0.3.0-rc.5（macOS desktop）里，用自研 Chrome 扩展 + 本机桥实现与 Codex @Chrome 体验相近的浏览器能力。日常 Chrome（现有登录态/已开标签）优先，隔离浏览器作后备；本机自用；能力全开；审批按 Codex 式站点 + 动作模型；首版不做 @ 提及/管理 UI。地图完成时，实现者无需再做产品决定即可开工。
+
+## Notes
+
+- **范围偏好（用户已定）**：本机自用；日常 Chrome 优先 + 隔离模式后备；**自研扩展 + 本机桥**（不把 Playwright Extension / Chrome DevTools MCP 直接当产品主线，只作参考）；**能力全开**（含上传/下载/历史/JS 求值/完整 CDP）；审批用 **Codex 式站点 origin + 动作模型**；第一版**不做** `@Chrome` 提及、Connected 状态与站点权限管理页面。
+- **环境事实**：DSH 0.3.0-rc.5 desktop（macOS）；本机 Google Chrome 159.0.8154.113；npm 上有与当前 DSH 同版本的 `@deepseek-ai/dsh-experimental-browser-use-*` 可参考；当前 profile 未挂载 browser-use。详见 [dsh-browser-use-plan.md](../../docs/research/dsh-browser-use-plan.md)。
+- **已有研究**：
+  - [codex-chrome.md](../../docs/research/codex-chrome.md)：Codex `@Chrome` 的官方能力与安全模型
+  - [chrome-oss-landscape.md](../../docs/research/chrome-oss-landscape.md)：开源组件、协议、权限与许可
+  - [dsh-browser-use-plan.md](../../docs/research/dsh-browser-use-plan.md)：DSH 的 browser-use 扩展点与实施路线
+- **每个会话先读**：`wayfinder`；DSH 事实用 `dsh-doc` + `cordis_inspect`；研究用 `research`；grilling 用 `grilling` + `domain-modeling`。
+- **跟踪方式**：本地 Markdown tracker，`.scratch/dsh-chrome-bridge/`（`map.md` + `issues/NN-slug.md`）。未配置 issue tracker。
+- **约定**：提到票据时用标题，不只写编号；票据是待做的决策/调研，不是实现切片。
+
+## Decisions so far
+
+<!-- 每个 resolved 的 ticket 一行：标题链接 + 一句结论；细节只在 ticket 的 Answer 里 -->
+
+## Not yet specified
+
+- 规格文档的最终路径、章节结构与评审流程（等最终汇编票据）
+- 审批提示的具体 UI 形态与站点管理的最小入口（等 DSH 钩子调研的结论）
+- 历史/下载/上传/JS/CDP 的默认开关、作用域与撤销细节（等控制面与权限票据）
+- 扩展与本机桥的打包、安装、升级与卸载方式（等传输票据）
+- 每个 Session 的 tab group/标签归属与回收、断连重连和状态展示（等接入形态/控制面票据）
+- token 成本与工具结果截断策略（等工具面票据）
+- 是否需要独立原型验证审批 UX（等 DSH 钩子调研后判断）
+
+## Out of scope
+
+- 发布到 Chrome Web Store / 对外分发 / 自动更新（本机自用，先加载 unpacked 扩展即可）
+- 团队、企业管理员策略、多用户、多设备同步
+- Windows / Linux / Firefox / Safari / 非 Chromium 浏览器
+- 云端浏览器或远程浏览器
+- 第一版的 `@Chrome` 提及菜单、Connected 状态面板、站点权限管理页面（用户明确后置）
+- 向 DSH 上游贡献/合并通用 provider
+- 通用爬虫、大规模抓取、绕过网站防机器人
