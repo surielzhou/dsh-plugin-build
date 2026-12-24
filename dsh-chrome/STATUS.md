@@ -1,6 +1,6 @@
 # dsh-chrome — Status
 
-- Last updated: 2026-12-24
+- Last updated: 2026-12-25
 - Stage: `Research`（目标 `Spec`）
 - One-liner: 用自研 Chrome 扩展 + 本机桥，为 DSH 做 Codex `@Chrome` 式浏览器能力；当前在 Wayfinder 评估阶段。
 - Iteration owner: 当前会话（lead），2026-12-24 起
@@ -12,7 +12,8 @@
 - [自研 Chrome 扩展与本地桥方案调研](.scratch/dsh-chrome-bridge/issues/02-chrome-extension-bridge-options.md) **已 resolved**：结论收回 main（[chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md)），并更新地图 Decisions so far。
 - [DSH 接入与审批钩子调研](.scratch/dsh-chrome-bridge/issues/01-dsh-integration-hooks.md) **已 resolved**：全文收回 main（[dsh-integration-hooks.md](docs/research/dsh-integration-hooks.md)）。建议单 Host-only bundle + 原生 `chrome_*` 工具 + `tools/pre-execute` 审批 + `userQuestions` 四选项。
 - [本地桥传输、配对与安全](.scratch/dsh-chrome-bridge/issues/04-transport-pairing-security.md) **已 resolved**：按用户要求参考 Codex 本机架构（[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)）定为 native messaging host + UDS（无 TCP、无 6 位配对码）。
-- 地图卡点解除：`DSH 接入形态与工具生命周期`（03）与 `扩展控制面与能力开关`（05）现已解锁，尚未 claim。
+- [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) **已 resolved**：主 Session 可见、子 Agent 不可见；共享 bridge + 每 Session 独立 tab；重启/恢复 fail-closed；站点 grant DSH profile 级持久化。
+- 当前唯一解锁的 frontier 票：`扩展控制面与能力开关`（05），尚未 claim。
 
 ## Done
 
@@ -23,16 +24,16 @@
 - [x] [自研 Chrome 扩展与本地桥方案调研](.scratch/dsh-chrome-bridge/issues/02-chrome-extension-bridge-options.md) resolved（research 分支 commit `2f69fcf`；661 行调研报告已收回 main）
 - [x] [本地桥传输、配对与安全](.scratch/dsh-chrome-bridge/issues/04-transport-pairing-security.md) resolved：用户确认按 Codex 本机方案 — native messaging host + UDS、`allowed_origins` + 固定扩展 ID、无端口、popup 最小状态、2s 重试一次 + 诊断 + 新绑定
 - [x] [DSH 接入与审批钩子调研](.scratch/dsh-chrome-bridge/issues/01-dsh-integration-hooks.md) resolved（research 分支 commit `09b168b`；295 行调研报告已收回 main）
+- [x] [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) resolved（用户确认四个问题）
 
 ## Next
 
-1. 下一步 claim 并 grilling [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md)：基于 01 的 Host-only bundle 建议，确认工具注册/可见性、subagent 排除、多 Session、审批作用域、重启/恢复语义
-2. 之后做 [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md)：基于 research 02 的权限/能力矩阵，确认 CDP 控制面与能力开关
-3. 继续剩余 grilling → `汇编并评审可开工规格`，产出 `docs/specs/dsh-chrome-bridge.md`（暂定）
+1. 下一步 claim 并 grilling [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md)：基于 research 02 的权限/能力矩阵，确认 CDP 控制面与能力开关
+2. 05 之后解锁 06/07/08；继续剩余 grilling → `汇编并评审可开工规格`，产出 `docs/specs/dsh-chrome-bridge.md`（暂定）
 
 ## Blockers / Decisions needed
 
-- 无外部阻塞；03 与 05 已解锁，其余等 05 解除后继续。本会话最多再解决一张非 research 票（04 已消耗）；按规则留到下一次推进。
+- 无外部阻塞；05 是唯一未阻塞、未 claim 的 frontier 票；06/07 等 05 解除后继续。
 
 ## Verification
 
@@ -40,4 +41,4 @@
 - research 02 已产出 661 行报告（回收自 `research/chrome-extension-bridge` commit `2f69fcf`），但全部为文档调研，**尚未运行验证**。
 - Codex 本机架构证据为只读检查（Codex 插件 26.1218.51550 的 manifest、进程/socket、插件文档；[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)），未对 Codex 做运行行为测试。
 - DSH 接入/审批钩子研究为文档+源码+`cordis_inspect` 结论（`dsh-v0.3.0-rc.5` tag / npm tarball），未做实机 PoC。
-- 尚无任何可安装组件，功能验收尚未开始；未验证项：DSH 审批钩子能力（等 01 research）、扩展/桥方案实际行为（未实测）。
+- 尚无任何可安装组件，功能验收尚未开始；未验证项：DSH 审批钩子/生命周期/审批卡的实际运行行为，扩展/桥方案实际行为（未实测）。

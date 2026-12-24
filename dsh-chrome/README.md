@@ -25,8 +25,8 @@
 
 ## 现在到哪了
 
-- 已完成：6 份调研文档（含 [chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md)、[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)、[dsh-integration-hooks.md](docs/research/dsh-integration-hooks.md)）；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）；01（DSH 接入/审批钩子）、02（扩展/桥调研）与 04（传输、配对与安全，已按 Codex 改为 native messaging host + UDS）已 resolved
-- 下一步：03「DSH 接入形态与工具生命周期」、05「扩展控制面与能力开关」grilling → 其余 grilling → 规格汇编与评审
+- 已完成：6 份调研文档（含 [chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md)、[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)、[dsh-integration-hooks.md](docs/research/dsh-integration-hooks.md)）；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）；01（DSH 接入/审批钩子）、02（扩展/桥调研）、03（工具生命周期）、04（传输、配对与安全，已按 Codex 改为 native messaging host + UDS）已 resolved
+- 下一步：05「扩展控制面与能力开关」grilling → 其余 grilling → 规格汇编与评审
 
 ## 目录
 

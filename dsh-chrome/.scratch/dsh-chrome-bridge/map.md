@@ -24,6 +24,7 @@
 - [自研 Chrome 扩展与本地桥方案调研](issues/02-chrome-extension-bridge-options.md)：控制面默认 `chrome.debugger`/CDP 为主干 + 扩展 API 管浏览器状态；Chrome ≥125；站点/动作审批必须由 DSH/桥强制（其“默认 WS 传输”建议已被 04 的 Codex 式 native messaging 决定取代）。
 - [本地桥传输、配对与安全](issues/04-transport-pairing-security.md)：按 Codex 改为 native messaging host + user-only UDS（无 TCP 端口、无 6 位配对码）；`allowed_origins` + 固定扩展 ID + 0700/0600 socket；每个 profile 一个 browserId；首调失败 2s 重试一次→诊断→新绑定，不重放写操作。
 - [DSH 接入与审批钩子调研](issues/01-dsh-integration-hooks.md)：一个 Host-only bundle 用 `ctx.tools.register` 原生 `chrome_*` 工具（不走 browserUse/MCP）；审批 choke point 是 `tools/pre-execute` + `guard` 兜底；四选项走 `ctx.userQuestions.ask`、高风险每次走 `ctx.approval`；v1 不对 subagent 暴露；状态用 `storageDomain` + `tool/result.meta`。
+- [DSH 接入形态与工具生命周期](issues/03-dsh-integration-shape.md)：主 Session 自动可见 `chrome_*`、子 Agent 不可见；共享 bridge，多 Session 各自拥有 tab（同 tab 写串行）；重启/恢复 fail-closed，激活即生效；站点 grant 用 DSH profile 级持久化，Allow once 仅当次。
 
 ## Not yet specified
 
