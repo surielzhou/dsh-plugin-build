@@ -14,7 +14,8 @@
 - [本地桥传输、配对与安全](.scratch/dsh-chrome-bridge/issues/04-transport-pairing-security.md) **已 resolved**：按用户要求参考 Codex 本机架构（[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)）定为 native messaging host + UDS（无 TCP、无 6 位配对码）。
 - [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) **已 resolved**：主 Session 可见、子 Agent 不可见；共享 bridge + 每 Session 独立 tab；重启/恢复 fail-closed；站点 grant DSH profile 级持久化。
 - [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md) **已 resolved**：CDP 主干（无 content script）+ 核心默认开/高风险默认关 + popup 开关（profile 级）+ 每次确认 + claim/新建 tab 与 Codex 式清理 + 严格站点默认。
-- 当前 frontier：06「站点授权与动作审批矩阵」、07「Agent 工具面与输出契约」均已解锁，尚未 claim。
+- [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) **已 resolved**：标准 origin、Codex 式四选项 + profile 持久 grant、高风险每次确认、`/chrome-sites` 命令、最小结构化审计。
+- 当前 frontier：`Agent 工具面与输出契约`（07）已解锁，尚未 claim。
 
 ## Done
 
@@ -27,15 +28,16 @@
 - [x] [DSH 接入与审批钩子调研](.scratch/dsh-chrome-bridge/issues/01-dsh-integration-hooks.md) resolved（research 分支 commit `09b168b`；295 行调研报告已收回 main）
 - [x] [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) resolved（用户确认四个问题）
 - [x] [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md) resolved（用户确认五个问题）
+- [x] [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) resolved（用户确认五个问题）
 
 ## Next
 
-1. 下一步 claim 并 grilling [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md)：基于 01 的审批钩子与 05 的能力开关，定站点定义、四选项语义、动作分级、审计字段
-2. 之后做 [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) → 验收/里程碑（08）→ `汇编并评审可开工规格`（09），产出 `docs/specs/dsh-chrome-bridge.md`（暂定）
+1. 下一步 claim 并 grilling [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md)：工具清单/命名/schema、页面理解输出、历史/上传/下载/JS/CDP 的暴露方式、错误/重试/截断
+2. 之后做 [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md) → `汇编并评审可开工规格`（09），产出 `docs/specs/dsh-chrome-bridge.md`（暂定）
 
 ## Blockers / Decisions needed
 
-- 无外部阻塞；06、07 均已解锁；08 等 06/07 完成后。按 Wayfinder 一次会话只解决一张非 research 票，下一步从 06 开始。
+- 无外部阻塞；07 是当前唯一未阻塞、未 claim 的 frontier；08 等 07 完成后。
 
 ## Verification
 

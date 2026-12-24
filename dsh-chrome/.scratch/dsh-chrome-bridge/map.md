@@ -26,6 +26,7 @@
 - [DSH 接入与审批钩子调研](issues/01-dsh-integration-hooks.md)：一个 Host-only bundle 用 `ctx.tools.register` 原生 `chrome_*` 工具（不走 browserUse/MCP）；审批 choke point 是 `tools/pre-execute` + `guard` 兜底；四选项走 `ctx.userQuestions.ask`、高风险每次走 `ctx.approval`；v1 不对 subagent 暴露；状态用 `storageDomain` + `tool/result.meta`。
 - [DSH 接入形态与工具生命周期](issues/03-dsh-integration-shape.md)：主 Session 自动可见 `chrome_*`、子 Agent 不可见；共享 bridge，多 Session 各自拥有 tab（同 tab 写串行）；重启/恢复 fail-closed，激活即生效；站点 grant 用 DSH profile 级持久化，Allow once 仅当次。
 - [扩展控制面与能力开关](issues/05-control-surface-capabilities.md)：CDP 主干 + 扩展 API，v1 无 content script；核心读/交互默认开，history/上传/下载/JS/完整 CDP 各自默认关；高风险开关在扩展 popup（profile 级）+ 每次仍确认；可 claim/新建 tab，turn 结束清未标记的自建 tab；严格站点默认。
+- [站点授权与动作审批矩阵](issues/06-site-action-approval-model.md)：站点=标准 origin（scheme+host+port）；四选项语义 + profile 级持久 grant；高风险每次确认不记站点；动作分级按 Codex Confirmations；`/chrome-sites` slash 命令管理；最小结构化审计 1000 条/30 天。
 
 ## Not yet specified
 
