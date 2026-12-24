@@ -25,6 +25,10 @@ let connected = false;
 let connecting = null;
 let paused = false;
 let lastError = null;
+let quickRetryCount = 0;
+let quickRetryTimer = null;
+const QUICK_RETRY_DELAY_MS = 2000;
+const QUICK_RETRY_LIMIT = 1;
 const attachedTabs = new Set();
 /** Outgoing requests to the bridge (currently only bridge.hello). */
 const pending = new Map();
@@ -63,6 +67,15 @@ function scheduleReconnectAlarm() {
   } catch {
     // Alarms are best-effort; onStartup/onInstalled/onClick also call connect().
   }
+}
+
+function scheduleQuickRetry() {
+  if (quickRetryTimer || quickRetryCount >= QUICK_RETRY_LIMIT) return;
+  quickRetryCount += 1;
+  quickRetryTimer = setTimeout(() => {
+    quickRetryTimer = null;
+    if (!connected && !connecting) void connect().catch(() => {});
+  }, QUICK_RETRY_DELAY_MS);
 }
 
 function sendEvent(event, data) {
@@ -320,6 +333,7 @@ function onPortDisconnect(p) {
   rejectPending(codedError('CONNECTION_LOST', message, true));
   void setConnectionState('disconnected', message);
   scheduleReconnectAlarm();
+  scheduleQuickRetry();
 }
 
 async function connect() {
@@ -336,6 +350,7 @@ async function connect() {
     } catch (error) {
       await setConnectionState('disconnected', String(error?.message || error));
       scheduleReconnectAlarm();
+      scheduleQuickRetry();
       throw error;
     }
     port = p;
@@ -377,6 +392,11 @@ async function connect() {
         throw codedError('UNSUPPORTED_PROTOCOL', 'Bridge protocol handshake was not accepted');
       }
       connected = true;
+      quickRetryCount = 0;
+      if (quickRetryTimer) {
+        clearTimeout(quickRetryTimer);
+        quickRetryTimer = null;
+      }
       await setConnectionState('connected', null);
       return true;
     } catch (error) {
@@ -385,6 +405,7 @@ async function connect() {
       connected = false;
       await setConnectionState('disconnected', String(error?.message || error));
       scheduleReconnectAlarm();
+      scheduleQuickRetry();
       throw error;
     }
   })();

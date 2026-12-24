@@ -162,6 +162,10 @@ export class SiteStore {
     }));
   }
 
+  async revokeAllSites() {
+    return this.mutate((state) => ({ ...state, allowAllSites: false }));
+  }
+
   async touchGrant(origin, at = Date.now()) {
     const state = this.state;
     if (!state.siteGrants[origin]) return;

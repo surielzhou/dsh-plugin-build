@@ -134,8 +134,20 @@ export function apply(ctx, config) {
   const tabActionQueues = new Map();
   /** per-execution decision context filled by pre-execute for the guard and audit */
   const policyContext = new WeakMap();
+  /** Every live Session state, so a bridge disconnect can invalidate them all. */
+  const activeStates = new Set();
 
   let bridgeStartError = null;
+  bridge.onConnectionClosed = () => {
+    // Spec S6: a lost browser connection invalidates every old tab/snapshot
+    // binding. The model must list/claim again after the extension reconnects.
+    for (const state of activeStates) {
+      state.tabs.clear();
+      state.activeTabId = null;
+    }
+    tabOwners.clear();
+    tabActionQueues.clear();
+  };
   const bridgeReady = bridge.start().catch((error) => {
     bridgeStartError = error;
     console.warn('[dsh-chrome] failed to start bridge UDS server:', errorMessage(error));
@@ -158,6 +170,7 @@ export function apply(ctx, config) {
     if (!state) {
       state = { tabs: new Map(), activeTabId: null, nextRef: 1 };
       sessions.set(agent, state);
+      activeStates.add(state);
     }
     return state;
   }
@@ -260,6 +273,7 @@ export function apply(ctx, config) {
         void request('debugger.detach', { tabId }).catch(() => {});
       }
       sessions.delete(agent);
+      activeStates.delete(state);
     }
   }
 
@@ -917,7 +931,7 @@ export function apply(ctx, config) {
 
   // ----- /chrome-sites human command -----
 
-  const usage = '用法: /chrome-sites list | revoke <origin> | block <origin> | unblock <origin> | clear-audit';
+  const usage = '用法: /chrome-sites list | revoke <origin> | revoke-all | block <origin> | unblock <origin> | clear-audit';
 
   function fmtOriginList(values) {
     if (!values || values.length === 0) return '(empty)';
@@ -946,6 +960,10 @@ export function apply(ctx, config) {
         const origin = parseCommandOrigin(rest.join(' '));
         await store.revoke(origin);
         return { kind: 'success', text: `Revoked site grant: ${origin}` };
+      }
+      if (sub === 'revoke-all') {
+        await store.revokeAllSites();
+        return { kind: 'success', text: 'Revoked Allow for all sites. Per-origin site grants are unchanged.' };
       }
       if (sub === 'block') {
         const origin = parseCommandOrigin(rest.join(' '));
@@ -1015,7 +1033,7 @@ export function apply(ctx, config) {
       ctx.effect(() => commands.register({
         name: 'chrome-sites',
         description: 'Manage DSH Chrome bridge site grants, blocklist and audit.',
-        input: { hint: 'list | revoke <origin> | block <origin> | unblock <origin> | clear-audit' },
+        input: { hint: 'list | revoke <origin> | revoke-all | block <origin> | unblock <origin> | clear-audit' },
         handler: commandHandler,
       }), 'dsh-chrome: commands');
     } catch (error) {

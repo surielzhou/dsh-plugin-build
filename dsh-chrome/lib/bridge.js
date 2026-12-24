@@ -32,6 +32,8 @@ export class BridgeServer {
     this.homeDir = options.homeDir ?? process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh');
     this.version = options.version ?? '0.1.0';
     this.logger = options.logger ?? console;
+    /** Optional Host callback: a ready browser connection was lost. */
+    this.onConnectionClosed = options.onConnectionClosed ?? null;
     this.server = null;
     this.conns = new Set();
     this.started = false;
@@ -238,10 +240,18 @@ export class BridgeServer {
     socket.on('close', () => {
       conn.closed = true;
       this.conns.delete(conn);
+      const wasReady = conn.ready;
       this._rejectPending(
         conn,
         new ChromeBridgeError('CONNECTION_LOST', 'Chrome bridge connection closed', { retryable: true }),
       );
+      if (wasReady && typeof this.onConnectionClosed === 'function') {
+        try {
+          this.onConnectionClosed();
+        } catch (error) {
+          this.logger.warn('[dsh-chrome] connection-closed handler failed', error);
+        }
+      }
     });
   }
 
