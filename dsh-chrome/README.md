@@ -25,9 +25,9 @@
 
 ## 现在到哪了
 
-- 已完成：3 份调研文档；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）
-- 进行中：2 张 research 票据（由 subagent 在一次性 `research/*` 分支调研）
-- 下一步：research 回收 → grilling（6 张）→ 规格汇编与评审
+- 已完成：4 份调研文档（含 [chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md)）；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）；research 票「自研 Chrome 扩展与本地桥方案调研」已 resolved
+- 进行中：research 票「DSH 接入与审批钩子调研」；grilling 票「本地桥传输、配对与安全」已 claim
+- 下一步：剩余 grilling → 规格汇编与评审
 
 ## 目录
 

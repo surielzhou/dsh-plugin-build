@@ -1,7 +1,7 @@
 # 本地桥传输、配对与安全
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 02
 
 ## Question

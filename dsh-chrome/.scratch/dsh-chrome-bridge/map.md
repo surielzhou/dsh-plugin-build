@@ -20,6 +20,8 @@
 
 <!-- 每个 resolved 的 ticket 一行：标题链接 + 一句结论；细节只在 ticket 的 Answer 里 -->
 
+- [自研 Chrome 扩展与本地桥方案调研](issues/02-chrome-extension-bridge-options.md)：控制面默认 `chrome.debugger`/CDP 为主干 + 扩展 API 管浏览器状态；传输默认 127.0.0.1 loopback WS（扩展 client、DSH Host 内嵌 server）+ ECDSA/6 位码配对；Chrome ≥125；站点/动作审批必须由 DSH/桥强制。
+
 ## Not yet specified
 
 - 规格文档的最终路径、章节结构与评审流程（等最终汇编票据）
