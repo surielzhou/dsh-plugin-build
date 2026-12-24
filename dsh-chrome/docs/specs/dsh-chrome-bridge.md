@@ -1,6 +1,6 @@
 # dsh-chrome 浏览器桥 — 可开工技术规格
 
-> 状态：评审稿（2026-12-25）  
+> 状态：已定稿 v1.0（2026-12-25，用户评审通过）  
 > 目标环境：DSH `0.3.0-rc.5`（desktop / macOS）；Google Chrome 159.0.8154.113（最低支持 Chrome 125）；本机自用  
 > 决策来源：[Wayfinder 地图](../../.scratch/dsh-chrome-bridge/map.md) 及 01–08 号 ticket；研究依据见 [docs/research/](../research/)
 

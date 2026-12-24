@@ -1,5 +1,7 @@
 # 地图：DSH 的 Codex @Chrome 式浏览器能力（自研扩展 + 本机桥）
 
+> 状态：Wayfinder 已完成（2026-12-25）；01–09 全部 resolved，规格已定稿。
+
 ## Destination
 
 一份可开工的规格：在 DSH 0.3.0-rc.5（macOS desktop）里，用自研 Chrome 扩展 + 本机桥实现与 Codex @Chrome 体验相近的浏览器能力。日常 Chrome（现有登录态/已开标签）优先，隔离浏览器作后备；本机自用；能力全开；审批按 Codex 式站点 + 动作模型；首版不做 @ 提及/管理 UI。地图完成时，实现者无需再做产品决定即可开工。
@@ -29,6 +31,7 @@
 - [站点授权与动作审批矩阵](issues/06-site-action-approval-model.md)：站点=标准 origin（scheme+host+port）；四选项语义 + profile 级持久 grant；高风险每次确认不记站点；动作分级按 Codex Confirmations；`/chrome-sites` slash 命令管理；最小结构化审计 1000 条/30 天。
 - [Agent 工具面与输出契约](issues/07-agent-tool-surface.md)：9 个固定语义组 `chrome_*`（tabs/snapshot/screenshot/act + 5 高风险）；a11y 快照 + 短 ref 失效语义；一次一个动作；高风险始终注册但硬拒绝；结构化错误、写不自动重试。
 - [验收场景与首个里程碑切分](issues/08-acceptance-milestones.md)：6 个端到端验收场景（只读授权/交互+ref/拒绝+blocklist/多 Session/高风险/断连重启）；3 里程碑（M1 骨架+只读 → M2 日常交互+生命周期/恢复 → M3 高风险全开）；自动化为主 + 手工 UI 证据。
+- [汇编并评审可开工规格](issues/09-assemble-review-spec.md)：规格 [dsh-chrome-bridge.md](../../docs/specs/dsh-chrome-bridge.md) 已获用户评审通过（commit `f87acba`）；01–09 全部 resolved，Wayfinder 完成。
 
 ## Not yet specified
 

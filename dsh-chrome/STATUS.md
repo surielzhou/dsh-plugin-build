@@ -1,7 +1,7 @@
 # dsh-chrome — Status
 
 - Last updated: 2026-12-25
-- Stage: `Research`（目标 `Spec`）
+- Stage: `Spec`（可开工；目标 `Building`）
 - One-liner: 用自研 Chrome 扩展 + 本机桥，为 DSH 做 Codex `@Chrome` 式浏览器能力；当前在 Wayfinder 评估阶段。
 - Iteration owner: 当前会话（lead），2026-12-24 起
 - Wayfinder map: [.scratch/dsh-chrome-bridge/map.md](.scratch/dsh-chrome-bridge/map.md)
@@ -17,7 +17,8 @@
 - [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) **已 resolved**：标准 origin、Codex 式四选项 + profile 持久 grant、高风险每次确认、`/chrome-sites` 命令、最小结构化审计。
 - [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) **已 resolved**：9 个工具语义组、a11y snapshot + ref 失效、一次一个动作、高风险始终注册/调用时拒绝、结构化错误 + 写不自动重试。
 - [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md) **已 resolved**：6 场景、3 里程碑（M1 骨架+只读 → M2 日常交互+生命周期/恢复 → M3 高风险全开）、自动为主 + 手工 UI 证据。
-- [汇编并评审可开工规格](.scratch/dsh-chrome-bridge/issues/09-assemble-review-spec.md) 已 claim：规格草案 [docs/specs/dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md) 已写完（396 行），**等待用户评审**。
+- [汇编并评审可开工规格](.scratch/dsh-chrome-bridge/issues/09-assemble-review-spec.md) **已 resolved**：用户评审通过 [docs/specs/dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)（396 行，commit `f87acba`）。
+- **Wayfinder 完成**：9 张 ticket 全部 resolved；地图无未指定/未决项，规格可开工。
 
 ## Done
 
@@ -33,15 +34,16 @@
 - [x] [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) resolved（用户确认五个问题）
 - [x] [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) resolved（用户确认五个问题）
 - [x] [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md) resolved（用户确认三件事）
+- [x] [汇编并评审可开工规格](.scratch/dsh-chrome-bridge/issues/09-assemble-review-spec.md) resolved；[可开工规格](docs/specs/dsh-chrome-bridge.md) v1.0 获用户评审通过
 
 ## Next
 
-1. 用户评审 [规格草案](docs/specs/dsh-chrome-bridge.md)；通过后把 09 标 resolved、Stage 改为 `Spec`，并更新 PLUGINS/README
-2. 评审如提出新决定：补新 ticket（不擅自假设），更新规格后再评审
+1. 进入实现：按规格 M1（骨架 + 只读授权）开始——扩展 + native host + UDS + Host bundle 最短链路、`chrome_tabs`/`chrome_snapshot`、四选项授权、blocklist/revoke、子 Agent 排除、基础审计
+2. M1 验收按 S1 / S3 部分 / S4 子 Agent / S6 基础；通过后进入 M2
 
 ## Blockers / Decisions needed
 
-- 无外部阻塞；等待用户对规格草案的评审结论。
+- 无外部阻塞；没有待决定项（规格已定稿，剩余是实现前验证任务）。
 
 ## Verification
 
@@ -50,3 +52,4 @@
 - Codex 本机架构证据为只读检查（Codex 插件 26.1218.51550 的 manifest、进程/socket、插件文档；[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)），未对 Codex 做运行行为测试。
 - DSH 接入/审批钩子研究为文档+源码+`cordis_inspect` 结论（`dsh-v0.3.0-rc.5` tag / npm tarball），未做实机 PoC。
 - 尚无任何可安装组件，功能验收尚未开始；未验证项：DSH 审批钩子/生命周期/审批卡的实际运行行为，扩展/桥方案实际行为（未实测）。
+- 规格链接检查：全仓相对链接 0 broken（2026-12-25）。规格草案经用户评审确认，无新增待决定项。

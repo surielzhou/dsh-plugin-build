@@ -1,7 +1,7 @@
 # 汇编并评审可开工规格
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 03, 04, 05, 06, 07, 08
 
 ## Question
@@ -18,3 +18,11 @@ Blocked by: 03, 04, 05, 06, 07, 08
 - 验收场景、里程碑切分、风险与未决问题
 
 向用户做一次定稿评审，逐项确认“没有还需决定的实现前问题”。若评审暴露新的需决定项，补新 ticket，不要擅自假设；确认后此 task 才能 resolved，并更新地图的 Decisions so far。
+
+## Answer
+
+2026-12-25 用户评审通过并批准定稿：
+
+- 产物：[dsh-chrome-bridge.md](../../../docs/specs/dsh-chrome-bridge.md)（396 行），commit `f87acba`。
+- 覆盖：目标/非目标、术语、架构与组件边界、DSH Host bundle / 扩展 / native host 规范、native messaging + UDS 帧与握手、配置默认值、站点定义与四选项、动作分级、能力开关与完整 CDP 拒绝清单、9 个工具契约与快照/ref 规则、审计与 `/chrome-sites`、6 验收场景 + 3 里程碑、实现前未核实项、决策追溯表。
+- 所有 01–08 决议均已编入；评审未提出新的待决定项，可进入实现（从 M1 开始）。
