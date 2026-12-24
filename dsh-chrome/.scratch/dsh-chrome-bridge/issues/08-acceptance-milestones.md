@@ -1,7 +1,7 @@
 # 验收场景与首个里程碑切分
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 04, 06, 07
 
 ## Question
