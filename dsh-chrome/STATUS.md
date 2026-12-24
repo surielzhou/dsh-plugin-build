@@ -15,7 +15,8 @@
 - [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) **已 resolved**：主 Session 可见、子 Agent 不可见；共享 bridge + 每 Session 独立 tab；重启/恢复 fail-closed；站点 grant DSH profile 级持久化。
 - [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md) **已 resolved**：CDP 主干（无 content script）+ 核心默认开/高风险默认关 + popup 开关（profile 级）+ 每次确认 + claim/新建 tab 与 Codex 式清理 + 严格站点默认。
 - [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) **已 resolved**：标准 origin、Codex 式四选项 + profile 持久 grant、高风险每次确认、`/chrome-sites` 命令、最小结构化审计。
-- 当前 frontier：`Agent 工具面与输出契约`（07）已解锁，尚未 claim。
+- [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) **已 resolved**：9 个工具语义组、a11y snapshot + ref 失效、一次一个动作、高风险始终注册/调用时拒绝、结构化错误 + 写不自动重试。
+- 当前 frontier：`验收场景与首个里程碑切分`（08）已解锁，尚未 claim。
 
 ## Done
 
@@ -29,15 +30,16 @@
 - [x] [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) resolved（用户确认四个问题）
 - [x] [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md) resolved（用户确认五个问题）
 - [x] [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) resolved（用户确认五个问题）
+- [x] [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) resolved（用户确认五个问题）
 
 ## Next
 
-1. 下一步 claim 并 grilling [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md)：工具清单/命名/schema、页面理解输出、历史/上传/下载/JS/CDP 的暴露方式、错误/重试/截断
-2. 之后做 [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md) → `汇编并评审可开工规格`（09），产出 `docs/specs/dsh-chrome-bridge.md`（暂定）
+1. 下一步 claim 并 grilling [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md)：3–6 个端到端验收场景、断言、里程碑切分与人工步骤
+2. 之后执行 `汇编并评审可开工规格`（09），产出 `docs/specs/dsh-chrome-bridge.md`（暂定）
 
 ## Blockers / Decisions needed
 
-- 无外部阻塞；07 是当前唯一未阻塞、未 claim 的 frontier；08 等 07 完成后。
+- 无外部阻塞；08 是当前唯一未阻塞、未 claim 的 frontier；09 等 08 完成后。
 
 ## Verification
 

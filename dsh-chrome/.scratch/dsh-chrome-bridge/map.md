@@ -27,6 +27,7 @@
 - [DSH 接入形态与工具生命周期](issues/03-dsh-integration-shape.md)：主 Session 自动可见 `chrome_*`、子 Agent 不可见；共享 bridge，多 Session 各自拥有 tab（同 tab 写串行）；重启/恢复 fail-closed，激活即生效；站点 grant 用 DSH profile 级持久化，Allow once 仅当次。
 - [扩展控制面与能力开关](issues/05-control-surface-capabilities.md)：CDP 主干 + 扩展 API，v1 无 content script；核心读/交互默认开，history/上传/下载/JS/完整 CDP 各自默认关；高风险开关在扩展 popup（profile 级）+ 每次仍确认；可 claim/新建 tab，turn 结束清未标记的自建 tab；严格站点默认。
 - [站点授权与动作审批矩阵](issues/06-site-action-approval-model.md)：站点=标准 origin（scheme+host+port）；四选项语义 + profile 级持久 grant；高风险每次确认不记站点；动作分级按 Codex Confirmations；`/chrome-sites` slash 命令管理；最小结构化审计 1000 条/30 天。
+- [Agent 工具面与输出契约](issues/07-agent-tool-surface.md)：9 个固定语义组 `chrome_*`（tabs/snapshot/screenshot/act + 5 高风险）；a11y 快照 + 短 ref 失效语义；一次一个动作；高风险始终注册但硬拒绝；结构化错误、写不自动重试。
 
 ## Not yet specified
 
