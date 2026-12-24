@@ -1,7 +1,7 @@
 # 扩展控制面与能力开关
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 02
 
 ## Question
