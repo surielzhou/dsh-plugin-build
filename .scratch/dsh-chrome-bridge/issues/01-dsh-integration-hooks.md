@@ -1,7 +1,7 @@
 # DSH 接入与审批钩子调研
 
 Type: research
-Status: open
+Status: claimed
 Blocked by:
 Research branch: `research/dsh-integration-hooks` (findings: `docs/research/dsh-integration-hooks.md`)
 

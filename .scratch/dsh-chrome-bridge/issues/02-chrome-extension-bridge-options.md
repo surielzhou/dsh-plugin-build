@@ -1,7 +1,7 @@
 # 自研 Chrome 扩展与本地桥方案调研
 
 Type: research
-Status: open
+Status: claimed
 Blocked by:
 Research branch: `research/chrome-extension-bridge` (findings: `docs/research/chrome-extension-bridge-options.md`)
 
