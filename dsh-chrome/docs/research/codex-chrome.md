@@ -200,3 +200,9 @@
 16. Work local security（browser sessions 表格，三类路径的权限边界）：<https://learn.chatgpt.com/docs/enterprise/chatgpt-work-local-security>
 17. Help Center《Using Codex with your ChatGPT plan》（Developer mode for Browser use 段落）：<https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan>
 18. OpenAI 官方仓库 openai/codex（含社区 issue）：<https://github.com/openai/codex>
+
+---
+
+## 本机补证（2026-12-25）
+
+本机已安装的 Codex Chrome 插件（26.1218.51550）提供了公开文档没有明说的内部线索：Chrome native messaging host manifest `com.openai.codexextension.json`（`type: stdio`、`allowed_origins` 固定两个扩展 ID）存在；native host 进程由 Chrome 启动并经 `/tmp/codex-browser-use/<uuid>.sock` 的 Unix domain socket 与 app 通信；未见 TCP/WebSocket 或 6 位配对码。详见 [codex-chrome-local-evidence.md](./codex-chrome-local-evidence.md)。此前“chrome.debugger + native messaging”的推断现在有了本机证据。

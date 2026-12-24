@@ -25,9 +25,9 @@
 
 ## 现在到哪了
 
-- 已完成：4 份调研文档（含 [chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md)）；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）；research 票「自研 Chrome 扩展与本地桥方案调研」已 resolved
-- 进行中：research 票「DSH 接入与审批钩子调研」；grilling 票「本地桥传输、配对与安全」已 claim
-- 下一步：剩余 grilling → 规格汇编与评审
+- 已完成：5 份调研文档（含 [chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md) 与 [codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)）；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）；02（扩展/桥调研）与 04（传输、配对与安全，已按 Codex 改为 native messaging host + UDS）已 resolved
+- 进行中：research 票「DSH 接入与审批钩子调研」
+- 下一步：05「扩展控制面与能力开关」grilling → 其余 grilling → 规格汇编与评审
 
 ## 目录
 

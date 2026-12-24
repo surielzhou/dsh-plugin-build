@@ -7,9 +7,10 @@
 ## Notes
 
 - **范围偏好（用户已定）**：本机自用；日常 Chrome 优先 + 隔离模式后备；**自研扩展 + 本机桥**（不把 Playwright Extension / Chrome DevTools MCP 直接当产品主线，只作参考）；**能力全开**（含上传/下载/历史/JS 求值/完整 CDP）；审批用 **Codex 式站点 origin + 动作模型**；第一版**不做** `@Chrome` 提及、Connected 状态与站点权限管理页面。
-- **环境事实**：DSH 0.3.0-rc.5 desktop（macOS）；本机 Google Chrome 159.0.8154.113；npm 上有与当前 DSH 同版本的 `@deepseek-ai/dsh-experimental-browser-use-*` 可参考；当前 profile 未挂载 browser-use。详见 [dsh-browser-use-plan.md](../../docs/research/dsh-browser-use-plan.md)。
+- **环境事实**：DSH 0.3.0-rc.5 desktop（macOS）；本机 Google Chrome 159.0.8154.113；npm 上有与当前 DSH 同版本的 `@deepseek-ai/dsh-experimental-browser-use-*` 可参考；当前 profile 未挂载 browser-use；本机装有 Codex Chrome 插件 26.1218.51550（仅作架构参考，Proprietary）。详见 [dsh-browser-use-plan.md](../../docs/research/dsh-browser-use-plan.md)。
 - **已有研究**：
   - [codex-chrome.md](../../docs/research/codex-chrome.md)：Codex `@Chrome` 的官方能力与安全模型
+  - [codex-chrome-local-evidence.md](../../docs/research/codex-chrome-local-evidence.md)：Codex 本机 native messaging host + UDS 的只读证据（回答 04 的依据）
   - [chrome-oss-landscape.md](../../docs/research/chrome-oss-landscape.md)：开源组件、协议、权限与许可
   - [dsh-browser-use-plan.md](../../docs/research/dsh-browser-use-plan.md)：DSH 的 browser-use 扩展点与实施路线
 - **每个会话先读**：`wayfinder`；DSH 事实用 `dsh-doc` + `cordis_inspect`；研究用 `research`；grilling 用 `grilling` + `domain-modeling`。
@@ -20,7 +21,8 @@
 
 <!-- 每个 resolved 的 ticket 一行：标题链接 + 一句结论；细节只在 ticket 的 Answer 里 -->
 
-- [自研 Chrome 扩展与本地桥方案调研](issues/02-chrome-extension-bridge-options.md)：控制面默认 `chrome.debugger`/CDP 为主干 + 扩展 API 管浏览器状态；传输默认 127.0.0.1 loopback WS（扩展 client、DSH Host 内嵌 server）+ ECDSA/6 位码配对；Chrome ≥125；站点/动作审批必须由 DSH/桥强制。
+- [自研 Chrome 扩展与本地桥方案调研](issues/02-chrome-extension-bridge-options.md)：控制面默认 `chrome.debugger`/CDP 为主干 + 扩展 API 管浏览器状态；Chrome ≥125；站点/动作审批必须由 DSH/桥强制（其“默认 WS 传输”建议已被 04 的 Codex 式 native messaging 决定取代）。
+- [本地桥传输、配对与安全](issues/04-transport-pairing-security.md)：按 Codex 改为 native messaging host + user-only UDS（无 TCP 端口、无 6 位配对码）；`allowed_origins` + 固定扩展 ID + 0700/0600 socket；每个 profile 一个 browserId；首调失败 2s 重试一次→诊断→新绑定，不重放写操作。
 
 ## Not yet specified
 
