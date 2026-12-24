@@ -1,0 +1,87 @@
+import { fileURLToPath } from 'node:url';
+import { BridgeServer } from '../lib/bridge.js';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const home = '/tmp/dsh-chrome-test-home';
+fs.rmSync(home, { recursive: true, force: true });
+fs.mkdirSync(home, { recursive: true });
+
+function encode(message) {
+  const payload = Buffer.from(JSON.stringify(message), 'utf8');
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(payload.length, 0);
+  return Buffer.concat([header, payload]);
+}
+
+const bridge = new BridgeServer({ homeDir: home });
+await bridge.start();
+console.log('bridge started at', bridge.socketPath);
+
+const host = spawn('python3', [
+  fileURLToPath(new URL('../native-host/dsh-chrome-host.py', import.meta.url)),
+  'chrome-extension://dbifanpjngcfifjelbcmjhcebaajoklp/',
+], { env: { ...process.env, DSH_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+host.stderr.on('data', (d) => process.stderr.write('[host-err] ' + d));
+
+let buffer = Buffer.alloc(0);
+const wsWaiters = new Map();
+function onFrame(message) {
+  if (message.type === 'response' && message.id === 'hello-1') {
+    wsWaiters.get('hello-1')?.(message);
+    return;
+  }
+  if (message.type === 'request') {
+    assert.equal(message.method, 'state.get');
+    host.stdin.write(encode({
+      v: 1, id: message.id, type: 'response',
+      result: { connected: true, paused: false, capabilitySwitches: { history: false } },
+    }));
+  }
+}
+host.stdout.on('data', (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (buffer.length >= 4) {
+    const length = buffer.readUInt32LE(0);
+    if (buffer.length < 4 + length) break;
+    const payload = buffer.subarray(4, 4 + length).toString('utf8');
+    buffer = buffer.subarray(4 + length);
+    onFrame(JSON.parse(payload));
+  }
+});
+
+const helloResponse = await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('hello timed out')), 5000);
+  wsWaiters.set('hello-1', (message) => { clearTimeout(timer); resolve(message); });
+  host.stdin.write(encode({
+    v: 1, id: 'hello-1', type: 'request', method: 'bridge.hello',
+    params: {
+      protocol: 1, extensionVersion: '0.1.0', browserId: 'test-browser',
+      browser: { family: 'chrome', version: 'test' }, capabilities: [],
+      state: { paused: false, capabilitySwitches: {} },
+    },
+  }));
+});
+assert.equal(helloResponse.result.accepted, true);
+assert.equal(helloResponse.result.protocol, 1);
+assert.equal(bridge.hasConnection(), true);
+console.log('HELLO_OK');
+
+const state = await bridge.request('state.get', {}, { timeoutMs: 5000 });
+assert.equal(state.connected, true);
+console.log('STATE_GET_OK');
+
+const pointer = JSON.parse(fs.readFileSync(path.join(home, 'chrome-bridge', 'run', 'current.json'), 'utf8'));
+assert.equal(pointer.socket, bridge.socketPath);
+assert.equal((fs.statSync(pointer.socket).mode & 0o777).toString(8), '600');
+console.log('POINTER_OK', (fs.statSync(pointer.socket).mode & 0o777).toString(8));
+
+await bridge.stop();
+assert.equal(fs.existsSync(pointer.socket), false);
+assert.equal(fs.existsSync(path.join(home, 'chrome-bridge', 'run', 'current.json')), false);
+console.log('STOP_CLEANUP_OK');
+
+host.kill('SIGTERM');
+console.log('ALL_BRIDGE_TESTS_PASSED');

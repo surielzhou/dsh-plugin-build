@@ -1,55 +1,74 @@
 # dsh-chrome — Status
 
 - Last updated: 2026-12-25
-- Stage: `Spec`（可开工；目标 `Building`）
-- One-liner: 用自研 Chrome 扩展 + 本机桥，为 DSH 做 Codex `@Chrome` 式浏览器能力；当前在 Wayfinder 评估阶段。
+- Stage: `Building`
+- One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1 首轮实现已落地并在验收中。
 - Iteration owner: 当前会话（lead），2026-12-24 起
 - Wayfinder map: [.scratch/dsh-chrome-bridge/map.md](.scratch/dsh-chrome-bridge/map.md)
 
 ## Current
 
-- Wayfinder 地图已建：1 张 map + 9 张 decision tickets（2 research、6 grilling、1 task）。
-- [自研 Chrome 扩展与本地桥方案调研](.scratch/dsh-chrome-bridge/issues/02-chrome-extension-bridge-options.md) **已 resolved**：结论收回 main（[chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md)），并更新地图 Decisions so far。
-- [DSH 接入与审批钩子调研](.scratch/dsh-chrome-bridge/issues/01-dsh-integration-hooks.md) **已 resolved**：全文收回 main（[dsh-integration-hooks.md](docs/research/dsh-integration-hooks.md)）。建议单 Host-only bundle + 原生 `chrome_*` 工具 + `tools/pre-execute` 审批 + `userQuestions` 四选项。
-- [本地桥传输、配对与安全](.scratch/dsh-chrome-bridge/issues/04-transport-pairing-security.md) **已 resolved**：按用户要求参考 Codex 本机架构（[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)）定为 native messaging host + UDS（无 TCP、无 6 位配对码）。
-- [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) **已 resolved**：主 Session 可见、子 Agent 不可见；共享 bridge + 每 Session 独立 tab；重启/恢复 fail-closed；站点 grant DSH profile 级持久化。
-- [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md) **已 resolved**：CDP 主干（无 content script）+ 核心默认开/高风险默认关 + popup 开关（profile 级）+ 每次确认 + claim/新建 tab 与 Codex 式清理 + 严格站点默认。
-- [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) **已 resolved**：标准 origin、Codex 式四选项 + profile 持久 grant、高风险每次确认、`/chrome-sites` 命令、最小结构化审计。
-- [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) **已 resolved**：9 个工具语义组、a11y snapshot + ref 失效、一次一个动作、高风险始终注册/调用时拒绝、结构化错误 + 写不自动重试。
-- [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md) **已 resolved**：6 场景、3 里程碑（M1 骨架+只读 → M2 日常交互+生命周期/恢复 → M3 高风险全开）、自动为主 + 手工 UI 证据。
-- [汇编并评审可开工规格](.scratch/dsh-chrome-bridge/issues/09-assemble-review-spec.md) **已 resolved**：用户评审通过 [docs/specs/dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)（396 行，commit `f87acba`）。
-- **Wayfinder 完成**：9 张 ticket 全部 resolved；地图无未指定/未决项，规格可开工。
+- M1（骨架 + 只读授权）首轮实现完成：代码、bundle 安装、真实 Chrome 回环都已跑通。
+- 下一步是补齐 M1 验收的未验证项（交互式四选项授权、`/chrome-sites` 实际调用、blocklist/revoke、子 Agent 隐藏、S6 连接失败）；这些不是新功能，通过后再进入 M2。
 
 ## Done
 
-- [x] 3 份初期调研文档（Codex `@Chrome` 基线、开源生态、DSH browser-use 路线）已迁入本目录 `docs/research/`
-- [x] Wayfinder 地图与 9 张票据已建立并提交
-- [x] 用户范围决定已记入地图 Notes：自研扩展 + 本机桥；能力全开；Codex 式审批；本机自用；首版不做 `@Chrome` UI
-- [x] 本插件目录迁入 `dsh-chrome/`，仓库级规则 [AGENTS.md](../AGENTS.md) / [PLUGINS.md](../PLUGINS.md) 已建立
-- [x] [自研 Chrome 扩展与本地桥方案调研](.scratch/dsh-chrome-bridge/issues/02-chrome-extension-bridge-options.md) resolved（research 分支 commit `2f69fcf`；661 行调研报告已收回 main）
-- [x] [本地桥传输、配对与安全](.scratch/dsh-chrome-bridge/issues/04-transport-pairing-security.md) resolved：用户确认按 Codex 本机方案 — native messaging host + UDS、`allowed_origins` + 固定扩展 ID、无端口、popup 最小状态、2s 重试一次 + 诊断 + 新绑定
-- [x] [DSH 接入与审批钩子调研](.scratch/dsh-chrome-bridge/issues/01-dsh-integration-hooks.md) resolved（research 分支 commit `09b168b`；295 行调研报告已收回 main）
-- [x] [DSH 接入形态与工具生命周期](.scratch/dsh-chrome-bridge/issues/03-dsh-integration-shape.md) resolved（用户确认四个问题）
-- [x] [扩展控制面与能力开关](.scratch/dsh-chrome-bridge/issues/05-control-surface-capabilities.md) resolved（用户确认五个问题）
-- [x] [站点授权与动作审批矩阵](.scratch/dsh-chrome-bridge/issues/06-site-action-approval-model.md) resolved（用户确认五个问题）
-- [x] [Agent 工具面与输出契约](.scratch/dsh-chrome-bridge/issues/07-agent-tool-surface.md) resolved（用户确认五个问题）
-- [x] [验收场景与首个里程碑切分](.scratch/dsh-chrome-bridge/issues/08-acceptance-milestones.md) resolved（用户确认三件事）
-- [x] [汇编并评审可开工规格](.scratch/dsh-chrome-bridge/issues/09-assemble-review-spec.md) resolved；[可开工规格](docs/specs/dsh-chrome-bridge.md) v1.0 获用户评审通过
+- [x] Wayfinder 与可开工规格（01–09 全部 resolved；[dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md) 396 行已获评审）— 历史详见 git 与 [map.md](.scratch/dsh-chrome-bridge/map.md)
+- [x] **M1 Host 插件**（`index.js` + `lib/`）：
+  - [x] `BridgeServer` UDS 服务：`$DSH_HOME/chrome-bridge/run/<uuid>.sock`（目录 0700、socket 0600）、`current.json` 0600、单实例检测、stop 清理
+  - [x] 帧协议（4B LE 长度 + JSON）、`bridge.hello`（protocol=1）、请求/响应/错误信封、超时/取消、`NOT_CONNECTED` / `CONNECTION_LOST`
+  - [x] `chrome_tabs` 8 个 action + 每 Session tab 归属；`chrome_snapshot`（a11y 压缩 / text，默认 12000 字符、400 节点，`truncated`）
+  - [x] 站点 origin 四选项 `userQuestions.ask` 路径（120s 超时 fail-closed）、blocklist、`Allow for this site` / `Allow for all sites` 持久 grant
+  - [x] `/chrome-sites` 注册：list / revoke / block / unblock / clear-audit
+  - [x] profile 级 `storageDomain` state（`dsh_chrome_bridge_<hash>`）：siteGrants / allowAllSites / blockedOrigins / audit 环；读时校验
+  - [x] 子 Agent 隐藏/拒绝（`agent/created` restrict + `tools/pre-execute` + `tools/guard`）
+  - [x] 基础审计落盘；`ctx.systemPrompt` 提示页面内容不可信
+  - [x] `Config`（schemastery，默认值按规格第 6 节）
+- [x] **Chrome MV3 扩展**（`extension/`）：固定扩展 ID `dbifanpjngcfifjelbcmjhcebaajoklp`；native host 连接、hello、tabs.create/activate/close/group、debugger.attach/detach/cdp（`Accessibility.getFullAXTree` / `Runtime.evaluate`）、Chrome WS/重连 alarm、popup 状态 + 重连 + Resume + M3 预留的 5 个能力开关
+- [x] **Native host**（`native-host/dsh-chrome-host.py`）：stdin/stdout 4B LE 帧 ↔ UDS 双向转发、socket 断开时退出让 Chrome 重连
+- [x] **安装辅助**（`scripts/setup_macos.py`）：计算扩展 ID、可重复写 Chrome NativeMessagingHosts manifest（本机已成功执行）
+- [x] 本地测试：`test/snapshot-and-sites.test.mjs`、`test/bridge-roundtrip.test.mjs`、`test/fixtures/`
+- [x] 文档：README（功能/安装/配置）、`docs/DETAIL.md`、`locale/{en,zh}.json`、原创 `icon.svg`、`cordis.patch.yml`
+- [x] 本机真实加载：`install_bundle` → `set_plugin include:dsh-chrome enabled=true` → `application: applied`；Chrome 以 Load unpacked 加载扩展、popup/连接状态正常
 
 ## Next
 
-1. 进入实现：按规格 M1（骨架 + 只读授权）开始——扩展 + native host + UDS + Host bundle 最短链路、`chrome_tabs`/`chrome_snapshot`、四选项授权、blocklist/revoke、子 Agent 排除、基础审计
-2. M1 验收按 S1 / S3 部分 / S4 子 Agent / S6 基础；通过后进入 M2
+1. **M1 剩余验证**（不新增功能）：
+   - 用可交互的新 Session 触发一次真实未授权 origin，确认四选项 UI、Allow once 仅一次、Allow for this site 新 Session 仍在、Decline 零副作用
+   - 实际输入 `/chrome-sites list|revoke|block|unblock|clear-audit`，确认 blocklist 命中时 `POLICY_BLOCKED` 且不弹选项、guard 不可翻盘
+   - 子 Agent Session 断言：`chrome_*` 既不可见也不能执行
+   - 断连/杀 native host 后：稳定报错 `NOT_CONNECTED` / `CONNECTION_LOST`，不重放写操作
+2. M1 验收记录写回本文件并把 Stage 推进到 `Testing` / 通过后 `Usable`（仅限 M1 范围）
+3. 进入 M2：`chrome_act` 全动作、`chrome_screenshot`、turn 清理/mark 完整规则、多 Session 写串行、完整 `/chrome-sites`/审计、S6 断连重启恢复
 
 ## Blockers / Decisions needed
 
-- 无外部阻塞；没有待决定项（规格已定稿，剩余是实现前验证任务）。
+- 无外部阻塞，无待产品决定项（规格已定稿）。
+- 交互式授权/子 Agent/命令的实际 UI 验证需要用户可交互的 DSH Session；本会话的 CUA 对 DSH 窗口授权超时，未继续操作 DSH GUI。
 
 ## Verification
 
-- 目录迁移后相对链接已核对（本会话内 link check 通过）。
-- research 02 已产出 661 行报告（回收自 `research/chrome-extension-bridge` commit `2f69fcf`），但全部为文档调研，**尚未运行验证**。
-- Codex 本机架构证据为只读检查（Codex 插件 26.1218.51550 的 manifest、进程/socket、插件文档；[codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)），未对 Codex 做运行行为测试。
-- DSH 接入/审批钩子研究为文档+源码+`cordis_inspect` 结论（`dsh-v0.3.0-rc.5` tag / npm tarball），未做实机 PoC。
-- 尚无任何可安装组件，功能验收尚未开始；未验证项：DSH 审批钩子/生命周期/审批卡的实际运行行为，扩展/桥方案实际行为（未实测）。
-- 规格链接检查：全仓相对链接 0 broken（2026-12-25）。规格草案经用户评审确认，无新增待决定项。
+### 已运行并通过（2026-12-25）
+
+- JS 语法：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --check` 覆盖 `index.js`、`lib/*.js`、`extension/background.js`、`extension/popup.js`；Python：`python3 -m py_compile` 覆盖 native host 与 setup 脚本；所有 JSON 合法。
+- 扩展 ID 重算：`python3 scripts/setup_macos.py --print-id` → `dbifanpjngcfifjelbcmjhcebaajoklp`，与 `chrome://extensions` 加载的扩展一致；popup 出现。
+- 单测：`test/snapshot-and-sites.test.mjs` → `SNAPSHOT_AND_SITES_OK`（origin 规范化、fs 限制、截断、ref 生成）；`test/bridge-roundtrip.test.mjs` → `HELLO_OK / STATE_GET_OK / POINTER_OK 600 / STOP_CLEANUP_OK`（真实 Python native host ↔ `BridgeServer` UDS 全回环）。
+- `scripts/setup_macos.py` 成功写入 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.deepseek.dsh_chrome.json`（300 bytes，allowed_origins 仅固定扩展 ID）。
+- **真实 DSH 加载**：`plugin_manager install_bundle`（之后修订）→ `set_plugin include:dsh-chrome enabled=true` → `{"application":"applied","warnings":[]}`；`plugin_manager list_plugins` 中 `include:dsh-chrome` 已启用；工具列表出现 `chrome_tabs` / `chrome_snapshot`。
+- **真实 Chrome 桥接**：Chrome 159 从 `chrome://extensions` 加载 `extension/` 后扩展自动连接；通过工具调用 `chrome_tabs list` 返回真实 Chrome 标签页；`chrome_tabs create` 创建测试 tab；`claim/release/activate/group/mark/close` 均返回成功。
+- **真实快照**：对约 `about:blank` 和本地 `http://127.0.0.1:59321/`（`test/fixtures/`，本地 http.server）执行 `chrome_snapshot`；`mode:"ax"` 返回含 `[eN] role name` 的压缩树，`mode:"text"` 返回可见文本；`maxChars:500` 时同时验证 AX 与 text 截断并出现 `truncated` 提示。debugger attach / `Accessibility.getFullAXTree` / `Runtime.evaluate` 实际走通。
+- **storageDomain 持久化**：profile 生成 `~/.dsh/storages/dsh_chrome_bridge_074ab9a96b6cfb65.json`（0600）；读取/写入 state 成功，审计条目可见（包含 `chrome_tabs list/claim` 与 `chrome_snapshot` 的 origin/决策）。
+- **Config schema**：`cordis_inspect Config.listConfigs entry="include:dsh-chrome"` 可见完整 JSON Schema与默认值（snapshot 12000/400、timeouts、approvalTimeoutMs 120000、audit、connection）；插件以默认配置成功激活。
+- **Host 重载/重连**：`set_plugin` 重新组合时 bridge 生成新 socket，扩展约 30s 内通过 alarm 重连；旧 Agent 的内存 tab 归属失效（模型需重新 claim），与规格的 fail-closed 方向一致（完整 S6 断言未做）。
+- **已清理**：fixture 服务器已停止，Chrome 测试 tab 与本次新建的 Chrome 窗口已关闭，`/tmp` 测试文件已删除；profile 中测试用 site grant/blocklist 已清除并重载，当前只剩一次正常 `chrome_tabs list` 审计（无页面内容）。
+
+### 未验证 / 限制（写入 STATUS 以免误报）
+
+- **未在真实 UI 中选择过四选项授权**：为了验证“已授权 → snapshot”路径，直接向 profile state JSON 写入了 `http://127.0.0.1:59321` 的测试 grant 后重载插件；`userQuestions.ask` 的实际弹卡、标签精确匹配、Allow once/Decline 语义及超时路径**未端到端运行**。
+- **`/chrome-sites` 的实际输入与命令输出未在 DSH GUI 执行**；handler 代码已注册但 `commands.register` 后的真实调用未验证；blocklist/revoke/allow-all 的状态变化与 guard 断言未端到端测试。
+- **子 Agent 隐藏**未用实际 subagent 会话断言（代码路径：agent/created restrict + pre-execute + guard）。
+- **S6 断连/重启/写不重放**未做完整验收；当前只验证了 Host 重载后 socket 重建与扩展 alarm 重连。
+- **未实现 M1 之外能力**：`chrome_screenshot`、`chrome_act` 等其余 7 个工具尚未注册；M2/M3 生命周期/审批/高风险均未实现。M1 的 `turn/end` 清理、多 Session 写串行也尚未实现。
+- **Config 的覆盖值**未实际通过 loader settings 改写验证；只验证了默认 schema 加载（插件能激活）和参数路径（`maxChars` 传入有效）。
+- `zod` 依赖：本地 checkout 通过 pnpm link 安装时无法解析独立 `node_modules` 中的 `zod`（`ERR_MODULE_NOT_FOUND`）；已移除 zod 依赖，改用 `storageDomain` + 本地 schema-shaped validator（store.js 注释说明）。若未来发布为 registry 包可再评估恢复 zod 类型。
+- Chrome 侧自动测试来源是 CUA 实际加载扩展（本机 Chrome，新建窗口）；用户原有标签页未被导航/关闭。

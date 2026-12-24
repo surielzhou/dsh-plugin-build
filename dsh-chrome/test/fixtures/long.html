@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Long snapshot page</title>
+</head>
+<body>
+  <h1>Long snapshot page</h1>
+  <div id="content"></div>
+  <script>
+    const content = document.getElementById('content');
+    for (let i = 1; i <= 80; i += 1) {
+      const paragraph = document.createElement('p');
+      paragraph.textContent = `Paragraph ${i}: the quick brown fox jumps over the lazy dog while DSH checks the snapshot character cap.`;
+      content.append(paragraph);
+    }
+  </script>
+</body>
+</html>

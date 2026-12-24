@@ -1,0 +1,4 @@
+# dsh-chrome Host plugin: registers chrome_* tools and the local bridge.
+- insert:
+    - id: dsh-chrome
+      name: 'dsh-chrome'
