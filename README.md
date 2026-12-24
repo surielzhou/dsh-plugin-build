@@ -1,23 +1,37 @@
 # dsh-plugin-build
 
-DeepSeek Harness（DSH）插件开发工作区。后续所有 DSH 插件的迭代都在本仓库进行。
+DeepSeek Harness（DSH）多插件开发工作区。每个插件在仓库根目录有自己的顶级目录，独立迭代；当前会话负责 **dsh-chrome**。
+
+## 开始之前
+
+- **全局规则**：[`AGENTS.md`](AGENTS.md)（每个会话必读）
+- **插件总览 / 进度索引**：[`PLUGINS.md`](PLUGINS.md)
+- **插件建设指南（阶段门禁、模板、检查表）**：[`docs/plugin-playbook.md`](docs/plugin-playbook.md)
+
+## 插件
+
+| 插件 | 目录 | 阶段 | 功能 |
+|---|---|---|---|
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/README.md) | `Research`（目标 `Spec`） | DSH 的 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 |
+
+更多字段（当前重点、最近更新）见 [`PLUGINS.md`](PLUGINS.md)。
 
 ## 目录约定
 
-- `plugins/`：每个插件一个独立子目录，例如 `plugins/<plugin-name>/`
-- 单个插件的构建产物、依赖、日志等不入库（见 `.gitignore`）
+- `<plugin-name>/`：一个插件一个顶级目录，插件相关的代码、README、STATUS、调研/规格、Wayfinder 地图都在里面
+- `docs/`：工作区级文档（规则、playbook、模板）
+- 根目录的 `AGENTS.md` / `PLUGINS.md` / `README.md`：工作区规则、插件索引、总览
 
-## 开发约定
+## 每插件必备文件
 
-- 每个插件至少包含自己的 `package.json`、`README.md` 与插件入口
-- 提交信息建议使用 Conventional Commits（如 `feat:` / `fix:` / `chore:`）
-- 主分支为 `main`，远端为 `origin` → `git@github.com:surielzhou/dsh-plugin-build.git`
-- 含密钥、token、`.env` 的文件一律不提交
+- `README.md`：功能、用法、架构、文档索引
+- `STATUS.md`：阶段、进度、下一步、阻塞、验证证据
+- 根 [`PLUGINS.md`](PLUGINS.md) 的一行索引
 
 ## 常用命令
 
 ```bash
 git status
-git add -A && git commit -m "feat: ..."
+git add -A && git commit -m "feat(dsh-chrome): ..."
 git push
 ```

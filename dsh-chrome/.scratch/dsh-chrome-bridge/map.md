@@ -13,7 +13,7 @@
   - [chrome-oss-landscape.md](../../docs/research/chrome-oss-landscape.md)：开源组件、协议、权限与许可
   - [dsh-browser-use-plan.md](../../docs/research/dsh-browser-use-plan.md)：DSH 的 browser-use 扩展点与实施路线
 - **每个会话先读**：`wayfinder`；DSH 事实用 `dsh-doc` + `cordis_inspect`；研究用 `research`；grilling 用 `grilling` + `domain-modeling`。
-- **跟踪方式**：本地 Markdown tracker，`.scratch/dsh-chrome-bridge/`（`map.md` + `issues/NN-slug.md`）。未配置 issue tracker。
+- **跟踪方式**：本地 Markdown tracker，`dsh-chrome/.scratch/dsh-chrome-bridge/`（`map.md` + `issues/NN-slug.md`）。未配置 issue tracker。
 - **约定**：提到票据时用标题，不只写编号；票据是待做的决策/调研，不是实现切片。
 
 ## Decisions so far

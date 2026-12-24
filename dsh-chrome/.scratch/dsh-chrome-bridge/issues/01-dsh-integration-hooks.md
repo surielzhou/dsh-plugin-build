@@ -3,7 +3,7 @@
 Type: research
 Status: claimed
 Blocked by:
-Research branch: `research/dsh-integration-hooks` (findings: `docs/research/dsh-integration-hooks.md`)
+Research branch: `research/dsh-integration-hooks` (findings: `dsh-chrome/docs/research/dsh-integration-hooks.md`)
 
 ## Question
 
@@ -14,4 +14,4 @@ Research branch: `research/dsh-integration-hooks` (findings: `docs/research/dsh-
 3. **审计与状态**：DSH 是否允许插件记录自定义审批决定/审计而不用新增 Session 事件类型（已有 storage、credentials、projection 等服务怎么用）？
 4. **建议**：给定“本机自用 + Codex 式站点/动作审批 + 全能力（含 history、upload/download、JS eval、完整 CDP）”约束，给出最省改造、风险最低且符合 DSH 插件机制的接入形态建议，并列出必须写进 spec 的接口/契约要点与已知限制。
 
-只写调研结论与证据（官方文档/源码路径、版本），不要改 DSH profile，也不要写产品实现代码。把发现写成 `docs/research/dsh-integration-hooks.md`，提交并 push 到一次性分支 `research/dsh-integration-hooks`；不要开 PR、不要合并。
+只写调研结论与证据（官方文档/源码路径、版本），不要改 DSH profile，也不要写产品实现代码。把发现写成 `dsh-chrome/docs/research/dsh-integration-hooks.md`，提交并 push 到一次性分支 `research/dsh-integration-hooks`；不要开 PR、不要合并。

@@ -3,7 +3,7 @@
 Type: research
 Status: claimed
 Blocked by:
-Research branch: `research/chrome-extension-bridge` (findings: `docs/research/chrome-extension-bridge-options.md`)
+Research branch: `research/chrome-extension-bridge` (findings: `dsh-chrome/docs/research/chrome-extension-bridge-options.md`)
 
 ## Question
 
@@ -14,4 +14,4 @@ Research branch: `research/chrome-extension-bridge` (findings: `docs/research/ch
 3. **可复用的开源组件**：哪些现有开源实现（如 BrowserMCP 的扩展/daemon/配对、Playwright Extension、chrome-remote-interface、puppeteer-core、CDP 客户端等）可以合法复用或借鉴？许可证与维护状态是否允许？明确说明哪些不值得作底座（如 mcp-chrome）及原因。
 4. **推荐架构**：给出 2–3 个可选架构方案（组件、数据流、用户安装步骤、安全边界、复杂度），并推荐一个能支撑后续 grilling 的默认方案；列出版本/Chrome 要求与未核实项。
 
-只做调研，不写产品代码、不改 DSH profile、不安装任何东西。把发现写成 `docs/research/chrome-extension-bridge-options.md`，提交并 push 到一次性分支 `research/chrome-extension-bridge`；不要开 PR、不要合并。
+只做调研，不写产品代码、不改 DSH profile、不安装任何东西。把发现写成 `dsh-chrome/docs/research/chrome-extension-bridge-options.md`，提交并 push 到一次性分支 `research/chrome-extension-bridge`；不要开 PR、不要合并。
