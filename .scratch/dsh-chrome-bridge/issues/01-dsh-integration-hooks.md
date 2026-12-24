@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by:
+Research branch: `research/dsh-integration-hooks` (findings: `docs/research/dsh-integration-hooks.md`)
 
 ## Question
 

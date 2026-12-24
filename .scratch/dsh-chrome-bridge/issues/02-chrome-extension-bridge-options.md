@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by:
+Research branch: `research/chrome-extension-bridge` (findings: `docs/research/chrome-extension-bridge-options.md`)
 
 ## Question
 
