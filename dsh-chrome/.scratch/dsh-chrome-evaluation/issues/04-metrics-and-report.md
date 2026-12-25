@@ -14,4 +14,5 @@ Blocked by: 02, 03
 - **性能**：`tool/call`→`tool/result` 的每工具延迟、从 `user/message`→`turn/end` 的端到端耗时、p50/p95、timeout；快照大小是否算性能成本。
 - **成功率**：每 case 外部 assertion 怎么判 pass/fail；pass@1 还是多次取最优；部分完成怎么计；不靠 LLM judge。
 - **综合分**：是否不用任意加权总分，改为 hard gate + 多指标并排？报告的机器可读 JSON schema 与 Markdown 摘要、baseline 对比方式。
+- **必须把 2026-12-26 e2e 的摩擦量化**：per-task 的人工确认数（`approval/asked`、`approval/decided`、userQuestions）、等待时长、为操作 DSH UI 而拉起的子 Agent 数、steps、tool calls、totalTokens；要能从观测中拆分 plugin 授权、DSH 自动审核和用户站点授权。见 [E2E 使用摩擦的优化目标](07-e2e-friction-optimization.md)。
 - 初步倾向：permission 零违规与 case assertions 为硬门；报告 token / 耗时 / 调用数的分布；baseline 与候选使用同一 case 集与同一口径。

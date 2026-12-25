@@ -8,7 +8,7 @@
 
 ## Current
 
-- **下一阶段 Wayfinder（2026-12-26，找路中）**：在分支 `feat/dsh-chrome-evaluation` 开了评估与优化地图；6 张票中 1 resolved + 5 open；当前 frontier 是 [评估对象与运行单元](.scratch/dsh-chrome-evaluation/issues/02-evaluation-unit.md)。本阶段只做到可开工规格，不做实现；已新建 `dsh-chrome/evals/` 案例根目录。
+- **下一阶段 Wayfinder（2026-12-26，找路中）**：在分支 `feat/dsh-chrome-evaluation` 开了评估与优化地图；7 张票中 1 resolved + 6 open；当前 frontier 是 [评估对象与运行单元](.scratch/dsh-chrome-evaluation/issues/02-evaluation-unit.md)。本阶段只做到可开工规格，不做实现；已新建 `dsh-chrome/evals/` 案例根目录；小红书 e2e 的「审核过多 / UI 子 Agent / 耗时」已记入 [E2E 使用摩擦的优化目标](.scratch/dsh-chrome-evaluation/issues/07-e2e-friction-optimization.md)。
 - **最终验收通过（2026-12-25）**：S1–S6 主路径均通过；完整清单与已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)，证据见本文件 Verification。阶段从 `Testing` 推进到 `Usable`（仅限已验收范围）。
 - 本轮补齐：跳过 + 120s 超时 fail-closed、第二个 DSH Session 对 first-session tab 的 `TAB_NOT_OWNED`、`chrome_download list`、`chrome_eval` awaitPromise→7、`chrome_cdp DOM.getDocument`、同 tab 队列并发单测（`TAB_QUEUE_SERIAL_OK`）。
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
@@ -67,7 +67,7 @@
 ## Blockers / Decisions needed
 
 - v1 已达 `Usable`，无阻塞；剩余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。
-- 下一阶段有 5 张 open wayfinder 票，当前 frontier 是「评估对象与运行单元」；待用户决策。
+- 下一阶段有 6 张 open wayfinder 票，当前 frontier 是「评估对象与运行单元」；待用户决策。
 
 ## Verification
 

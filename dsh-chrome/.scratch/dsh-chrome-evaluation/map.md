@@ -12,6 +12,7 @@
 - 评估案例根目录：`dsh-chrome/evals/`；新 tracker：`dsh-chrome/.scratch/dsh-chrome-evaluation/`。
 - 用户已选边界（见 [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)）：先量 v1 baseline 再定数值目标；本地 deterministic fixture 为主 + 少量真实站点；指标以 DSH session trace + chrome bridge audit 离线 join 为主；成本先记 token 数；raw trace/截图不入库（本地 gitignored）。
 - 已确认的本地 trace 事实：`~/.dsh/sessions/<cwd-slug>/<session-id>/session.v4.jsonl.zstd`（Node zstd 可解压）含 `assistant/message.data.usage`（inputTokens / outputTokens / cacheReadTokens / cacheWriteTokens / totalTokens）、`tool/call` 与 `tool/result` 的顶层 `time`、`approval/asked` 与 `approval/decided`；chrome bridge audit 在 profile storage 的 `global.audit`，含 tool / actionClass / decision / origin / reasonCode / at / sessionId / callId。
+- **种子 E2E 观察（2026-12-26 小红书搜索）**：用户点名三个体验问题——审核流程过多、为了点审批 UI 拉起子 Agent、耗时很长。初次 trace 量化见 [E2E 使用摩擦的优化目标](issues/07-e2e-friction-optimization.md)：turn 43 约 398.5s，22 个 assistant step、21 个 tool call；2 次 `approval/asked` + 1 次 Chrome site access；1 个 UI 子 Agent、`wait_agent` 共 183.4s；totalTokens 10,300,610（其中 cacheRead 10,275,584）。这组观察应进入指标与 baseline 讨论，不能丢。
 - 约束：遵守 [AGENTS.md](../../../AGENTS.md) 的「不新增 Session 事件类型」；v1 已验收行为与安全模型不改。此前地图见 [dsh-chrome-bridge](../dsh-chrome-bridge/map.md)。
 - 每会话最多解决一张非 research 票；先 claim 再答。术语在 [指标与报告口径](issues/04-metrics-and-report.md) 定稿后再落 GLOSSARY。
 
