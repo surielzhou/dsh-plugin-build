@@ -49,7 +49,7 @@
 1. **M1/M2 交互验收补齐**（需要用户在场，不代点）：
    - 未授权 origin 的真实四选项 UI：Allow once 仅一次、Allow for this site 跨 Session 持久、Decline 零副作用
    - 实际输入 `/chrome-sites list|revoke|revoke-all|block|unblock|clear-audit`，确认命令输出与 guard 不可翻盘（blocklist/allowAll 策略分支已用状态种子验证）
-   - 结束时验证 turn-stopping 清理（created 未标记关闭；claimed 释放不关闭；mark 保留）与同 tab 并发串行
+   - 同 tab 并发调用串行实测（单次队列烟测已过；并发发射未做）
 2. **M2 收尾**：
    - S6 剩余：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留（native host kill、2s 快速重试、旧 tab/ref 绑定作废、pending `CONNECTION_LOST` 已完成并实测）
    - 多 Session 归属/清理与完整 `/chrome-sites` 审计验收
@@ -82,23 +82,27 @@
   - `wait {ms:50}`、`wait {for:"Bottom marker"}`（matched true）、`scroll {deltaY:800}` / `-10000` 均成功。
   - `reload` 重置表单状态；`navigate .../second.html` → title「Second page」；`back` → controls 页；`forward` → second 页；`navigate chrome://settings` 在 pre-execute 被 `TAB_RESTRICTED` 拒绝（未导航）；省略 tabId 的 `wait` 使用 Session active tab。
   - `chrome_screenshot` viewport 与 `fullPage:true` 均返回 DSH ImageBlock 附件（实测 2925×1433、全页 1777×2359，预览可见内容且含 Bottom marker）；审计记录显示 `act.*`/`screenshot` 的 allow/deny。
-  - turn-stopping 清理与同 tab 写入队列**已实现但未完成跨轮/并发实测**；`navigate` 目标新 origin 的拒/批准路径同样需用户在场验证（本轮继续用测试种子 grant）。
+  - turn-stopping 清理已通过跨轮实测（见下）；同 tab 写入队列已实现、单次烟测通过但未做并发发射测试；`navigate` 目标新 origin 的拒/批准路径同样需用户在场验证（本轮继续用测试种子 grant）。
 - **S6 断连/2s 重试/旧绑定作废（2026-12-25 第三轮，真实 Chrome）**：
   - 测试前通过 `chrome_tabs create` 创建 about:blank（tabId 1718405417，归属当前 Session）；`kill -TERM` native host PID 85445 后约 3s 出现新 host PID 85475（扩展 2s quick retry 生效）。
   - 重连后 `chrome_tabs list` 仍列出该 tab 但不再显示归属（Host 的 `onConnectionClosed` 已清空 Session tab/ref 绑定）；随后 `chrome_tabs claim` 成功、`chrome_act wait {ms:5}` 成功，证明 fail-closed 后重新 list/claim 可用。
+- **turn-stopping 跨轮清理（2026-12-25 第五轮，真实 Chrome）**：
+  - 上一回合在新窗口 18937 创建三个 about:blank：A 起 `1718405438`（created 未标记）、B `1718405442`（created + `mark deliverable`）、C `1718405445`（release 后 claim，模拟用户 tab）。
+  - 本回合 `chrome_tabs list`：A 已不在列表（turn-stopping 自动关闭）；B 仍在且仍带 `* ... [owned by this Session]`（mark 保留）；C 仍在但无归属（claimed 用户 tab 只释放控制不关闭）。
+  - 随后手动 close B、claim+close C，并关闭测试窗口 18937；用户原窗口 15 个标签页保持，未受影响。
 - **click 目标预检 + S3 策略分支（2026-12-25 第四轮，真实 Chrome + 测试状态种子）**：
   - `click` button（e7）→ `Hello, guest`；新快照后 `click` anchor `Go to page 2`（e19）经 anchor `href` 预检后导航到 `.../second.html`（「Second page」），结果 URL/标题正确。
   - 种子 `blockedOrigins=["http://127.0.0.1:59321"]` 并重载后，`chrome_snapshot` 立即返回 `Error: Site ... is blocked by /chrome-sites.`（未出现授权停留）；审计记录 `decision: deny, reasonCode: POLICY_BLOCKED`。
   - 种子 `allowAllSites=true`、无逐站点 grant 并重载后，`chrome_snapshot` 直接成功；说明 `Allow for all sites` 的放行分支生效。测试后已清除。
   - `revoke-all` 的 command 层尚未在真实 GUI 输入验证；`store.revokeAllSites()` 已加。
-- **已清理**：fixture 服务器已停止，Chrome 测试 tab 与本次新建的 Chrome 窗口已关闭，`/tmp` 测试文件已删除；用户原窗口 15 个标签页保持；profile 中测试用 site grant/blocklist/allowAll 已清除并重载。当前审计只有 1 条正常 `chrome_tabs list` 调用（无页面内容）。
+- **已清理**：fixture 服务器已停止，Chrome 测试 tab 与本次新建的 Chrome 窗口已关闭，`/tmp` 测试文件已删除；用户原窗口 15 个标签页保持；profile 中测试用 site grant/blocklist/allowAll 已清除并重载。当前审计有 11 条正常测试调用（chrome_tabs list/create/claim/close 等，无页面内容）。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 
 - **未在真实 UI 中选择过四选项授权**：为了验证“已授权 → snapshot”路径，直接向 profile state JSON 写入了 `http://127.0.0.1:59321` 的测试 grant 后重载插件；`userQuestions.ask` 的实际弹卡、标签精确匹配、Allow once/Decline 语义及超时路径**未端到端运行**。
 - **`/chrome-sites` 的实际输入与命令输出未在 DSH GUI 执行**；handler 代码已注册但 `commands.register` 后的真实调用未验证；blocklist 与 allowAll 的放行/拒绝分支已用状态种子 + 重载验证，但 command 的 revoke/block/unblock/revoke-all 交互和 guard 被后续 listener 翻盘场景未端到端测试。
 - **S6 剩余未验收**：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留、扩展 reload 之外的浏览器重启场景。已实测 native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim；单测覆盖断连时 pending request → `CONNECTION_LOST` 与 `onConnectionClosed` 回调。
-- **尚未实现的高风险工具**：`chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp` 尚未注册；对应 popup 开关/每次 `ctx.approval`/CDP 白名单均未开始（M3）。M2 的 `agent/turn-stopping` 清理、per-tab 动作队列已实现但未完成用户在场/跨轮验收。
+- **尚未实现的高风险工具**：`chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp` 尚未注册；对应 popup 开关/每次 `ctx.approval`/CDP 白名单均未开始（M3）。`agent/turn-stopping` 清理已跨轮实测；per-tab 动作队列已实现并做单次烟测，但未做并发发射测试。
 - **已知边界**：显式 navigate/back/forward 与 click 的 anchor `href` 已在动作前预检目标 origin；只由页面 JS 触发的跨 origin 跳转尚未预解析（新 origin 在下次 snapshot/act 前重新授权，当前不会自动返回正文）。`wait.for` 是对标题/可见文本的文本匹配（规格未细化）。
 - **Config 的覆盖值**未实际通过 loader settings 改写验证；只验证了默认 schema 加载（插件能激活）和参数路径（`maxChars` 传入有效）。
 - `zod` 依赖：本地 checkout 通过 pnpm link 安装时无法解析独立 `node_modules` 中的 `zod`（`ERR_MODULE_NOT_FOUND`）；已移除 zod 依赖，改用 `storageDomain` + 本地 schema-shaped validator（store.js 注释说明）。若未来发布为 registry 包可再评估恢复 zod 类型。
