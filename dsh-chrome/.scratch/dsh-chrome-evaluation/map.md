@@ -24,6 +24,7 @@
 - [评估案例集与数据格式](issues/03-case-catalog-schema.md)：`evals/cases/<id>/case.json`（`kind: script|agent`，可带 `assert.mjs`）；`evals/casesets/v1.json` 版本+hash；pilot 约 20 条（8 L1 + 8 agent + 4 负样本）；结构化 assertion 为主，infra_error 与功能失败分开。
 - [全局插件版本评审 issue 规范](issues/08-plugin-review-issue-protocol.md)：AGENTS §8 + docs/review-issues.md + GitHub Issue 模板/label `review`；标题 `review(<plugin>@<version>): [<dimension>] <问题>`；reviewer 只提 issue，插件主 dsh 会话负责修/验证/关。
 - [指标与报告口径](issues/04-metrics-and-report.md)：hard gate + 多指标并排（无加权综合分）；token 含所有子会话，主指标 totalTokens per successful task；E2E 含人工等待；permission 四类 hard gate=0；pass@1 + pass@k/pass^k；指标详见 `dsh-chrome/evals/METRICS.md`。
+- [基线协议与优化目标](issues/05-baseline-and-optimization-target.md)：main 4de0d52 baseline；20 条 pilot；L1×1、agent×3（先 smoke 1 轮）；agent timeout 300s、infra 重试 1；主目标 totalTokens per successful task 降 ≥20%，guardrails 全过才验收；见 `dsh-chrome/evals/BASELINE.md`。
 
 ## Not yet specified
 

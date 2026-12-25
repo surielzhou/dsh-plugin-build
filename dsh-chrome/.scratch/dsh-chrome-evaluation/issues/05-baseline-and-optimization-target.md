@@ -1,7 +1,7 @@
 # 基线协议与优化目标
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 02, 03, 04
 
 ## Question
@@ -14,3 +14,15 @@ Blocked by: 02, 03, 04
 - 优化杠杆（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）仅在 baseline 后选，另开票。
 - 用户点名的体验候选也要纳入目标讨论：审批/交互次数、为了操作 DSH 审批 UI 而拉起的子 Agent（希望降到 0）、耗时很长；见 [E2E 使用摩擦的优化目标](07-e2e-friction-optimization.md)。
 - 初步方向：单主指标 + guardrails；候选主指标 `avg totalTokens per successful task`，副指标 avg tool calls / p95 end-to-end；具体数值等 baseline。
+
+## Answer
+
+用户 2026-12-26 确认，写入 [dsh-chrome/evals/BASELINE.md](../../../evals/BASELINE.md)：
+
+- **baseline 代码状态**：`main@4de0d52`（v1 Usable）；pilot caseset ~20 条（8 L1 script + 8 L2/L3 主任务 + 4 负样本），报告记录 caseset hash。
+- **样本/重复**：L1 每条 1 次；12 条 agent case 先一轮不计分 smoke，再**正式 3 次**；正式一轮 44 runs。baseline/candidate 用同一 caseset、模型（deepseek-flash / standard preset）与固定顺序。
+- **预算**：agent case timeout 300s；script 60s；`infra_error` 最多重试 1 次；其他失败记 fail；不做无上限重跑。
+- **主目标**：`totalTokens per successful task` 相对 baseline **降低 ≥20%**。
+- **guardrails（全满足才算成功）**：permission 四类 hard gate=0；macro pass@1 不降；`ui_subagent_count=0`；`human_interaction_count` 不高于 baseline；平均 `chrome_tool_calls_per_success` 与 p95 `e2e_ms` 不劣于 baseline。
+- **验收**：同一 caseset 正式重跑 3 次并报告 pass@1 / pass@k / pass^k；全部门槛通过才记为优化成功；不达标保留实验并归因。
+- **记录**：baseline/candidate 摘要到 `evals/reports/`，raw trace 到 `evals/runs/`（gitignored）；主 dsh 会话跑，另一个 Agent 复核；baseline 先锁定再改代码。

@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 已开图（8 票：5 resolved + 3 open；frontier 基线协议与优化目标，06/07 已解锁）；全局 review issue 规范已落地 | 2026-12-26 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 已开图（8 票：6 resolved + 2 open；frontier 评估运行器与 trace 采集契约、E2E 使用摩擦）；全局 review issue 规范已落地 | 2026-12-26 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 | **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件自改进基底：基于 DSH 机制的证据→候选→评测→独立评审→受控发布闭环 | 六条一手调研与架构建议（提案）完成；待用户决定 07–10 票：定位/自治、事实源、MVP、评测引擎（尚无实现） | 2026-12-26 |
 
@@ -21,7 +21,7 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前负责**：当前会话（lead），自 2026-12-24 起。
-- **当前 frontier**：下一阶段 wayfinder [基线协议与优化目标](dsh-chrome/.scratch/dsh-chrome-evaluation/issues/05-baseline-and-optimization-target.md)（06、07 也已解锁）；v1 可选维护见 FINAL-ACCEPTANCE。
+- **当前 frontier**：下一阶段 wayfinder [评估运行器与 trace 采集契约](dsh-chrome/.scratch/dsh-chrome-evaluation/issues/06-eval-runner-and-trace-capture.md)、[E2E 使用摩擦的优化目标](dsh-chrome/.scratch/dsh-chrome-evaluation/issues/07-e2e-friction-optimization.md)（按序先 06）；v1 可选维护见 FINAL-ACCEPTANCE。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
 - **下一步**：推进下一阶段 wayfinder [评估与优化地图](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md)；按 frontier 一次解决一张票。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
