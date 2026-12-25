@@ -21,7 +21,7 @@
 - `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
 - `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
 - `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
-- 显式 `navigate`、`back`、`forward` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
+- 显式 `navigate`、`back`、`forward` 以及 `click` 的 anchor `href` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
 - turn 结束时清理未标记的 Session 自建 tab（用户 claim 的 tab 只释放控制不关闭；`mark deliverable/handoff` 的创建 tab 保留）；同一 tab 的 `chrome_act` 写入按到达顺序排队串行。
 - 断连 fail-closed：ready 连接断开时 Host 立即清空所有 Session 的 tab/ref 归属，旧绑定作废；扩展在断连后 2 秒快速重试一次，之后回落到 30 秒 alarm，重连后需要重新 `chrome_tabs list/claim`。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
@@ -36,7 +36,7 @@
 - `chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp`（M3 高风险，开关/每次确认/CDP 白名单均未开）。
 - 通知/事件、完整 `/chrome-sites` 状态面板（如需）、完整多 Session tab 生命周期验收、CDP 白名单。
 - M2 仍未完整验收：真实四选项授权 UI、`/chrome-sites` 命令调用、blocklist/revoke 交互、完整 S6 断连/重启、turn 清理的跨轮验证。自动化已验证的 `chrome_act`/`chrome_screenshot` 范围见 STATUS。
-- 已知边界：由 `click`/`key` 触发的跨 origin 跳转尚未在动作前预解析目标（显式 `navigate`/history 已预检）；点击导致的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。需要更严格时再补目标预检。
+- 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
 - M2 的断连/重启 fail-closed 全量验收、S6 完整断言。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。

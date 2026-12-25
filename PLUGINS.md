@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Building` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M2 首轮 + S6 断连基础已验证：chrome_act/chrome_screenshot、ref 失效、turn 清理、host kill 后旧绑定作废与 2s 重试；剩余交互验收见 STATUS | 2026-12-25 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Building` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M2 首轮 + S6 断连基础 + 子 Agent 不可见性已验证；blocklist/allowAll 分支、click 目标预检通过；剩余真实授权/命令交互验收见 STATUS | 2026-12-25 |
 
 ## 插件详情
 

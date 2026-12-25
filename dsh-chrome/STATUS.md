@@ -37,6 +37,8 @@
   - [x] `chrome_screenshot`：viewport / fullPage PNG → DSH attachment 图像附件 + 元数据；pre-execute 按当前 tab origin 授权并审计
   - [x] 同 tab `chrome_act` 入队串行（`withTabActionQueue`）；`agent/turn-stopping` 清理未标记的 Session 自建 tab，claimed 用户 tab 只释放归属
   - [x] 新 fixture `controls.html` 与 `test/act-helpers.test.mjs`；Host `Config` 的 `timeouts.screenshotMs` 已接入截图
+  - [x] `click` 在授权当前 origin 后解析 anchor `href`，目标 origin 不同时先走同一四选项授权；`policyContext.origins` 让 guard 检查全部已授权 origin
+  - [x] 真实 subagent 检查（`chrome-visibility-check`）：工具清单 `VISIBLE: no` / `CHROME_TOOLS_ABSENT`，未调用浏览器
 - [x] **S6 断连基础**：
   - [x] `BridgeServer.onConnectionClosed` 在 ready 连接断开时触发 Host 清空所有 Session 的 tab/ref 归属（`activeStates`/`tabOwners`/`tabActionQueues`），旧绑定作废
   - [x] 扩展断连后 2 秒快速重试一次（`QUICK_RETRY_DELAY_MS=2000`, limit 1），之后回落 30s alarm；连上后计数清零
@@ -46,19 +48,18 @@
 
 1. **M1/M2 交互验收补齐**（需要用户在场，不代点）：
    - 未授权 origin 的真实四选项 UI：Allow once 仅一次、Allow for this site 跨 Session 持久、Decline 零副作用
-   - 实际输入 `/chrome-sites list|revoke|block|unblock|clear-audit`，确认 blocklist 命中 `POLICY_BLOCKED` 且不弹选项、guard 不可翻盘
-   - 子 Agent Session 断言：`chrome_*` 既不可见也不能执行
+   - 实际输入 `/chrome-sites list|revoke|revoke-all|block|unblock|clear-audit`，确认命令输出与 guard 不可翻盘（blocklist/allowAll 策略分支已用状态种子验证）
    - 结束时验证 turn-stopping 清理（created 未标记关闭；claimed 释放不关闭；mark 保留）与同 tab 并发串行
 2. **M2 收尾**：
    - S6 剩余：Chrome 重启 / DSH 重启、挂起请求的 `CONNECTION_LOST`、写不重放、旧 grant 保留（native host kill、2s 快速重试、旧 tab/ref 绑定作废已完成并实测）
    - 多 Session 归属/清理与完整 `/chrome-sites` 审计验收
-   - 可选加固：`click`/`key` 引起的跨 origin 跳转在动作前预检目标（当前仅显式 navigate/history 预检；新 origin 在下次读取前重新授权）
+   - 可选加固：页面 JS 触发的跨 origin 跳转在动作前预检（显式 navigate/history 与 click 的 anchor href 已预检；其余新 origin 在下次读取前重新授权）
 3. 通过后把 Stage 推进到 `Testing` / `Usable`（仅限已验收范围），再进入 M3 高风险工具
 
 ## Blockers / Decisions needed
 
 - 无外部阻塞，无待产品决定项（规格已定稿）。
-- 交互式授权/子 Agent/命令的实际 UI 验证需要用户可交互的 DSH Session；本会话的 CUA 对 DSH 窗口授权超时，未继续操作 DSH GUI。
+- 交互式授权与命令的实际 UI 验证需要用户可交互的 DSH Session；本会话的 CUA 对 DSH 窗口授权超时，未继续操作 DSH GUI。子 Agent 不可见性已真实验证。
 
 ## Verification
 
@@ -69,6 +70,7 @@
 - 单测：`test/snapshot-and-sites.test.mjs` → `SNAPSHOT_AND_SITES_OK`（origin 规范化、fs 限制、截断、ref 生成、startRef 单调）；`test/act-helpers.test.mjs` → `ACT_HELPERS_OK`（modifier 归一化/位掩码、key 映射、mutating 集合）；`test/bridge-roundtrip.test.mjs` → `HELLO_OK / STATE_GET_OK / POINTER_OK 600 / STOP_CLEANUP_OK`（真实 Python native host ↔ `BridgeServer` UDS 全回环）。
 - `scripts/setup_macos.py` 成功写入 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.deepseek.dsh_chrome.json`（300 bytes，allowed_origins 仅固定扩展 ID）。
 - **真实 DSH 加载**：`plugin_manager install_bundle`（之后修订）→ `set_plugin include:dsh-chrome enabled=true` → `{"application":"applied","warnings":[]}`；`plugin_manager list_plugins` 中 `include:dsh-chrome` 已启用；工具列表出现 `chrome_tabs` / `chrome_snapshot` / `chrome_act` / `chrome_screenshot`。
+- **真实子 Agent 工具可见性**：启动 subagent `chrome-visibility-check`（未参与开发、只读检查）；其工具清单不含 `chrome_tabs` / `chrome_snapshot` / `chrome_act` / `chrome_screenshot`，返回 `VISIBLE: no` / `CHROME_TOOLS_ABSENT`，未调用任何浏览器工具。
 - **真实 Chrome 桥接**：Chrome 159 从 `chrome://extensions` 加载 `extension/` 后扩展自动连接；通过工具调用 `chrome_tabs list` 返回真实 Chrome 标签页；`chrome_tabs create` 创建测试 tab；`claim/release/activate/group/mark/close` 均返回成功。
 - **真实快照**：对约 `about:blank` 和本地 `http://127.0.0.1:59321/`（`test/fixtures/`，本地 http.server）执行 `chrome_snapshot`；`mode:"ax"` 返回含 `[eN] role name` 的压缩树，`mode:"text"` 返回可见文本；`maxChars:500` 时同时验证 AX 与 text 截断并出现 `truncated` 提示。debugger attach / `Accessibility.getFullAXTree` / `Runtime.evaluate` 实际走通。
 - **storageDomain 持久化**：profile 生成 `~/.dsh/storages/dsh_chrome_bridge_074ab9a96b6cfb65.json`（0600）；读取/写入 state 成功，审计条目可见（包含 `chrome_tabs list/claim` 与 `chrome_snapshot` 的 origin/决策）。
@@ -84,16 +86,20 @@
 - **S6 断连/2s 重试/旧绑定作废（2026-12-25 第三轮，真实 Chrome）**：
   - 测试前通过 `chrome_tabs create` 创建 about:blank（tabId 1718405417，归属当前 Session）；`kill -TERM` native host PID 85445 后约 3s 出现新 host PID 85475（扩展 2s quick retry 生效）。
   - 重连后 `chrome_tabs list` 仍列出该 tab 但不再显示归属（Host 的 `onConnectionClosed` 已清空 Session tab/ref 绑定）；随后 `chrome_tabs claim` 成功、`chrome_act wait {ms:5}` 成功，证明 fail-closed 后重新 list/claim 可用。
-- **已清理**：fixture 服务器已停止，Chrome 测试 tab 与本次新建的 Chrome 窗口已关闭，`/tmp` 测试文件已删除；用户原窗口 15 个标签页保持；profile 中测试用 site grant/blocklist 已清除并重载。当前审计有 10 条正常测试调用（chrome_tabs/act.*，均无页面内容，无站点 grant）。
+- **click 目标预检 + S3 策略分支（2026-12-25 第四轮，真实 Chrome + 测试状态种子）**：
+  - `click` button（e7）→ `Hello, guest`；新快照后 `click` anchor `Go to page 2`（e19）经 anchor `href` 预检后导航到 `.../second.html`（「Second page」），结果 URL/标题正确。
+  - 种子 `blockedOrigins=["http://127.0.0.1:59321"]` 并重载后，`chrome_snapshot` 立即返回 `Error: Site ... is blocked by /chrome-sites.`（未出现授权停留）；审计记录 `decision: deny, reasonCode: POLICY_BLOCKED`。
+  - 种子 `allowAllSites=true`、无逐站点 grant 并重载后，`chrome_snapshot` 直接成功；说明 `Allow for all sites` 的放行分支生效。测试后已清除。
+  - `revoke-all` 的 command 层尚未在真实 GUI 输入验证；`store.revokeAllSites()` 已加。
+- **已清理**：fixture 服务器已停止，Chrome 测试 tab 与本次新建的 Chrome 窗口已关闭，`/tmp` 测试文件已删除；用户原窗口 15 个标签页保持；profile 中测试用 site grant/blocklist/allowAll 已清除并重载。当前审计只有 1 条正常 `chrome_tabs list` 调用（无页面内容）。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 
 - **未在真实 UI 中选择过四选项授权**：为了验证“已授权 → snapshot”路径，直接向 profile state JSON 写入了 `http://127.0.0.1:59321` 的测试 grant 后重载插件；`userQuestions.ask` 的实际弹卡、标签精确匹配、Allow once/Decline 语义及超时路径**未端到端运行**。
-- **`/chrome-sites` 的实际输入与命令输出未在 DSH GUI 执行**；handler 代码已注册但 `commands.register` 后的真实调用未验证；blocklist/revoke/allow-all 的状态变化与 guard 断言未端到端测试。
-- **子 Agent 隐藏**未用实际 subagent 会话断言（代码路径：agent/created restrict + pre-execute + guard）。
+- **`/chrome-sites` 的实际输入与命令输出未在 DSH GUI 执行**；handler 代码已注册但 `commands.register` 后的真实调用未验证；blocklist 与 allowAll 的放行/拒绝分支已用状态种子 + 重载验证，但 command 的 revoke/block/unblock/revoke-all 交互和 guard 被后续 listener 翻盘场景未端到端测试。
 - **S6 剩余未验收**：Chrome 重启 / DSH 重启、挂起请求收 `CONNECTION_LOST`、写不重放、旧 grant 保留、扩展 reload 之外的浏览器重启场景。已实测 native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim。
 - **尚未实现的高风险工具**：`chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp` 尚未注册；对应 popup 开关/每次 `ctx.approval`/CDP 白名单均未开始（M3）。M2 的 `agent/turn-stopping` 清理、per-tab 动作队列已实现但未完成用户在场/跨轮验收。
-- **已知边界**：click/key 触发的跨 origin 导航尚未在动作前预解析目标（显式 navigate/back/forward 已预检）；点击导致的新 origin 在下次 snapshot/act 前重新授权，当前不会自动返回其正文。`wait.for` 是对标题/可见文本的文本匹配（本轮新增语义，规格未细化）。
+- **已知边界**：显式 navigate/back/forward 与 click 的 anchor `href` 已在动作前预检目标 origin；只由页面 JS 触发的跨 origin 跳转尚未预解析（新 origin 在下次 snapshot/act 前重新授权，当前不会自动返回正文）。`wait.for` 是对标题/可见文本的文本匹配（规格未细化）。
 - **Config 的覆盖值**未实际通过 loader settings 改写验证；只验证了默认 schema 加载（插件能激活）和参数路径（`maxChars` 传入有效）。
 - `zod` 依赖：本地 checkout 通过 pnpm link 安装时无法解析独立 `node_modules` 中的 `zod`（`ERR_MODULE_NOT_FOUND`）；已移除 zod 依赖，改用 `storageDomain` + 本地 schema-shaped validator（store.js 注释说明）。若未来发布为 registry 包可再评估恢复 zod 类型。
 - Chrome 侧自动测试来源是 CUA 实际加载扩展（本机 Chrome，新建窗口）；用户原有标签页未被导航/关闭。

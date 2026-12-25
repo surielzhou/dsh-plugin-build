@@ -8,7 +8,7 @@ import { SiteStore } from './lib/store.js';
 import { ChromeBridgeError, errorMessage } from './lib/errors.js';
 import { parseCommandOrigin, siteOriginOf } from './lib/sites.js';
 import { compressAxTree, compressPageText } from './lib/snapshot.js';
-import { runChromeAct, actionInvalidatesRefs } from './lib/act.js';
+import { runChromeAct, actionInvalidatesRefs, inspectClickDestination } from './lib/act.js';
 
 export const name = 'dsh-chrome';
 export const inject = ['tools', 'agents', 'systemPrompt'];
@@ -536,9 +536,37 @@ export function apply(ctx, config) {
       }
     }
 
-    policyContext.set(exec, { actionClass, origin: origin ?? undefined, tabId });
+    const context = { actionClass, origin: origin ?? undefined, tabId, origins: origin ? [origin] : [] };
+    policyContext.set(exec, context);
     const denied = await authorizeOrigin(exec, origin, actionClass);
     if (denied) return denied;
+
+    if (exec.name === 'chrome_act' && args.action === 'click' && typeof origin === 'string') {
+      let href = null;
+      try {
+        href = await inspectClickDestination({
+          request,
+          tabId,
+          ref: args.ref,
+          refs: entry.refs,
+          timeouts: {
+            toolDefaultMs: DEFAULTS.toolTimeoutMs,
+            attachMs: DEFAULTS.attachTimeoutMs,
+          },
+          signal: exec.signal,
+        });
+      } catch (error) {
+        const code = typeof error?.code === 'string' ? error.code : 'CONNECTION_LOST';
+        await auditDeny(exec, origin, actionClass, code);
+        return policyDeny(errorMessage(error), code);
+      }
+      const destinationOrigin = href ? siteOriginOf(href) : null;
+      if (destinationOrigin && destinationOrigin !== origin) {
+        const extraDenied = await authorizeOrigin(exec, destinationOrigin, actionClass);
+        if (extraDenied) return extraDenied;
+        context.origins.push(destinationOrigin);
+      }
+    }
     return next();
   }
 
@@ -549,8 +577,13 @@ export function apply(ctx, config) {
       return { reason: 'Chrome tools are limited to main Sessions.', info: { name: 'ChromePolicy', code: 'POLICY_BLOCKED' } };
     }
     const info = policyContext.get(exec);
-    if (info?.origin && store.blockedSync(info.origin)) {
-      return { reason: `Site ${info.origin} is blocked by /chrome-sites.`, info: { name: 'ChromePolicy', code: 'POLICY_BLOCKED' } };
+    const origins = Array.isArray(info?.origins) && info.origins.length > 0
+      ? info.origins
+      : info?.origin ? [info.origin] : [];
+    for (const origin of origins) {
+      if (store.blockedSync(origin)) {
+        return { reason: `Site ${origin} is blocked by /chrome-sites.`, info: { name: 'ChromePolicy', code: 'POLICY_BLOCKED' } };
+      }
     }
     return undefined;
   }
