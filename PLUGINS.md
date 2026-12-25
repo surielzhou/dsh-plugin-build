@@ -12,6 +12,7 @@
 |---|---|---|---|---|---|
 | **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 已开图（8 票：5 resolved + 3 open；frontier 基线协议与优化目标，06/07 已解锁）；全局 review issue 规范已落地 | 2026-12-26 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
+| **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件自改进基底：基于 DSH 机制的证据→候选→评测→独立评审→受控发布闭环 | 六条一手调研与架构建议（提案）完成；待用户决定 07–10 票：定位/自治、事实源、MVP、评测引擎（尚无实现） | 2026-12-26 |
 
 ## 插件详情
 
@@ -32,6 +33,14 @@
 - **当前重点**：调研轮完成——已核对 DSH 0.3.0-rc.5 原生协作基线，调研 MCP/A2A/ACP/AG-UI、多 Agent 编排与人类/分布式协作先例及安全治理；给出「本机 DSH 薄插件 + 显式团队协议 + Team Hub」推荐架构与 H1–H6 验证假设。
 - **下一步**：用户先决定 [票 05 主拓扑与信任边界](dsh-team/.scratch/dsh-team-research/issues/05-topology-and-trust.md)，再定 v0 场景/协议（06/07）并做最小验证（08）；通过后进入 `Spec`，当前不写 bundle、不改 profile。
 - **详情**：[README](dsh-team/README.md) · [STATUS](dsh-team/STATUS.md) · [研究地图](dsh-team/.scratch/dsh-team-research/map.md)
+
+### dsh-rsi
+
+- **功能（规划中）**：基于 DSH 机制的插件自改进控制面——证据采集、候选账本、隔离评测、独立评审、人工发布门禁、回滚与元改进。当前**没有可安装实现**。
+- **当前阶段**：`Research`（2026-12-26 起）。
+- **当前重点**：完成 DSH 0.3.0-rc.5 机制、RSI 先例、评测/生命周期、安全治理、其它 harness 与现有 DSH 生态六条调研；建议做 Host-only 改进控制面（Git 账本 + session 证据 + 隔离评测 + 独立评审 + 人工发布，元改进默认禁止自动）；评测可评估适配 `dsh-eval@0.5.41`（未安装验证）。
+- **下一步**：用户决定 [07 定位与自治](dsh-rsi/.scratch/dsh-rsi-research/issues/07-positioning-and-autonomy.md)、[08 事实源与隐私](dsh-rsi/.scratch/dsh-rsi-research/issues/08-truth-and-storage.md)、[09 MVP 与验收](dsh-rsi/.scratch/dsh-rsi-research/issues/09-mvp-and-acceptance.md)、[10 评测引擎复用 vs 自研](dsh-rsi/.scratch/dsh-rsi-research/issues/10-eval-engine-build-vs-adopt.md) 后进入 `Spec`；当前不写 bundle、不安装、不改 profile。
+- **详情**：[README](dsh-rsi/README.md) · [STATUS](dsh-rsi/STATUS.md) · [研究地图](dsh-rsi/.scratch/dsh-rsi-research/map.md) · [综合建议（提案）](dsh-rsi/docs/research/00-synthesis.md) · [调研笔记](dsh-rsi/docs/research/)
 
 ## 维护约定
 
