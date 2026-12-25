@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 已开图（7 票：2 resolved + 5 open；frontier 评估案例集与数据格式） | 2026-12-26 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 已开图（7 票：3 resolved + 4 open；frontier 指标与报告口径） | 2026-12-26 |
 
 ## 插件详情
 
@@ -19,7 +19,7 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前负责**：当前会话（lead），自 2026-12-24 起。
-- **当前 frontier**：下一阶段 wayfinder [评估案例集与数据格式](dsh-chrome/.scratch/dsh-chrome-evaluation/issues/03-case-catalog-schema.md)；v1 可选维护见 FINAL-ACCEPTANCE。
+- **当前 frontier**：下一阶段 wayfinder [指标与报告口径](dsh-chrome/.scratch/dsh-chrome-evaluation/issues/04-metrics-and-report.md)；v1 可选维护见 FINAL-ACCEPTANCE。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
 - **下一步**：推进下一阶段 wayfinder [评估与优化地图](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md)；按 frontier 一次解决一张票。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)

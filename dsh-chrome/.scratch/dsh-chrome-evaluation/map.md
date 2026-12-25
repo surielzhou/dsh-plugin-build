@@ -20,6 +20,7 @@
 
 - [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)：只到可开工规格；baseline 先行；fixture + 少量真实站点；trace+audit 离线口径；分支 `feat/dsh-chrome-evaluation`、案例目录 `dsh-chrome/evals/`。
 - [评估对象与运行单元](issues/02-evaluation-unit.md)：三层评测——L1 契约/回放零 token 门禁、L2 轨迹级主口径、L3 结果与 paired A/B；run = 单干净 Session → 单 prompt → turn/end；当前登录态 Chrome profile，按 case 显式复位，普通 case 预置 grant/capability，授权流程另列人工 case。
+- [评估案例集与数据格式](issues/03-case-catalog-schema.md)：`evals/cases/<id>/case.json`（`kind: script|agent`，可带 `assert.mjs`）；`evals/casesets/v1.json` 版本+hash；pilot 约 20 条（8 L1 + 8 agent + 4 负样本）；结构化 assertion 为主，infra_error 与功能失败分开。
 
 ## Not yet specified
 
