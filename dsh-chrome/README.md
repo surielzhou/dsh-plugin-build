@@ -38,8 +38,8 @@
 **尚未实现 / 未验收：**
 
 - `chrome_upload`、`chrome_download` 两个高风险工具（对应能力开关已存在但不会放行任何调用）。
-- 高风险真实审批 UI 路径未端到端验证：本轮只实测了默认关闭时 `CAPABILITY_DISABLED`，以及 popup 打开 History 后 Host 能力状态同步（见 STATUS）；`ctx.approval` 允许/拒绝、`chrome_history` 实际查询、`chrome_eval`/`chrome_cdp` 启用路径需用户在场确认。
-- M2 仍未完整验收：真实四选项授权 UI、`/chrome-sites` 命令调用、blocklist/revoke 交互、完整 S6 断连/重启（Chrome/DSH 重启、写不重放）、同 tab 并发串行。turn 清理已跨轮实测；S6 的 native host kill、2s 重试、旧绑定作废已实测。
+- 高风险真实审批的允许路径未验证：本次 policy=`never` 下只验证了 `ctx.approval` 自动拒绝（`chrome_history` 启用后返回 `The user declined this high-risk Chrome action.`，审计 `APPROVAL_DENIED`）；`allowed-once` 允许后的 `chrome_history` 实际查询、`chrome_eval`/`chrome_cdp` 实际执行仍需在 `ask` 策略下验收。
+- M2 真 UI 四选项授权（Allow once / Allow for this site / Allow for all sites / Decline）与 `/chrome-sites list/block/unblock/revoke/revoke-all/clear-audit` 已通过 CUA 实际验收；剩余 S6 的 Chrome/DSH 重启、写不重放、同 tab 并发发射，以及真实 ask 策略下 approval allow-once。
 - 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。

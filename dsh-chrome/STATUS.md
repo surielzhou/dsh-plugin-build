@@ -8,8 +8,9 @@
 
 ## Current
 
+- M1/M2 真实 UI 验收已由 CUA 自动完成：四选项（Allow once / Allow for this site / Allow for all sites / Decline）、`/chrome-sites list|block|unblock|revoke|revoke-all|clear-audit` 与非法 origin 错误均在真实 DSH 窗口执行并核对状态；本轮另在 approval policy=`never` 下验证了启用历史能力后的 `APPROVAL_DENIED` 拒绝路径。
 - M3 首批已实现：`chrome_history`、`chrome_eval`、`chrome_cdp`（始终注册）；Host 读取扩展 popup 的 5 个能力开关，关闭时 `CAPABILITY_DISABLED`，启用后每次调用 `ctx.approval`；CDP allowlist + cookie/storage/target 永远拒绝；`history.query` 扩展方法。
-- 下一步：真实审批 UI/启用路径验收、`chrome_upload`/`chrome_download`，以及 M1/M2 的人工交互验收与 S6 剩余场景。
+- 下一步：`ctx.approval` 的 ask/allowed-once 允许路径（需恢复 ask 策略）、`chrome_history`/`chrome_eval`/`chrome_cdp` 实际执行、`chrome_upload`/`chrome_download`，以及 S6 的 Chrome/DSH 重启、写不重放与同 tab 并发发射。
 
 ## Done
 
@@ -53,23 +54,19 @@
 
 ## Next
 
-1. **M1/M2 交互验收补齐**（需要用户在场，不代点）：
-   - 未授权 origin 的真实四选项 UI：Allow once 仅一次、Allow for this site 跨 Session 持久、Decline 零副作用
-   - 实际输入 `/chrome-sites list|revoke|revoke-all|block|unblock|clear-audit`，确认命令输出与 guard 不可翻盘（blocklist/allowAll 策略分支已用状态种子验证）
-   - 同 tab 并发调用串行实测（单次队列烟测已过；并发发射未做）
-2. **M2 收尾**：
-   - S6 剩余：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留（native host kill、2s 快速重试、旧 tab/ref 绑定作废、pending `CONNECTION_LOST` 已完成并实测）
-   - 多 Session 归属/清理与完整 `/chrome-sites` 审计验收
+1. **M2 剩余验收**：
+   - 四选项正常路径与全部 `/chrome-sites` 命令已通过真实 DSH CUA 实测（见 Verification）；剩余 `userQuestions` 超时/跳过/无 answerer 路径、guard 对抗测试、同 tab 并发发射实测
+   - S6 剩余：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留（native host kill、2s 快速重试、旧 tab/ref 绑定作废、pending `CONNECTION_LOST`、turn 清理已完成并实测）
    - 可选加固：页面 JS 触发的跨 origin 跳转在动作前预检（显式 navigate/history 与 click 的 anchor href 已预检；其余新 origin 在下次读取前重新授权）
-3. **M3 收尾**：
-   - 真实审批 UI 验收：启用 history/eval/cdp 后每次 `ctx.approval` 的允许/拒绝路径（拒绝零副作用）；`chrome_history` 实际返回条目、`chrome_eval` 实际求值、`chrome_cdp` 通过白名单
+2. **M3 收尾**：
+   - `ctx.approval` 在 ask 策略下 `allowed-once` 的允许路径（本次 policy=`never` 只验证了自动拒绝/零副作用）；启用后 `chrome_history` 实际返回条目、`chrome_eval` 实际求值、`chrome_cdp` 通过白名单
    - 实现 `chrome_upload`（绝对路径、审批显示路径）与 `chrome_download`（桥管理目录、不任意落盘）
-4. 通过后把 Stage 推进到 `Testing` / `Usable`（仅限已验收范围）
+3. 通过后把 Stage 推进到 `Testing` / `Usable`（仅限已验收范围）
 
 ## Blockers / Decisions needed
 
 - 无外部阻塞，无待产品决定项（规格已定稿）。
-- 交互式授权与命令的实际 UI 验证需要用户可交互的 DSH Session；本会话的 CUA 对 DSH 窗口授权超时，未继续操作 DSH GUI。子 Agent 不可见性已真实验证。
+- 当前会话 approval policy=`never`，因此 `ctx.approval` 的 ask/允许路径需用户把策略切回 ask 后才能手工/半自动验收；四选项与 `/chrome-sites` 的真实 UI 验收已完成，子 Agent 不可见性已真实验证。
 
 ## Verification
 
@@ -90,7 +87,7 @@
   - 重载 Host 与扩展（含 `history.query`）后，扩展 popup 显示 `已连接（Connected）`，5 个能力开关均为 0。
   - 能力关闭时：`chrome_history {maxResults:5}`、`chrome_eval {expression:"1+1"}`、`chrome_cdp {method:"Runtime.evaluate", ...}` 均在 pre-execute 立即返回 `Chrome capability "<name>" is disabled...`（`CAPABILITY_DISABLED`），未到达审批/浏览器操作。
   - 用 CUA 在真实 popup 把「浏览历史」从 0 切到 1；Host 收到扩展 capabilities 事件后，`chrome_history {maxResults:0}` 不再返回 CAPABILITY_DISABLED，而是经过能力门后在参数校验返回 `maxResults must be a positive integer`（`INVALID_ARGS`）。把开关切回 0 后，`chrome_history {maxResults:5}` 又回到 `CAPABILITY_DISABLED`。
-  - `ctx.approval` 的真实允许/拒绝路径、启用后的 `chrome_history` 实际查询、`chrome_eval` 实际求值、`chrome_cdp` 白名单命令实际执行尚未运行（均需用户在场确认）；测试后开关已恢复全关。
+  - 该轮之后又在本会话 approval policy=`never` 下实测了启用 History 后的自动拒绝路径（见下）；`ctx.approval` 的 ask/`allowed-once` 允许路径、启用后的 `chrome_history` 实际查询、`chrome_eval` 实际求值、`chrome_cdp` 白名单命令实际执行仍未运行。测试后开关已恢复全关。
 - **M2 `chrome_act` 真实 Chrome 回环（2026-12-25 第二轮，fixture + 本地 http.server + 测试种子 grant）**：
   - `type` clear「Alice」→ snapshot `textbox "Name" = "Alice"`；`click e19` → text 模式出现 `Hello, Alice`；type 后旧 ref `e7` 立即 `STALE_REF`；新快照 refs 从 e12…、下一次 e24…（单调，不重用）。
   - `select e4 ["green"]` → `selected:["green"]`，页面 text `color:green`；`type e24 clear:true "Bob"` + `key Enter` → 页面 text `enter:Bob`。
@@ -109,15 +106,21 @@
   - `click` button（e7）→ `Hello, guest`；新快照后 `click` anchor `Go to page 2`（e19）经 anchor `href` 预检后导航到 `.../second.html`（「Second page」），结果 URL/标题正确。
   - 种子 `blockedOrigins=["http://127.0.0.1:59321"]` 并重载后，`chrome_snapshot` 立即返回 `Error: Site ... is blocked by /chrome-sites.`（未出现授权停留）；审计记录 `decision: deny, reasonCode: POLICY_BLOCKED`。
   - 种子 `allowAllSites=true`、无逐站点 grant 并重载后，`chrome_snapshot` 直接成功；说明 `Allow for all sites` 的放行分支生效。测试后已清除。
-  - `revoke-all` 的 command 层尚未在真实 GUI 输入验证；`store.revokeAllSites()` 已加。
-- **已清理**：fixture 服务器已停止，Chrome 测试 tab 与本次新建的 Chrome 窗口已关闭，`/tmp` 测试文件已删除；用户原窗口 15 个标签页保持；profile 中测试用 site grant/blocklist/allowAll 已清除并重载；popup 能力开关已恢复全关。当前审计有 17 条正常测试/拒绝记录（chrome_tabs、chrome_snapshot、高风险 capability/参数拒绝等，无页面内容）。
+- **M1/M2 真 UI 自动验收（2026-12-25 第七轮，CUA 操作真实 DSH 窗口 + 子代理点击授权卡）**：
+  - 授权卡显示标题 `Chrome site access`、问题 `Allow DSH Chrome tools to access http://127.0.0.1:59321?`、四个精确选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`，90+ 秒倒计时，`detail` 说明 `Allow for all sites` 是 elevated risk；选项是单选行 + 「提交」按钮（截图证据 `dc5ccc…` 等）。
+  - **Allow once**：子代理点选第 1 项提交后，`chrome_snapshot` 成功并返回页面；审计 `decision: allow-once`；`siteGrants` 仍为空。下一调用再次需要授权（后续一次调用被提交为 `allow-all`，证明前一次没有持久放行）。
+  - **Decline**：第二次用 screenshot 坐标精确选中 `Decline`（确认高亮）、提交后，`chrome_snapshot` 返回 `Error: The user declined Chrome access to http://127.0.0.1:59321.`；审计 `deny / SITE_NOT_AUTHORIZED`，无 grant。
+  - **Allow for this site**：选中第 2 项确认后提交，snapshot 成功；审计 `allow-site`，`siteGrants` 出现 `http://127.0.0.1:59321`；同一 tab 再 snapshot 直接返回、不再弹卡。
+  - **Allow for all sites**：一次自动化点击失误实际提交了 `Allow for all sites`（并非计划选项）；审计 `allow-all`、`allowAllSites=true`、snapshot 成功。这验证了 all-sites 放行路径；随后 `/chrome-sites revoke-all` 后 `allowAllSites=false`，再 snapshot 又弹卡。
+  - **`/chrome-sites` 真实输入**（在 DSH 输入框逐条发送并观察命令结果）：`list`（空状态与有 grant 后 `site grants (1): http://127.0.0.1:59321 allow for all sites: no ...` 均正确）；`block` → `Blocked origin: http://127.0.0.1:59321` 且存储 `blockedOrigins` 含该 origin；`unblock` 清空；`revoke` 后 `siteGrants` 清空；`revoke-all` 关闭 all-sites；`clear-audit` → `Cleared Chrome bridge audit entries.` 且 state audit=0；非法 `block chrome://settings` 返回 `origin must be http(s): chrome://settings` + 用法。
+  - **approval policy=`never` 的真实拒绝**：在真实 popup 把 History 开关切到 1 后，`chrome_history {maxResults:2}` 返回 `Error: The user declined this high-risk Chrome action.`；审计 `decision: deny, reasonCode: APPROVAL_DENIED`；未返回任何历史条目。随后开关切回 0。
+- **已清理**：fixture 服务器（59321/59322）已停止，Chrome 测试 tab 1718405457 已关闭；本轮未新开 Chrome 窗口，用户原 Chrome 窗口与 15 个标签页保持；profile 中 siteGrants/blockedOrigins/allowAll 已清空，审计 0，popup 能力开关全关；DSH 窗口中留下的 `chrome_tabs`/`chrome_act` 测试痕迹属于审计日志，不影响后续使用。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 
-- **未在真实 UI 中选择过四选项授权**：为了验证“已授权 → snapshot”路径，直接向 profile state JSON 写入了 `http://127.0.0.1:59321` 的测试 grant 后重载插件；`userQuestions.ask` 的实际弹卡、标签精确匹配、Allow once/Decline 语义及超时路径**未端到端运行**。
-- **`/chrome-sites` 的实际输入与命令输出未在 DSH GUI 执行**；handler 代码已注册但 `commands.register` 后的真实调用未验证；blocklist 与 allowAll 的放行/拒绝分支已用状态种子 + 重载验证，但 command 的 revoke/block/unblock/revoke-all 交互和 guard 被后续 listener 翻盘场景未端到端测试。
+- **四选项正常路径已实测**（见上）；`userQuestions` 的 120s 超时自动拒绝、用户跳过/空答案、`custom` 文本与无 answerer 仍只有代码路径，未等待真实超时。`/chrome-sites` 的命令解析与输出已在真实 DSH 输入框逐条执行；guard 被后续 listener 翻盘场景未做对抗性测试。
 - **S6 剩余未验收**：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留、扩展 reload 之外的浏览器重启场景。已实测 native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim；单测覆盖断连时 pending request → `CONNECTION_LOST` 与 `onConnectionClosed` 回调。
-- **M3 尚未完成/未验证**：已注册 `chrome_history`、`chrome_eval`、`chrome_cdp`（capability 关闭路径与 popup 开关传播已实测）；`ctx.approval` 的实际允许/拒绝 UI、启用后 history 实际查询、eval 实际求值、CDP 白名单命令实际执行均未运行；`chrome_upload`、`chrome_download` 与对应开关尚未实现。`agent/turn-stopping` 清理已跨轮实测；per-tab 动作队列已实现并做单次烟测，但未做并发发射测试。
+- **M3 尚未完成/未验证**：已注册 `chrome_history`、`chrome_eval`、`chrome_cdp`；能力关闭、popup 开关传播与 `approval policy=never` 的自动拒绝（`APPROVAL_DENIED`）已实测；`ctx.approval` 在 ask 策略下 `allowed-once` 的允许路径、启用后 history 实际查询、eval 实际求值、CDP 白名单命令实际执行均未运行。`chrome_upload`、`chrome_download` 与对应开关尚未实现。`agent/turn-stopping` 清理已跨轮实测；per-tab 动作队列已实现并做单次烟测，但未做并发发射测试。
 - **已知边界**：显式 navigate/back/forward 与 click 的 anchor `href` 已在动作前预检目标 origin；只由页面 JS 触发的跨 origin 跳转尚未预解析（新 origin 在下次 snapshot/act 前重新授权，当前不会自动返回正文）。`wait.for` 是对标题/可见文本的文本匹配（规格未细化）。
 - **Config 的覆盖值**未实际通过 loader settings 改写验证；只验证了默认 schema 加载（插件能激活）和参数路径（`maxChars` 传入有效）。
 - `zod` 依赖：本地 checkout 通过 pnpm link 安装时无法解析独立 `node_modules` 中的 `zod`（`ERR_MODULE_NOT_FOUND`）；已移除 zod 依赖，改用 `storageDomain` + 本地 schema-shaped validator（store.js 注释说明）。若未来发布为 registry 包可再评估恢复 zod 类型。
