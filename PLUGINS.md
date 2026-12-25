@@ -10,19 +10,19 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Testing` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 五件套实现并实测；Chrome/带状态 DSH 重启、写不重放已过；剩余同 tab 真并发等边界 | 2026-12-25 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成，S1–S6 最终验收通过；已可本机使用，已知限制见最终验收清单 | 2026-12-25 |
 
 ## 插件详情
 
 ### dsh-chrome
 
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
-- **当前阶段**：`Testing`（M1–M3 实现完成；核心授权/命令/审批/五件套主路径已实测，S6 部分边界待验收）。
+- **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前负责**：当前会话（lead），自 2026-12-24 起。
-- **当前 frontier**：S6 剩同 tab 真并发；`chrome_download list` 独立调用和下载临时路径边界。
+- **当前 frontier**：已交付；后续仅 Maintenance 可选迭代（已知限制见 FINAL-ACCEPTANCE）。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**：完成同 tab 真并发等剩余边界验收；通过后评估推进 `Usable`。
-- **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [Wayfinder map](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [research notes](dsh-chrome/docs/research/)
+- **下一步**：按需维护；本轮不阻塞使用的边界项见最终验收清单。
+- **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [Wayfinder map](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ## 维护约定
 

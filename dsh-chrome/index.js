@@ -14,6 +14,7 @@ import { compressAxTree, compressPageText } from './lib/snapshot.js';
 import { runChromeAct, actionInvalidatesRefs, inspectClickDestination } from './lib/act.js';
 import { checkCdpMethod } from './lib/cdp-policy.js';
 import { boundJsonValue } from './lib/bound.js';
+import { createTabActionQueue } from './lib/queue.js';
 
 export const name = 'dsh-chrome';
 export const inject = ['tools', 'agents', 'systemPrompt'];
@@ -204,7 +205,8 @@ export function apply(ctx, config) {
   /** tabId -> { agent, created } */
   const tabOwners = new Map();
   /** tabId -> tail of queued chrome_act executions (same-tab writes are serial). */
-  const tabActionQueues = new Map();
+  const tabActionQueue = createTabActionQueue();
+  const withTabActionQueue = tabActionQueue.withTabActionQueue;
   /** per-execution decision context filled by pre-execute for the guard and audit */
   const policyContext = new WeakMap();
   /** Every live Session state, so a bridge disconnect can invalidate them all. */
@@ -219,7 +221,7 @@ export function apply(ctx, config) {
       state.activeTabId = null;
     }
     tabOwners.clear();
-    tabActionQueues.clear();
+    tabActionQueue.clear();
   };
   const bridgeReady = bridge.start().catch((error) => {
     bridgeStartError = error;
@@ -265,16 +267,6 @@ export function apply(ctx, config) {
       throw new ChromeBridgeError('TAB_NOT_OWNED', `Tab ${target} is not owned by this Session. Use chrome_tabs claim/create first.`);
     }
     return { state, tabId: target, entry };
-  }
-
-  function withTabActionQueue(tabId, task) {
-    const previous = tabActionQueues.get(tabId) ?? Promise.resolve();
-    const run = previous.catch(() => {}).then(task);
-    const tail = run.catch(() => {});
-    tabActionQueues.set(tabId, tail);
-    return run.finally(() => {
-      if (tabActionQueues.get(tabId) === tail) tabActionQueues.delete(tabId);
-    });
   }
 
   function registerTab(agent, tab, created) {
