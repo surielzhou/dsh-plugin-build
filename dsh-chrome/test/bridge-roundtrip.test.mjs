@@ -64,13 +64,14 @@ const helloResponse = await new Promise((resolve, reject) => {
     params: {
       protocol: 1, extensionVersion: '0.1.0', browserId: 'test-browser',
       browser: { family: 'chrome', version: 'test' }, capabilities: [],
-      state: { paused: false, capabilitySwitches: {} },
+      state: { paused: false, capabilitySwitches: { history: true } },
     },
   }));
 });
 assert.equal(helloResponse.result.accepted, true);
 assert.equal(helloResponse.result.protocol, 1);
 assert.equal(bridge.hasConnection(), true);
+assert.deepEqual(bridge.getCapabilities(), { history: true, upload: false, download: false, eval: false, cdp: false });
 console.log('HELLO_OK');
 
 const state = await bridge.request('state.get', {}, { timeoutMs: 5000 });
@@ -81,6 +82,14 @@ const pointer = JSON.parse(fs.readFileSync(path.join(home, 'chrome-bridge', 'run
 assert.equal(pointer.socket, bridge.socketPath);
 assert.equal((fs.statSync(pointer.socket).mode & 0o777).toString(8), '600');
 console.log('POINTER_OK', (fs.statSync(pointer.socket).mode & 0o777).toString(8));
+
+host.stdin.write(encode({
+  v: 1, type: 'event', event: 'capabilities', data: { capabilitySwitches: { eval: true } },
+}));
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.equal(bridge.getCapabilities().eval, true);
+assert.equal(bridge.getCapabilities().history, false);
+console.log('CAPABILITIES_OK');
 
 // A request still pending when the browser connection dies must reject with
 // CONNECTION_LOST, and the Host callback must observe the lost ready connection.

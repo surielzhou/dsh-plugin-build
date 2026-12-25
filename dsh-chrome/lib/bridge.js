@@ -8,6 +8,13 @@ import { randomUUID } from 'node:crypto';
 import { ChromeBridgeError } from './errors.js';
 
 const MAX_FRAME = 32 * 1024 * 1024;
+const CAPABILITY_KEYS = ['history', 'upload', 'download', 'eval', 'cdp'];
+
+function normalizeCapabilities(input) {
+  const result = {};
+  for (const key of CAPABILITY_KEYS) result[key] = Boolean(input && input[key] === true);
+  return result;
+}
 
 function encodeFrame(message) {
   const payload = Buffer.from(JSON.stringify(message), 'utf8');
@@ -45,6 +52,12 @@ export class BridgeServer {
   hasConnection() {
     for (const conn of this.conns) if (conn.ready && !conn.closed) return true;
     return false;
+  }
+
+  /** The extension's live capability switches, or null while disconnected. */
+  getCapabilities() {
+    const conn = this._readyConnection();
+    return conn ? normalizeCapabilities(conn.capabilities) : null;
   }
 
   _readyConnection() {
@@ -302,6 +315,7 @@ export class BridgeServer {
           capabilities: params.capabilities,
           state: params.state,
         };
+        conn.capabilities = normalizeCapabilities(params.state?.capabilitySwitches);
         this._send(conn, {
           v: 1,
           id: message.id,
@@ -324,7 +338,9 @@ export class BridgeServer {
       if (message.event === 'state' && message.data && typeof message.data === 'object') {
         conn.state = { ...conn.state, ...message.data };
       }
-      // Events are observational for M1; policy reads live state via requests.
+      if (message.event === 'capabilities' && message.data && typeof message.data === 'object') {
+        conn.capabilities = normalizeCapabilities(message.data.capabilitySwitches ?? message.data);
+      }
     }
   }
 

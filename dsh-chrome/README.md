@@ -12,7 +12,7 @@
 2. **Native messaging host**（`native-host/dsh-chrome-host.py`）：由 Chrome 启动，把 4 字节长度前缀的 native messaging 帧转发到 UDS。无 TCP 端口、无配对码。
 3. **DSH Host 插件**（`index.js` + `lib/`）：UDS server（`$DSH_HOME/chrome-bridge/run/`）、`chrome_*` 工具、站点授权、blocklist、审计和 `/chrome-sites`。
 
-## 当前能做什么（M1 + M2 首轮）
+## 当前能做什么（M1 + M2 首轮 + M3 首批）
 
 **已实现：**
 
@@ -29,15 +29,18 @@
 - 基础审计：`tool`、`actionClass`、`decision`、`origin`、`reasonCode`、`sessionId`、`callId` 写入 profile 级审计环（最多 1000 条 / 30 天）。
 - 子 Agent 不暴露 `chrome_*` 工具（`agent/created` 时 restrict + `tools/pre-execute` 再检查）。
 - Host `Config`（带默认）：`snapshot.maxChars` / `maxNodes`、`timeouts.*`、`approvalTimeoutMs`、`audit.*`、`connection.*`。
-- 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 M3 预留的 5 个能力开关（**M1 不提供任何高风险工具，开关暂不生效**）。
+- 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`eval`/`cdp` 已接入 Host 决策，`upload`/`download` 开关先保留，对应工具尚未实现）。
+- **M3 高风险首批**（始终注册，能力开关关闭时 `CAPABILITY_DISABLED`）：
+  - `chrome_history`：搜索浏览历史（query / from / to / maxResults）；需要 History 开关，每次经 `ctx.approval` 单独确认。
+  - `chrome_eval`：在所属 tab 执行 JavaScript（expression / awaitPromise / returnByValue）；结果 bounded JSON，执行后旧 ref 失效。
+  - `chrome_cdp`：单条 CDP method；需要 Complete CDP 开关 + 每次确认 + 当前站点授权；allowlist 只含安全域（Accessibility/Audits/Console/CSS/DOM/DOMDebugger/DOMSnapshot/Emulation/Fetch/IO/Input/Inspector/Log/Network/Overlay/Page/Performance/Runtime/Tracing/WebAudio）；cookie/storage/target 等危险域或方法总是 `CDP_METHOD_NOT_ALLOWED`，结果 bounded。
 
-**尚未实现（M2/M3）：**
+**尚未实现 / 未验收：**
 
-- `chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp`（M3 高风险，开关/每次确认/CDP 白名单均未开）。
-- 通知/事件、完整 `/chrome-sites` 状态面板（如需）、完整多 Session tab 生命周期验收、CDP 白名单。
-- M2 仍未完整验收：真实四选项授权 UI、`/chrome-sites` 命令调用、blocklist/revoke 交互、完整 S6 断连/重启、turn 清理的跨轮验证。自动化已验证的 `chrome_act`/`chrome_screenshot` 范围见 STATUS。
+- `chrome_upload`、`chrome_download` 两个高风险工具（对应能力开关已存在但不会放行任何调用）。
+- 高风险真实审批 UI 路径未端到端验证：本轮只实测了默认关闭时 `CAPABILITY_DISABLED`，以及 popup 打开 History 后 Host 能力状态同步（见 STATUS）；`ctx.approval` 允许/拒绝、`chrome_history` 实际查询、`chrome_eval`/`chrome_cdp` 启用路径需用户在场确认。
+- M2 仍未完整验收：真实四选项授权 UI、`/chrome-sites` 命令调用、blocklist/revoke 交互、完整 S6 断连/重启（Chrome/DSH 重启、写不重放）、同 tab 并发串行。turn 清理已跨轮实测；S6 的 native host kill、2s 重试、旧绑定作废已实测。
 - 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
-- M2 的断连/重启 fail-closed 全量验收、S6 完整断言。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。
 
@@ -68,6 +71,7 @@
 ```bash
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/snapshot-and-sites.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/act-helpers.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/m3-helpers.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/bridge-roundtrip.test.mjs
 ```
 
@@ -92,7 +96,7 @@ dsh-chrome/
 ├── README.md / STATUS.md / AGENTS.md
 ├── index.js                    # Host 插件入口：Config、工具、pre-execute/guard、/chrome-sites
 ├── cordis.patch.yml            # bundle insert 行
-├── lib/                        # bridge.js、store.js、snapshot.js、sites.js、act.js、errors.js
+├── lib/                        # bridge.js、store.js、snapshot.js、sites.js、act.js、cdp-policy.js、bound.js、errors.js
 ├── extension/                  # MV3：manifest、background.js、popup.html/js
 ├── native-host/dsh-chrome-host.py
 ├── scripts/setup_macos.py      # 写 Chrome native messaging manifest

@@ -202,6 +202,27 @@ async function dispatch(method, params) {
     }
     case 'tabs.list':
       return { tabs: await listExposedTabs() };
+    case 'history.query': {
+      const text = typeof p.query === 'string' ? p.query : '';
+      const startTime = Number.isFinite(p.fromMs) && p.fromMs >= 0 ? p.fromMs : 0;
+      const endTime = Number.isFinite(p.toMs) && p.toMs >= 0 ? p.toMs : Date.now();
+      const maxResults = Number.isInteger(p.maxResults) ? Math.max(1, Math.min(100, p.maxResults)) : 20;
+      const entries = await new Promise((resolve, reject) => {
+        chrome.history.search({ text, startTime, endTime, maxResults }, (results) => {
+          const error = chrome.runtime.lastError;
+          if (error) reject(codedError('HISTORY_FAILED', error.message || 'history search failed'));
+          else resolve(Array.isArray(results) ? results : []);
+        });
+      });
+      return {
+        entries: entries.slice(0, maxResults).map((entry) => ({
+          url: entry.url || '',
+          title: entry.title || '',
+          lastVisitTime: entry.lastVisitTime || 0,
+          visitCount: entry.visitCount || 0,
+        })),
+      };
+    }
     case 'tabs.create': {
       const url = typeof p.url === 'string' && p.url.length > 0 ? p.url : 'about:blank';
       if (!isAllowedUrl(url)) throw codedError('TAB_RESTRICTED', `Refusing to open non-http(s) URL: ${url}`);

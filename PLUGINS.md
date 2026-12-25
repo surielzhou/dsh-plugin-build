@@ -10,18 +10,18 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Building` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M2 首轮 + S6 断连基础 + 子 Agent 不可见性 + turn 清理跨轮已验证；blocklist/allowAll 分支、click 目标预检通过；剩余真实授权/命令交互验收见 STATUS | 2026-12-25 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Building` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M3 首批已落地：chrome_history/chrome_eval/chrome_cdp + capability gate + ctx.approval + CDP allowlist；capability 关闭与 popup 开关同步实测；剩余审批 UI、upload/download 与验收见 STATUS | 2026-12-25 |
 
 ## 插件详情
 
 ### dsh-chrome
 
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
-- **当前阶段**：`Building`（M1 首轮完成，M2 首轮实现中）。
+- **当前阶段**：`Building`（M1/M2 首轮完成，M3 首批实现中）。
 - **当前负责**：当前会话（lead），自 2026-12-24 起。
-- **当前 frontier**：M2 收尾——真实四选项授权/`/chrome-sites` 交互验收、turn 清理跨轮验证、S6 的 Chrome/DSH 重启与写不重放、多 Session 生命周期。
+- **当前 frontier**：M3 收尾与人工验收——真实高风险 `ctx.approval` 路径、`chrome_upload`/`chrome_download`；并行保留 M1/M2 的人工授权/命令与 S6 剩余验收。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**：补齐 M2 验收记录并推进到 Testing/Usable（仅限已验收范围），随后进入 M3 高风险工具。
+- **下一步**：完成 M3 审批启用路径验证与 upload/download；补齐人工验收后推进阶段。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [Wayfinder map](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ## 维护约定
