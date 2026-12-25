@@ -107,6 +107,49 @@ assert.equal(bridge.hasConnection(), false);
 assert.equal(connectionClosedCount, 1);
 console.log('PENDING_CONNECTION_LOST_OK');
 
+// Reconnecting must not replay the request that was pending when the old
+// connection died. Start a fresh host connection and make sure it sees the
+// hello request only — no automatic retry of the earlier state.get request.
+const host2 = spawn('python3', [
+  fileURLToPath(new URL('../native-host/dsh-chrome-host.py', import.meta.url)),
+  'chrome-extension://dbifanpjngcfifjelbcmjhcebaajoklp/',
+], { env: { ...process.env, DSH_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+host2.stderr.on('data', (d) => process.stderr.write('[host2-err] ' + d));
+let buffer2 = Buffer.alloc(0);
+let host2Requests = [];
+let resolveHello2;
+const hello2Done = new Promise((resolve) => { resolveHello2 = resolve; });
+host2.stdout.on('data', (chunk) => {
+  buffer2 = Buffer.concat([buffer2, chunk]);
+  while (buffer2.length >= 4) {
+    const length = buffer2.readUInt32LE(0);
+    if (buffer2.length < 4 + length) break;
+    const payload = buffer2.subarray(4, 4 + length).toString('utf8');
+    buffer2 = buffer2.subarray(4 + length);
+    const message = JSON.parse(payload);
+    if (message.type === 'request') host2Requests.push(message.id);
+    if (message.id === 'hello-2') resolveHello2(message);
+  }
+});
+host2.stdin.write(encode({
+  v: 1, id: 'hello-2', type: 'request', method: 'bridge.hello',
+  params: {
+    protocol: 1, extensionVersion: '0.1.0', browserId: 'test-browser',
+    browser: { family: 'chrome', version: 'test' }, capabilities: [],
+    state: { paused: false, capabilitySwitches: {} },
+  },
+}));
+const hello2 = await Promise.race([
+  hello2Done,
+  new Promise((_, reject) => setTimeout(() => reject(new Error('reconnect hello timed out')), 5000)),
+]);
+assert.equal(hello2.result.accepted, true);
+await new Promise((resolve) => setTimeout(resolve, 150));
+assert.deepEqual(host2Requests, []);
+console.log('NO_PENDING_REPLAY_OK');
+host2.kill('SIGTERM');
+await new Promise((resolve) => setTimeout(resolve, 150));
+
 await bridge.stop();
 assert.equal(fs.existsSync(pointer.socket), false);
 assert.equal(fs.existsSync(path.join(home, 'chrome-bridge', 'run', 'current.json')), false);

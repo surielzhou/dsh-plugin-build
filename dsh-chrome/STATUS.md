@@ -58,17 +58,17 @@
 
 1. **M2 剩余验收**：
    - 四选项正常路径与全部 `/chrome-sites` 命令已通过真实 DSH CUA 实测（见 Verification）；剩余 `userQuestions` 超时/跳过/无 answerer 路径、guard 对抗测试、同 tab 并发发射实测
-   - S6 剩余：写不重放、同 tab 并发；DSH 重启已验证自动重连，Chrome 重启已验证旧绑定作废 + 重新 claim + grant 保留。带状态的 DSH 重启（grant/旧 tab 绑定）尚待最后验证，状态已准备好等待一次 DSH 重启
+   - S6 核心路径已实测（Chrome 重启、带状态 DSH 重启、native host kill/reconnect、pending `CONNECTION_LOST`、写不重放单测）；仅余同 tab 真并发发射：同轮两个 `chrome_act` 实际被工具框架顺序执行，未形成并发
    - 可选加固：页面 JS 触发的跨 origin 跳转在动作前预检（显式 navigate/history 与 click 的 anchor href 已预检；其余新 origin 在下次读取前重新授权）
 2. **M3 边界验收**：
    - 五件套主路径均已实测（见 Verification）；`chrome_download list` 尚未独立调用，`chrome_download` 的临时默认下载目录中转与 Chrome 下载记录路径是已知实现边界
    - 更多 CDP 白名单命令与 `sessionId` 路径、异步 eval 边界未逐一实测
-3. 通过后把 Stage 推进到 `Testing` / `Usable`（仅限已验收范围）
+3. 当前 Stage=`Testing`；待同 tab 并发等剩余验收明确后，再考虑推进 `Usable`（仅限已验收范围）
 
 ## Blockers / Decisions needed
 
 - 无外部阻塞，无待产品决定项（规格已定稿）。
-- 无用户侧阻塞；Chrome 重启类验收会关闭当前 Chrome 窗口，需用户允许后安排。若要做“带 grant/owned tab 的 DSH 重启”S6 验证，需准备测试状态后再让用户重启一次。四选项与 `/chrome-sites` 的真实 UI 验收、子 Agent 不可见性、`ctx.approval` 允许/拒绝路径均已完成。
+- 无阻塞；四选项与 `/chrome-sites` 的真实 UI 验收、子 Agent 不可见性、`ctx.approval` 允许/拒绝路径、Chrome/带状态 DSH 重启均已实测。剩同 tab 并发等边界。
 
 ## Verification
 
@@ -76,7 +76,7 @@
 
 - JS 语法：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --check` 覆盖 `index.js`、`lib/*.js`、`extension/background.js`、`extension/popup.js`；Python：`python3 -m py_compile` 覆盖 native host 与 setup 脚本；所有 JSON 合法。
 - 扩展 ID 重算：`python3 scripts/setup_macos.py --print-id` → `dbifanpjngcfifjelbcmjhcebaajoklp`，与 `chrome://extensions` 加载的扩展一致；popup 出现。
-- 单测：`test/snapshot-and-sites.test.mjs` → `SNAPSHOT_AND_SITES_OK`（origin 规范化、fs 限制、截断、ref 生成、startRef 单调）；`test/act-helpers.test.mjs` → `ACT_HELPERS_OK`（modifier 归一化/位掩码、key 映射、mutating 集合）；`test/m3-helpers.test.mjs` → `M3_HELPERS_OK`（CDP allow/deny、bounded JSON）；`test/bridge-roundtrip.test.mjs` → `HELLO_OK / STATE_GET_OK / POINTER_OK 600 / CAPABILITIES_OK / PENDING_CONNECTION_LOST_OK / STOP_CLEANUP_OK`（含 hello 能力状态、capabilities 事件、连接断开 pending 与 callback）。
+- 单测：`test/snapshot-and-sites.test.mjs` → `SNAPSHOT_AND_SITES_OK`（origin 规范化、fs 限制、截断、ref 生成、startRef 单调）；`test/act-helpers.test.mjs` → `ACT_HELPERS_OK`（modifier 归一化/位掩码、key 映射、mutating 集合）；`test/m3-helpers.test.mjs` → `M3_HELPERS_OK`（CDP allow/deny、bounded JSON）；`test/bridge-roundtrip.test.mjs` → `HELLO_OK / STATE_GET_OK / POINTER_OK 600 / CAPABILITIES_OK / PENDING_CONNECTION_LOST_OK / NO_PENDING_REPLAY_OK / STOP_CLEANUP_OK`（含 hello 能力状态、capabilities 事件、连接断开 pending、拒绝后不重放与 callback）。
 - `scripts/setup_macos.py` 成功写入 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.deepseek.dsh_chrome.json`（300 bytes，allowed_origins 仅固定扩展 ID）。
 - **真实 DSH 加载**：`plugin_manager install_bundle`（之后修订）→ `set_plugin include:dsh-chrome enabled=true` → `{"application":"applied","warnings":[]}`；`plugin_manager list_plugins` 中 `include:dsh-chrome` 已启用；工具列表出现 `chrome_tabs` / `chrome_snapshot` / `chrome_act` / `chrome_screenshot` / `chrome_history` / `chrome_eval` / `chrome_cdp`。
 - **真实子 Agent 工具可见性**：启动 subagent `chrome-visibility-check`（未参与开发、只读检查）；其工具清单不含 `chrome_tabs` / `chrome_snapshot` / `chrome_act` / `chrome_screenshot`，返回 `VISIBLE: no` / `CHROME_TOOLS_ABSENT`，未调用任何浏览器工具。
@@ -103,6 +103,15 @@
   - 在种子 grant 后、Host reload 并 claim 了 `controls.html` tab 1718405654（snapshot refs 建立）。`Cmd+Q` 未退出（Chrome 的确认退出设置）；改用 `kill -TERM 24910` 结束旧 Chrome。由 CUA `cua.getApp('com.google.Chrome')` 拉起新进程 25922，只出现新标签页；`chrome_tabs list` 返回 `No exposed tabs.`。
   - 用 Chrome 的“重新打开上次关闭的标签页”恢复后，页面得到**新 tabId 1718405771** 且 list 中无归属标记（旧 id 无法恢复）；`chrome_snapshot {tabId:1718405654}` 与未 claim 的 `{tabId:1718405771}` 都返回 `... is not owned by this Session`；`chrome_tabs claim 1718405771` 后 `chrome_snapshot` 成功且**没有再次弹站点授权**（种子 grant 仍有效）。证明 Chrome 重启后旧绑定作废、必须 re-list/re-claim，grant 保留。
   - 未验证 `browserId` 在 Chrome 重启后保持不变（未读 chrome.storage.local），也未测试重启时有写入在途；同 tab 并发测试后另记。
+- **带状态 DSH 重启（2026-12-25，最终 S6）**：
+  - Chrome 重启验收后保留了 `http://127.0.0.1:59321` 的 seed grant 与已 claim 的 tab 1718405771。用户再次重启 DSH（Web GUI `http://127.0.0.1:50441`，new socket `b8c302fc…`，pid 26386）后：
+    - `chrome_snapshot {tabId:1718405771}` 先返回 `Tab 1718405771 is not owned by this Session...`（旧绑定已清空，不能直接用旧会话权限）；
+    - `chrome_tabs list` 显示该 tab 仍存在但无 owned 标记；`chrome_tabs claim 1718405771` 成功后 `chrome_snapshot` 成功，**没有再次弹站点授权**（seed grant 跨 DSH 重启保留）；
+    - state 文件在重启前后都含 `siteGrants['http://127.0.0.1:59321']`。
+  - 这补齐了 S6 的 grant 跨 DSH 重启保留 + 旧 tab/ref 绑定作废 + re-list/re-claim；之后已清理相关测试状态。
+- **写不重放单测（2026-12-25）**：
+  - 扩展 `test/bridge-roundtrip.test.mjs`：让 `state.get` 在断连时 pending，确认 reject `CONNECTION_LOST`；随后启动新的 native host/连接并发 `bridge.hello`，等待 150ms 后断言新连接上 Host 重放请求数为 0（仅收到 hello 响应，无自动重发）。输出新增 `NO_PENDING_REPLAY_OK`；`BridgeServer.request` 没有重试队列，失败 pending 进入 reject 而不重发。
+  - 这是 transport/lifecycle 层验证（pending request 是只读 `state.get`）；没有端到端模拟「写入已发到页面但响应在断连时丢失」的极端场景。
 - **M3 `chrome_upload` / `chrome_download` 真实验收（2026-12-25，真实 Chrome + 真实 DSH 审批）**：
   - `chrome_upload`：种子 grant 后，在真实 popup 打开 Upload 开关；`upload.html` snapshot 得 `e3 button "Upload file"`（file input）；`chrome_upload {tabId:1718405467, ref:"e3", files:["/Users/suriel/Project/dsh-plugin-build/dsh-chrome/test/fixtures/upload-sample.txt"]}` 弹出审批卡（卡内显示完整绝对路径），点击「允许一次」后返回 `Uploaded 1 file(s)`；随后 text snapshot 为 `Upload test page selected:upload-sample.txt`，证明 `DOM.setFileInputFiles` 真实触发页面 change。
   - `chrome_download` 首版 `action:"arm"` 试图用 CDP `Page.setDownloadBehavior` 违反 Chrome 159 限制：审批通过后报 `{"code":-32000,"message":"Cannot not access browser-level commands"}`。因此改为 **Chrome `downloads.download` 先写默认下载目录，完成后 Host `fs.rename` 到 `$DSH_HOME/chrome-bridge/downloads/`**；目标目录仍固定由 Host 决定，`name` 只接受纯文件名（`../escape.txt` 被 `INVALID_ARGS` 拒绝）。
@@ -133,13 +142,12 @@
   - **Allow for all sites**：一次自动化点击失误实际提交了 `Allow for all sites`（并非计划选项）；审计 `allow-all`、`allowAllSites=true`、snapshot 成功。这验证了 all-sites 放行路径；随后 `/chrome-sites revoke-all` 后 `allowAllSites=false`，再 snapshot 又弹卡。
   - **`/chrome-sites` 真实输入**（在 DSH 输入框逐条发送并观察命令结果）：`list`（空状态与有 grant 后 `site grants (1): http://127.0.0.1:59321 allow for all sites: no ...` 均正确）；`block` → `Blocked origin: http://127.0.0.1:59321` 且存储 `blockedOrigins` 含该 origin；`unblock` 清空；`revoke` 后 `siteGrants` 清空；`revoke-all` 关闭 all-sites；`clear-audit` → `Cleared Chrome bridge audit entries.` 且 state audit=0；非法 `block chrome://settings` 返回 `origin must be http(s): chrome://settings` + 用法。
   - **approval policy=`never` 的真实拒绝**：在真实 popup 把 History 开关切到 1 后，`chrome_history {maxResults:2}` 返回 `Error: The user declined this high-risk Chrome action.`；审计 `decision: deny, reasonCode: APPROVAL_DENIED`；未返回任何历史条目。随后开关切回 0。
-- **上一轮验收后的清理**：fixture 服务器（59321/59322）已停止；upload/download 验收临时新建的 Chrome 窗口 19355（4 个 tabs）及其它测试 tabs 已关闭；`~/.dsh/chrome-bridge/downloads/download-sample.txt` 测试文件已删除（目录保留 0700）；profile 中 siteGrants/blockedOrigins/allowAll 已清空，审计 0，popup 5 个能力开关全关；Host 已 reload 读取清理后的状态。
-- **当前（等待最后一次 DSH 重启）**：用户重启 DSH 与 Chrome 后，Chrome 只有新标签页（此前 15 个 tabs 未被恢复；我们未主动关闭它们）；Chrome 重启验收重新 seed 了 `http://127.0.0.1:59321` grant 并 claim/保留 controls tab 1718405771，fixture server 59321 仍在运行。**等用户下一次重启 DSH 验证 grant 跨重启 + 旧绑定作废；之后必须再次清空 grant/audit、关闭测试 tab、停 server、关开关**。
+- **最终清理（2026-12-25 最后一次 DSH 重启验收后）**：已 `chrome_tabs close 1718405771`；state 清空为 `siteGrants={}` / `blockedOrigins=[]` / `allowAllSites=false` / `audit=0`，`touch` 后 `set_plugin` reload（native host 新 pid 26725）重新读取清理后的状态；通过 CUA 关闭恢复的 controls 测试窗口 19515（原 window 19355 等前几轮测试窗口已关闭）；Chrome 仅余窗口 19503「新标签页」。fixture server 59321 在用户重启 DSH 时退出（job_list 为空，无残留 http.server），下载测试文件已删除，popup 5 个能力开关维持全关。此前用户原有 15 个 tabs 因用户重启 Chrome 未恢复（我们没有主动导航/关闭它们）。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 
 - **四选项正常路径已实测**（见上）；`userQuestions` 的 120s 超时自动拒绝、用户跳过/空答案、`custom` 文本与无 answerer 仍只有代码路径，未等待真实超时。`/chrome-sites` 的命令解析与输出已在真实 DSH 输入框逐条执行；guard 被后续 listener 翻盘场景未做对抗性测试。
-- **S6 剩余未验收**：**带状态的 DSH 重启**（grant 跨重启 + 旧 tab/ref 绑定作废；状态已准备好，待用户重启）、**写不重放**、**同 tab 并发**。已实测 Chrome 重启（扩展自动重连、旧绑定作废、re-list/re-claim、grant 保留）、native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim；单测覆盖断连时 pending request → `CONNECTION_LOST` 与 `onConnectionClosed` 回调。本轮尝试同轮发两个 `chrome_act`（type→Enter），但工具框架按顺序执行（审计 at 相隔约 2.4s），不足以算并发验收。
+- **S6 仅余同 tab 真并发**：已实测 Chrome 重启（自动重连、旧绑定作废、re-list/re-claim、grant 保留）、带状态 DSH 重启（旧绑定作废、claim 后无站点提示 snapshot → grant 保留）、native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim；单测覆盖 pending `CONNECTION_LOST`、`onConnectionClosed` 与 `NO_PENDING_REPLAY_OK`。本轮尝试同轮发两个 `chrome_act`（type→Enter，结果正确）但工具框架按顺序执行（审计 at 相隔约 2.4s），不算真正并发；`browserId` 跨 Chrome 重启保留未读取验证；「写入已发出但响应在断连时丢失」的端到端极端场景未做。
 - **M3 未逐项验证的边界**：五件套主路径已实测；`chrome_download list` 尚未独立调用；`chrome_download` 先经用户默认下载目录再移入管理目录，且 Chrome 下载记录可能保留原临时路径（未 erase）；更多 CDP 白名单命令、`sessionId` 路径、异步 eval/awaitPromise 边界未逐一实测。`agent/turn-stopping` 清理已跨轮实测；per-tab 动作队列已实现并做单次烟测，但未做并发发射测试。
 - **已知边界**：显式 navigate/back/forward 与 click 的 anchor `href` 已在动作前预检目标 origin；只由页面 JS 触发的跨 origin 跳转尚未预解析（新 origin 在下次 snapshot/act 前重新授权，当前不会自动返回正文）。`wait.for` 是对标题/可见文本的文本匹配（规格未细化）。
 - **Config 的覆盖值**未实际通过 loader settings 改写验证；只验证了默认 schema 加载（插件能激活）和参数路径（`maxChars` 传入有效）。

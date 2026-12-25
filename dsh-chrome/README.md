@@ -1,6 +1,6 @@
 # dsh-chrome
 
-> 阶段：`Testing`（M1–M3 实现完成、主要路径已实测；S6 重启/并发等边界验收见 STATUS） · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
+> 阶段：`Testing`（M1–M3 实现完成、主要路径与 S6 重启已实测；同 tab 并发等边界验收见 STATUS） · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
 
 ## 这是什么
 
@@ -40,7 +40,7 @@
 **尚未实现 / 未验收：**
 
 - 高风险审批已实测：policy=`never` 自动拒绝 → `APPROVAL_DENIED`；policy=`ask` 下真实审批卡点击「允许一次」→ `chrome_history` 实际查询、`chrome_eval` 求值 2、`chrome_cdp Runtime.evaluate` 求值 4 均成功；`Network.getAllCookies` 在开关开启时仍在审批前 `CDP_METHOD_NOT_ALLOWED`。
-- M2 真 UI 四选项授权与 `/chrome-sites` 全部命令已通过 CUA 实际验收；`chrome_upload` 已在真实页面成功设置 1 个文件并触发 `change`，`chrome_download` 已成功下载并返回管理目录路径。Chrome 重启已验证自动重连、旧绑定作废、re-list/re-claim 与 grant 保留；剩余带状态的 DSH 重启、写不重放、同 tab 并发发射，以及 `userQuestions` 120s 超时/跳过/无 answerer 等边界。
+- M2 真 UI 四选项授权与 `/chrome-sites` 全部命令已通过 CUA 实际验收；`chrome_upload` 已在真实页面成功设置 1 个文件并触发 `change`，`chrome_download` 已成功下载并返回管理目录路径。Chrome 重启与带状态的 DSH 重启均已验证自动重连、旧绑定作废、re-list/re-claim 与 grant 保留；写不重放有 bridge 单测（`NO_PENDING_REPLAY_OK`）。剩余同 tab 真并发发射、`userQuestions` 120s 超时/跳过/无 answerer 等边界。
 - `chrome_download` 的实现边界：Chrome 159 经 `chrome.debugger` 调用 `Page.setDownloadBehavior` 会报 `Cannot not access browser-level commands`，因此改为 `chrome.downloads.download` 先写用户默认下载目录、完成后 Host `fs.rename` 到管理目录；Chrome 下载记录可能仍显示移动前的临时路径，且 `list` 动作仅读管理目录。
 - 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
