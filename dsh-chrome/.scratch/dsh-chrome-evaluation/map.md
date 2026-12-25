@@ -1,0 +1,32 @@
+# 地图：dsh-chrome 评估与优化（下一阶段）
+
+> 状态：找路中（2026-12-26）；先做决策与规格，不做实现。
+
+## Destination
+
+为 dsh-chrome 的下一阶段产出可开工的**评估与优化规格**：定义可复现的评估案例（本地 fixture 为主 + 少量真实站点）、指标口径（权限、工具调用、成本、性能、成功率）和 v1 baseline 采集流程，并据 baseline 定下优化目标。本 map 只做到这里，实施另起阶段。
+
+## Notes
+
+- 分支：`feat/dsh-chrome-evaluation`（从 main `4de0d52` 创建）。
+- 评估案例根目录：`dsh-chrome/evals/`；新 tracker：`dsh-chrome/.scratch/dsh-chrome-evaluation/`。
+- 用户已选边界（见 [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)）：先量 v1 baseline 再定数值目标；本地 deterministic fixture 为主 + 少量真实站点；指标以 DSH session trace + chrome bridge audit 离线 join 为主；成本先记 token 数；raw trace/截图不入库（本地 gitignored）。
+- 已确认的本地 trace 事实：`~/.dsh/sessions/<cwd-slug>/<session-id>/session.v4.jsonl.zstd`（Node zstd 可解压）含 `assistant/message.data.usage`（inputTokens / outputTokens / cacheReadTokens / cacheWriteTokens / totalTokens）、`tool/call` 与 `tool/result` 的顶层 `time`、`approval/asked` 与 `approval/decided`；chrome bridge audit 在 profile storage 的 `global.audit`，含 tool / actionClass / decision / origin / reasonCode / at / sessionId / callId。
+- 约束：遵守 [AGENTS.md](../../../AGENTS.md) 的「不新增 Session 事件类型」；v1 已验收行为与安全模型不改。此前地图见 [dsh-chrome-bridge](../dsh-chrome-bridge/map.md)。
+- 每会话最多解决一张非 research 票；先 claim 再答。术语在 [指标与报告口径](issues/04-metrics-and-report.md) 定稿后再落 GLOSSARY。
+
+## Decisions so far
+
+- [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)：只到可开工规格；baseline 先行；fixture + 少量真实站点；trace+audit 离线口径；分支 `feat/dsh-chrome-evaluation`、案例目录 `dsh-chrome/evals/`。
+
+## Not yet specified
+
+- baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。
+- 具体数值阈值、主指标权重、迭代预算。
+- pilot 后案例集扩张节奏、真实站点漂移的维护方式。
+
+## Out of scope
+
+- 本 map 不实施 eval harness / cases / 优化代码，只产出可开工的决策与规格。
+- 不改审批/安全模型、Chrome 扩展权限或 M1–M3 已验收范围。
+- 跨平台、Web Store 分发、云端/团队浏览器、`@Chrome` 提及与站点管理 UI（沿 v1 非目标）。
