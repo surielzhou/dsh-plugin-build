@@ -8,7 +8,8 @@
 
 ## Current
 
-- **下一阶段 Wayfinder（2026-12-26，找路中）**：在分支 `feat/dsh-chrome-evaluation` 开了评估与优化地图；7 张票中 3 resolved + 4 open；当前 frontier 是 [指标与报告口径](.scratch/dsh-chrome-evaluation/issues/04-metrics-and-report.md)。本阶段只做到可开工规格，不做实现；已新建 `dsh-chrome/evals/` 案例根目录；小红书 e2e 的「审核过多 / UI 子 Agent / 耗时」已记入 [E2E 使用摩擦的优化目标](.scratch/dsh-chrome-evaluation/issues/07-e2e-friction-optimization.md)。
+- **下一阶段 Wayfinder（2026-12-26，找路中）**：在分支 `feat/dsh-chrome-evaluation` 开了评估与优化地图；8 张票中 4 resolved + 4 open；当前 frontier 是 [指标与报告口径](.scratch/dsh-chrome-evaluation/issues/04-metrics-and-report.md)。本阶段只做到可开工规格，不做实现；已新建 `dsh-chrome/evals/` 案例根目录；小红书 e2e 的「审核过多 / UI 子 Agent / 耗时」已记入 [E2E 使用摩擦的优化目标](.scratch/dsh-chrome-evaluation/issues/07-e2e-friction-optimization.md)。
+- **全局评审 issue 规范已落地（2026-12-26）**：新增 [AGENTS.md §8](../AGENTS.md)、[docs/review-issues.md](../docs/review-issues.md)、[docs/plugin-playbook.md §8](../docs/plugin-playbook.md) 与 `.github/ISSUE_TEMPLATE/plugin-review.md`；GitHub label `review` 已创建。见 [全局插件版本评审 issue 规范](.scratch/dsh-chrome-evaluation/issues/08-plugin-review-issue-protocol.md)。
 - **最终验收通过（2026-12-25）**：S1–S6 主路径均通过；完整清单与已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)，证据见本文件 Verification。阶段从 `Testing` 推进到 `Usable`（仅限已验收范围）。
 - 本轮补齐：跳过 + 120s 超时 fail-closed、第二个 DSH Session 对 first-session tab 的 `TAB_NOT_OWNED`、`chrome_download list`、`chrome_eval` awaitPromise→7、`chrome_cdp DOM.getDocument`、同 tab 队列并发单测（`TAB_QUEUE_SERIAL_OK`）。
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。

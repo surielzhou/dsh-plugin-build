@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 已开图（7 票：3 resolved + 4 open；frontier 指标与报告口径） | 2026-12-26 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 已开图（8 票：4 resolved + 4 open；frontier 指标与报告口径）；全局 review issue 规范已落地 | 2026-12-26 |
 
 ## 插件详情
 
@@ -29,3 +29,4 @@
 - 新插件：在仓库根创建 `<plugin-name>/`，补齐该目录的 `README.md` + `STATUS.md`，并在上表加一行。
 - 每次实质推进：更新对应 `STATUS.md`、必要时更新 `README.md` 与本表；提交信息带 scope。
 - 暂停/放弃的插件保留一行并标 `Paused`/`Dropped` + 原因，不直接删除记录。
+- 版本评审 issue：所有插件每次待评审版本按 [docs/review-issues.md](docs/review-issues.md) 的规范提 GitHub Issue（label `review`）；reviewer 只提 issue，由插件主 dsh 会话负责修复/验证/关闭。
