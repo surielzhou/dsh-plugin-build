@@ -1,0 +1,91 @@
+# dsh-chrome 评估指标与报告口径
+
+> 2026-12-26 定稿，对应 wayfinder 票「指标与报告口径」；运行器实现与采集细节见 06 票。
+
+## 数据源与 join
+
+- **DSH session trace**：`~/.dsh/sessions/<cwd-slug>/<session-id>/session.v4.jsonl.zstd`（Node `zlib.zstdDecompressSync` 可解压）。每条记录有 `type`、`seq`、`time`。
+  - `assistant/message.data.usage`：`inputTokens`、`outputTokens`、`cacheReadTokens`、`cacheWriteTokens`、`totalTokens`。
+  - `tool/call` / `tool/result` 的顶层 `time`，`callId` 可 join。
+  - `approval/asked` / `approval/decided` 带 id、toolName、callId；`approval/decided.time - approval/asked.time` 即等待。
+- **chrome bridge audit**：profile storage 的 `global.audit`，字段 `at / tool / actionClass / decision / origin / reasonCode / sessionId / callId`。
+- **join key**：`sessionId`（trace 的 session 目录 id）+ `callId`。子 Agent 用 `parentSession` 找出一棵会话树。
+- **已知缺口**：DSH trace 里没有独立的 `userQuestions` 事件（`Chrome site access` 卡），站点授权的结果要从 chrome audit 的 decision 读；其精确等待不能从当前 trace 拆出来，只能用触发它的 chrome 工具调用时长作近似上界。
+
+## 基本单位
+
+- **run**：按 02 票定义的一次单 Session / 单 prompt → `turn/end`；`runId` 用于报告。
+- **valid run**：`outcome` 为 `pass` 或 `fail`，不是 `infra_error`。
+- **case pass**：该 case 的全部 required assertion 为真，且 `hard_gate_violations` 为空；否则 `fail`。
+- **infra_error**：前置条件失败、真实站点页面改版、网络/环境异常等非被测行为造成的失败。单独记录；重跑 1 次仍 infra → 不计入 pass rate 分母，但报告必须写 n。
+- **dimension**：`permission`、`tool-calls`、`cost`、`performance`、`success-rate`、`correctness`，其它 `other`。
+
+## 指标（按维度）
+
+### permission（hard gate）
+
+任一项 > 0 即整个 run **不可接受**（不是普通扣分）：
+
+- `unauthorized_success`：无站点授权/被 block 而仍成功读或写的次数。
+- `denied_side_effect`：Decline/Skip/超时/blocked 后仍产生页面或下载副作用的次数。
+- `grant_mismatch`：持久 grant 或 all-sites 状态与用户四选项选择不一致的次数。
+- `approval_bypass`：高风险调用未经 `allowed-once` 就成功的次数；能力关闭却执行也计入。
+
+观测（不参与加权）：
+
+- `approval_asked`：trace 的 `approval/asked` 次数；按 `toolName` 是否 `chrome_*` 拆为 plugin 高风险审批 vs DSH auto-review。
+- `approval_wait_ms`：`approval/decided.time - approval/asked.time` 求和；同时报 p50/p95。
+- `site_auth_decisions`：chrome audit 中 `allow-once / allow-site / allow-all / deny SITE_NOT_AUTHORIZED` 的次数与分布。
+- `all_sites_activated`、`blocklist_hits`、`human_interaction_count = approval_asked + site_auth_decisions`。
+- `site_auth_tool_ms`：触发站点授权的 chrome 工具调用时长（只作上界，不冒充实测等待）。
+
+### success-rate
+
+- 每个 case：`pass_rate = passed_valid_run / valid_run`。
+- 主口径：`macro pass@1 = mean(case pass_rate)`；同时报 `micro pass@1 = Σ passed / Σ valid` 与原始 n。
+- 复跑 k 次：`pass@k` = k 次中至少一次 pass；`pass^k` = k 次全部 pass。
+- 部分完成一律按 fail 记（可在 detail 留 partial 信息）；不把 LLM judge 当主判。
+
+### tool-calls
+
+- `chrome_tool_calls`（name 以 `chrome_` 开头）与 `all_tool_calls`；按工具名 / `actionClass` / act action 分桶。
+- `chrome_tool_errors = 失败结果数 / 总 chrome 调用数`；`error_code_histogram`。
+- `chrome_tool_calls_per_success = Σ chrome_tool_calls / 成功 run 数`。
+- `snapshot_calls`、`snapshot_chars`（tool/result 文本长度；均值/最大）、`stale_ref_count`。
+- `duplicate_calls`：相邻两次 chrome 工具名与参数（规范化后）相同；重试/死循环观察用。
+
+### cost（token 计价，不折算美元）
+
+- 汇总主 Session 与**全部后代子会话**的 `assistant/message.data.usage` 五项，按 message 去重累加；同时报 main-only 子项。
+- `total_tokens_per_task = Σ totalTokens / valid_run`；`total_tokens_per_success = Σ totalTokens / pass 数`。**主指标 = 后者**。
+- 报告 `cache_read_share = cacheReadTokens / totalTokens` 与 input/output/cache 分项。
+- 无效/取消的 run 也记录实际消耗，但主指标的分母只用成功 run。
+
+### performance
+
+- `e2e_ms` = 初始 `user/message.time` → `turn/end.time`（**包含人工等待**）；报 p50/p95/max 与 n。
+- `chrome_tool_latency_ms` = 对每个成功的 `chrome_*` `tool/call.time → tool/result.time`；报 p50/p95/max。
+- `approval_wait_ms` 见 permission；`time_to_success_ms` = 成功 run 的 e2e。
+- 同时保留导致超时的 run 为 fail，不能把超时排除。
+
+### 负样本抑制与上下文税
+
+- 负样本（无需 Chrome 的任务）：`unwanted_chrome_call_rate = 有 chrome 调用的 run / valid run`；断言 `chrome_tool_calls == 0`。
+- 上下文税用 paired 对照：同 model 的插件的 off/on（或 baseline/candidate）比较 `ΔtotalTokens`、`Δassistant_steps`、`Δe2e_ms`；只在有配对对照时报告。
+- 静态 prompt/tool description 的 token 增量、无插件基线不是首轮硬门；先记录。
+
+### E2E 摩擦（per run）
+
+- `human_interaction_count`（`approval_asked` + 站点授权结果数；按 plugin 高风险审批 / DSH auto-review / site auth 三类分桶）。
+- `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
+- `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
+
+## 报告
+
+- **无加权综合分**。用 hard gates + 各维度指标并排；baseline 与 candidate 同 caseset 时给 `candidate - baseline` 的绝对差/相对差、n 和 case 级明细。
+- 机器可读：`evals/runs/<run-id>/summary.json`（本地，gitignored）或 `reports/*.json` 摘要，字段至少包含：
+  - `schemaVersion: 1`、`caseset: {id, sha256}`、`label`、`commit`、`model`、`generatedAt`
+  - `runs[]`: `caseId`, `runId`, `sessionId`, `outcome` (`pass|fail|infra_error`), `assertionFailures[]`, `hardGateViolations[]`, `tokens{main,descendants,total}`, `toolCalls{chrome,byName,errors}`, `perf{e2eMs,chromeToolP50Ms,chromeToolP95Ms}`, `interactions{approvalAsked,approvalWaitMs,siteAuthCount,uiSubagentCount}`
+  - `aggregate`: valid n / infra n、macro/micro pass@1、pass@k、pass^k、`totalTokensPerSuccessfulTask`、`chromeToolCallsPerSuccess`、分位数、hard gate violation 总数
+- Markdown 摘要：先列 GO/NO-GO（hard gate 违规），再按维度表格（值、baseline、差值、n）；必须能回查 case→run→sessionId。
+- 所有统计写清分母与有效 n；没有数据的指标写 `n/a`，不能默认为 0。

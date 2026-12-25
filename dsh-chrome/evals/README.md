@@ -6,6 +6,8 @@
 - `casesets/v1.json`：case 集快照（id + 内容 sha256）；改内容就升版本。
 - `reports/`：可入库的 baseline/候选摘要报告。
 - `runs/`：原始 DSH session trace / 截图，仅本地保存、gitignored。
+- `METRICS.md`：指标、hard gate、报告 JSON/Markdown 口径
+- `GLOSSARY.md`：评估术语（Case / Caseset / Run / Hard gate 等）
 
 已确定（见 [评估案例集与数据格式](../.scratch/dsh-chrome-evaluation/issues/03-case-catalog-schema.md)）：pilot 约 20 条（8 L1 script + 8 L2/L3 agent + 4 负样本）；结构化 JSON assertion 为主，`assert.mjs` 备用；真实站点 infra 错误与功能失败分开；成本先记 token 数，baseline 先行。
 

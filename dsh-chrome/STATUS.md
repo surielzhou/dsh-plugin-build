@@ -8,7 +8,7 @@
 
 ## Current
 
-- **下一阶段 Wayfinder（2026-12-26，找路中）**：在分支 `feat/dsh-chrome-evaluation` 开了评估与优化地图；8 张票中 4 resolved + 4 open；当前 frontier 是 [指标与报告口径](.scratch/dsh-chrome-evaluation/issues/04-metrics-and-report.md)。本阶段只做到可开工规格，不做实现；已新建 `dsh-chrome/evals/` 案例根目录；小红书 e2e 的「审核过多 / UI 子 Agent / 耗时」已记入 [E2E 使用摩擦的优化目标](.scratch/dsh-chrome-evaluation/issues/07-e2e-friction-optimization.md)。
+- **下一阶段 Wayfinder（2026-12-26，找路中）**：在分支 `feat/dsh-chrome-evaluation` 开了评估与优化地图；8 张票中 5 resolved + 3 open；frontier 为 [基线协议与优化目标](.scratch/dsh-chrome-evaluation/issues/05-baseline-and-optimization-target.md)、[评估运行器与 trace 采集契约](.scratch/dsh-chrome-evaluation/issues/06-eval-runner-and-trace-capture.md)、[E2E 使用摩擦的优化目标](.scratch/dsh-chrome-evaluation/issues/07-e2e-friction-optimization.md)（按序先取 05）。本阶段只做到可开工规格，不做实现；已新建 `dsh-chrome/evals/` 案例根目录、[METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)。
 - **全局评审 issue 规范已落地（2026-12-26）**：新增 [AGENTS.md §8](../AGENTS.md)、[docs/review-issues.md](../docs/review-issues.md)、[docs/plugin-playbook.md §8](../docs/plugin-playbook.md) 与 `.github/ISSUE_TEMPLATE/plugin-review.md`；GitHub label `review` 已创建。见 [全局插件版本评审 issue 规范](.scratch/dsh-chrome-evaluation/issues/08-plugin-review-issue-protocol.md)。
 - **最终验收通过（2026-12-25）**：S1–S6 主路径均通过；完整清单与已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)，证据见本文件 Verification。阶段从 `Testing` 推进到 `Usable`（仅限已验收范围）。
 - 本轮补齐：跳过 + 120s 超时 fail-closed、第二个 DSH Session 对 first-session tab 的 `TAB_NOT_OWNED`、`chrome_download list`、`chrome_eval` awaitPromise→7、`chrome_cdp DOM.getDocument`、同 tab 队列并发单测（`TAB_QUEUE_SERIAL_OK`）。
@@ -58,7 +58,7 @@
 
 ## Next
 
-1. **下一阶段 Wayfinder（优先）**：读 [评估与优化地图](.scratch/dsh-chrome-evaluation/map.md)，解决 frontier [指标与报告口径](.scratch/dsh-chrome-evaluation/issues/04-metrics-and-report.md)；一次会话最多一张非 research 票。
+1. **下一阶段 Wayfinder（优先）**：读 [评估与优化地图](.scratch/dsh-chrome-evaluation/map.md)，解决 frontier（先取 [基线协议与优化目标](.scratch/dsh-chrome-evaluation/issues/05-baseline-and-optimization-target.md)；06、07 也已解锁）；一次会话最多一张非 research 票。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -68,7 +68,7 @@
 ## Blockers / Decisions needed
 
 - v1 已达 `Usable`，无阻塞；剩余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。
-- 下一阶段有 4 张 open wayfinder 票，当前 frontier 是「指标与报告口径」；待用户决策。
+- 下一阶段有 3 张 open wayfinder 票，均已在 frontier；按序先决定「基线协议与优化目标」。
 
 ## Verification
 
