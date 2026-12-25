@@ -40,6 +40,31 @@ function codedError(code, message, retryable = false) {
   return error;
 }
 
+function downloadsSearch(query) {
+  return new Promise((resolve, reject) => {
+    chrome.downloads.search(query, (items) => {
+      const error = chrome.runtime.lastError;
+      if (error) reject(codedError('DOWNLOAD_FAILED', error.message || 'downloads search failed'));
+      else resolve(Array.isArray(items) ? items : []);
+    });
+  });
+}
+
+function downloadInfo(item) {
+  return {
+    id: item.id,
+    filename: item.filename || '',
+    url: item.url || '',
+    mime: item.mime || '',
+    state: item.state || '',
+    totalBytes: item.totalBytes || 0,
+    receivedBytes: item.receivedBytes || 0,
+    startTime: item.startTime || '',
+    endTime: item.endTime || '',
+    exists: item.exists === true,
+  };
+}
+
 async function getStored() {
   return chrome.storage.local.get({
     browserId: null,
@@ -222,6 +247,84 @@ async function dispatch(method, params) {
           visitCount: entry.visitCount || 0,
         })),
       };
+    }
+    case 'downloads.save': {
+      const url = typeof p.url === 'string' ? p.url : '';
+      if (!/^https?:\/\//i.test(url)) throw codedError('INVALID_REQUEST', 'downloads.save requires an absolute http(s) URL');
+      if (p.name !== undefined) {
+        if (typeof p.name !== 'string' || p.name.length === 0 || p.name.length > 255
+          || p.name.includes('/') || p.name.includes('\\') || p.name === '.' || p.name === '..') {
+          throw codedError('INVALID_REQUEST', 'downloads.save name must be a plain file name');
+        }
+      }
+      const timeoutMs = Number.isInteger(p.timeoutMs) ? Math.max(1000, Math.min(60000, p.timeoutMs)) : 30000;
+      const options = { url, saveAs: false, conflictAction: 'uniquify' };
+      if (p.name) options.filename = p.name;
+      const id = await new Promise((resolve, reject) => {
+        chrome.downloads.download(options, (downloadId) => {
+          const error = chrome.runtime.lastError;
+          if (error) reject(codedError('DOWNLOAD_FAILED', error.message || 'downloads.download failed'));
+          else resolve(downloadId);
+        });
+      });
+      const started = Date.now();
+      while (Date.now() - started <= timeoutMs) {
+        const [item] = await downloadsSearch({ id });
+        if (item) {
+          if (item.state === 'complete' && item.exists !== false) return { download: downloadInfo(item) };
+          if (item.state === 'interrupted') {
+            throw codedError('DOWNLOAD_FAILED', `Download interrupted: ${item.error || 'unknown error'}`);
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw codedError('TIMEOUT', `Download did not complete within ${timeoutMs}ms`);
+    }
+    case 'downloads.list':
+    case 'downloads.wait': {
+      const directory = typeof p.directory === 'string' ? p.directory : '';
+      if (!directory) throw codedError('INVALID_REQUEST', `${method} requires directory`);
+      const prefix = directory.endsWith('/') ? directory : `${directory}/`;
+      const searchAll = () => new Promise((resolve, reject) => {
+        chrome.downloads.search({}, (items) => {
+          const error = chrome.runtime.lastError;
+          if (error) reject(codedError('DOWNLOAD_FAILED', error.message || 'downloads search failed'));
+          else resolve(Array.isArray(items) ? items : []);
+        });
+      });
+      const toInfo = (item) => ({
+        id: item.id,
+        filename: item.filename || '',
+        url: item.url || '',
+        mime: item.mime || '',
+        state: item.state || '',
+        totalBytes: item.totalBytes || 0,
+        receivedBytes: item.receivedBytes || 0,
+        startTime: item.startTime || '',
+        endTime: item.endTime || '',
+        exists: item.exists === true,
+      });
+      const managed = (items) => items
+        .filter((item) => typeof item.filename === 'string' && item.filename.startsWith(prefix))
+        .sort((a, b) => String(b.startTime || '').localeCompare(String(a.startTime || '')) || Number(b.id || 0) - Number(a.id || 0));
+      if (method === 'downloads.list') {
+        const items = await searchAll();
+        return { downloads: managed(items).slice(0, 50).map(toInfo) };
+      }
+      const timeoutMs = Number.isInteger(p.timeoutMs) ? Math.max(1000, Math.min(60000, p.timeoutMs)) : 15000;
+      const started = Date.now();
+      while (Date.now() - started <= timeoutMs) {
+        const items = await searchAll();
+        const latest = managed(items)[0];
+        if (latest) {
+          if (latest.state === 'complete' && latest.exists !== false) return { download: toInfo(latest) };
+          if (latest.state === 'interrupted') {
+            throw codedError('DOWNLOAD_FAILED', `Download interrupted: ${latest.error || 'unknown error'}`);
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw codedError('TIMEOUT', `No managed download completed within ${timeoutMs}ms`);
     }
     case 'tabs.create': {
       const url = typeof p.url === 'string' && p.url.length > 0 ? p.url : 'about:blank';

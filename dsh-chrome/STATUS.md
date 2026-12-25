@@ -1,16 +1,16 @@
 # dsh-chrome — Status
 
 - Last updated: 2026-12-25
-- Stage: `Building`
-- One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1/M2 首轮完成，M3 首批（history/eval/cdp + capability/approval 门）已落地。
+- Stage: `Testing`
+- One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1/M2 核心完成并实测，M3 五件套（history/upload/download/eval/cdp + capability/approval 门）已落地并实测。
 - Iteration owner: 当前会话（lead），2026-12-24 起
 - Wayfinder map: [.scratch/dsh-chrome-bridge/map.md](.scratch/dsh-chrome-bridge/map.md)
 
 ## Current
 
 - M1/M2 真实 UI 验收已由 CUA 自动完成：四选项、`/chrome-sites` 全部命令与非法 origin 错误均在真实 DSH 窗口执行并核对状态；M3 高风险审批的 `never` 自动拒绝与 `ask` 下真实「允许一次」允许路径也都已实测。
-- M3 首批已实现：`chrome_history`、`chrome_eval`、`chrome_cdp`（始终注册）；Host 读取扩展 popup 的 5 个能力开关，关闭时 `CAPABILITY_DISABLED`，启用后每次调用 `ctx.approval`；CDP allowlist + cookie/storage/target 永远拒绝；`history.query` 扩展方法。
-- 下一步：实现 `chrome_upload`/`chrome_download`，以及 S6 的 Chrome/DSH 重启、写不重放与同 tab 并发发射；M1/M2 核心授权与命令交互验收已完成。
+- M3 五件套已实现：`chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp`（始终注册）；Host 读取扩展 popup 的 5 个能力开关，关闭时 `CAPABILITY_DISABLED`，启用后每次调用 `ctx.approval`；CDP allowlist + cookie/storage/target 永远拒绝；upload 用 `DOM.setFileInputFiles`；download 用 Chrome downloads API + Host 移入管理目录。
+- 下一步：S6 的 Chrome/DSH 重启持久化与旧绑定验收、写不重放、同 tab 并发发射；`chrome_download list` 独立调用与下载边界（Chrome 下载记录路径）验证；M1/M2 核心授权与命令交互验收、M3 五件套主路径均已通过。
 
 ## Done
 
@@ -25,7 +25,7 @@
   - [x] 子 Agent 隐藏/拒绝（`agent/created` restrict + `tools/pre-execute` + `tools/guard`）
   - [x] 基础审计落盘；`ctx.systemPrompt` 提示页面内容不可信
   - [x] `Config`（schemastery，默认值按规格第 6 节）
-- [x] **Chrome MV3 扩展**（`extension/`）：固定扩展 ID `dbifanpjngcfifjelbcmjhcebaajoklp`；native host 连接、hello、tabs.create/activate/close/group、debugger.attach/detach/cdp（`Accessibility.getFullAXTree` / `Runtime.evaluate`）、Chrome WS/重连 alarm、popup 状态 + 重连 + Resume + 5 个能力开关（`history`/`upload`/`download`/`eval`/`cdp`，默认关；history/eval/cdp 已接入 Host）
+- [x] **Chrome MV3 扩展**（`extension/`）：固定扩展 ID `dbifanpjngcfifjelbcmjhcebaajoklp`；native host 连接、hello、tabs.create/activate/close/group、debugger.attach/detach/cdp（`Accessibility.getFullAXTree` / `Runtime.evaluate`）、Chrome WS/重连 alarm、popup 状态 + 重连 + Resume + 5 个能力开关（`history`/`upload`/`download`/`eval`/`cdp`，默认关；五类均已接入 Host）
 - [x] **Native host**（`native-host/dsh-chrome-host.py`）：stdin/stdout 4B LE 帧 ↔ UDS 双向转发、socket 断开时退出让 Chrome 重连
 - [x] **安装辅助**（`scripts/setup_macos.py`）：计算扩展 ID、可重复写 Chrome NativeMessagingHosts manifest（本机已成功执行）
 - [x] 本地测试：`test/snapshot-and-sites.test.mjs`、`test/bridge-roundtrip.test.mjs`、`test/fixtures/`
@@ -44,29 +44,31 @@
   - [x] `BridgeServer.onConnectionClosed` 在 ready 连接断开时触发 Host 清空所有 Session 的 tab/ref 归属（`activeStates`/`tabOwners`/`tabActionQueues`），旧绑定作废
   - [x] 扩展断连后 2 秒快速重试一次（`QUICK_RETRY_DELAY_MS=2000`, limit 1），之后回落 30s alarm；连上后计数清零
   - [x] 真实测试：kill 当前 native host → 约 3s 后出现新 host → 旧 tab（已生成所有权）在 `chrome_tabs list` 中变为未归属；重新 claim 后 `chrome_act wait` 成功
-- [x] **M3 首批（capability gate + approval + history/eval/CDP）**：
+- [x] **M3 五件套（capability gate + approval + history/upload/download/eval/CDP）**：
   - [x] 能力通道：`bridge.hello` 的 `state.capabilitySwitches` + 扩展 `capabilities` 事件 → `BridgeServer.getCapabilities()`；未知/缺失一律 false（默认关）
   - [x] 高风险 pre-execute：capability 关闭 → `CAPABILITY_DISABLED`；无连接 → `NOT_CONNECTED`；启用后每次 `ctx.approval.request`，只有 `allowed-once` 继续（rejected/unavailable → `APPROVAL_DENIED`，cancelled → `CANCELLED`）；审批通过后仍需 blocklist 检查与当前站点授权
   - [x] `chrome_history`（extension `history.query` + Host 工具，query/from/to/maxResults bounded 1–100，默认 20）
   - [x] `chrome_eval`（Runtime.evaluate，awaitPromise/returnByValue，结果 bounded 12k，执行后 refs 失效）
   - [x] `chrome_cdp`（单条 CDP，sessionId 可选，结果 bounded 12k，执行后 refs 失效）；`lib/cdp-policy.js` allowlist + cookie/storage/target 危险方法永远拒绝
+  - [x] `chrome_upload`：校验绝对存在文件 → 每次审批（卡内显示全部绝对路径）→ 站点授权 → `DOM.setFileInputFiles`，执行后 refs 失效；真实 upload.html 的 file input 成功显示 `selected:upload-sample.txt`
+  - [x] `chrome_download`：`action:"download"` 用 Chrome downloads API 完成下载，Host 将文件移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回路径；`action:"list"` 只读该目录；拒绝目录名/路径穿越；不接受模型指定的目标目录。真实下载得到 `download-sample.txt` 44 字节，内容与 fixture 一致
   - [x] 真实 popup 操作：History 开关 0→1 后 Host 从 `CAPABILITY_DISABLED` 变为通过能力检查（无效参数立即 `INVALID_ARGS`），再切回 0 后重新 `CAPABILITY_DISABLED`
 
 ## Next
 
 1. **M2 剩余验收**：
    - 四选项正常路径与全部 `/chrome-sites` 命令已通过真实 DSH CUA 实测（见 Verification）；剩余 `userQuestions` 超时/跳过/无 answerer 路径、guard 对抗测试、同 tab 并发发射实测
-   - S6 剩余：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留（native host kill、2s 快速重试、旧 tab/ref 绑定作废、pending `CONNECTION_LOST`、turn 清理已完成并实测）
+   - S6 剩余：Chrome 重启、写不重放、旧 grant 保留。DSH 重启后已验证新 bridge 启动 + 扩展自动重连 + `chrome_tabs list` 可用；因重启前状态为空，本轮未能验证 grant 跨重启与旧 tab 绑定作废，需再准备状态后做一次重启
    - 可选加固：页面 JS 触发的跨 origin 跳转在动作前预检（显式 navigate/history 与 click 的 anchor href 已预检；其余新 origin 在下次读取前重新授权）
-2. **M3 收尾**：
-   - 实现 `chrome_upload`（绝对路径、审批显示路径）与 `chrome_download`（桥管理目录、不任意落盘）
-   - `chrome_history`/`chrome_eval`/`chrome_cdp` 的允许路径、`Network.getAllCookies` 拒绝与真实审批卡已实测（见 Verification）
+2. **M3 边界验收**：
+   - 五件套主路径均已实测（见 Verification）；`chrome_download list` 尚未独立调用，`chrome_download` 的临时默认下载目录中转与 Chrome 下载记录路径是已知实现边界
+   - 更多 CDP 白名单命令与 `sessionId` 路径、异步 eval 边界未逐一实测
 3. 通过后把 Stage 推进到 `Testing` / `Usable`（仅限已验收范围）
 
 ## Blockers / Decisions needed
 
 - 无外部阻塞，无待产品决定项（规格已定稿）。
-- 无用户侧阻塞；Chrome/DSH 重启类 S6 验收会关闭窗口或中断当前会话执行，需单独安排（可在下一轮由用户重启后继续）。四选项与 `/chrome-sites` 的真实 UI 验收、子 Agent 不可见性、`ctx.approval` 允许/拒绝路径均已完成。
+- 无用户侧阻塞；Chrome 重启类验收会关闭当前 Chrome 窗口，需用户允许后安排。若要做“带 grant/owned tab 的 DSH 重启”S6 验证，需准备测试状态后再让用户重启一次。四选项与 `/chrome-sites` 的真实 UI 验收、子 Agent 不可见性、`ctx.approval` 允许/拒绝路径均已完成。
 
 ## Verification
 
@@ -94,6 +96,13 @@
   - 真实 popup 打开 JS evaluation：`chrome_eval {tabId:1718405461, expression:"1+1"}` 弹出审批卡，点击「允许一次」后返回 `2`，审计 `chrome_eval allow`。
   - 真实 popup 打开 Complete CDP：`chrome_cdp {method:"Network.getAllCookies"}` 在审批前即被拒绝：`CDP method not allowed: ... always blocked by the bridge policy`（`CDP_METHOD_NOT_ALLOWED`）；随后 `chrome_cdp {method:"Runtime.evaluate", params:{expression:"2+2", returnByValue:true}}` 点击「允许一次」后返回 `result.value=4`，审计 `chrome_cdp allow`。
   - 测试后所有能力开关已关闭，about:blank 测试 tab 已关闭，审计再次 clear-audit 为 0。
+- **DSH 重启后自动重连（2026-12-25，用户已重启本会话宿主）**：
+  - 重启后 Web GUI URL 变为 `http://127.0.0.1:60797`，`current.json` 指向新 socket 与新 DSH pid 22354；数秒内出现新 native host 进程，`chrome_tabs list` 正常列出用户原窗口 15 个 tabs，说明插件自动加载与扩展重连成功。
+  - 重启前已清理为无 grant、无 owned tab；所以这次只验证了启动/重连，**没有**验证 grant 跨重启保留与旧 tab/ref 绑定作废。之后通过写回种子 grant + Host reload 进行 upload/download 验证（属于 profile storage 重读，不等同 DSH 进程重启）。
+- **M3 `chrome_upload` / `chrome_download` 真实验收（2026-12-25，真实 Chrome + 真实 DSH 审批）**：
+  - `chrome_upload`：种子 grant 后，在真实 popup 打开 Upload 开关；`upload.html` snapshot 得 `e3 button "Upload file"`（file input）；`chrome_upload {tabId:1718405467, ref:"e3", files:["/Users/suriel/Project/dsh-plugin-build/dsh-chrome/test/fixtures/upload-sample.txt"]}` 弹出审批卡（卡内显示完整绝对路径），点击「允许一次」后返回 `Uploaded 1 file(s)`；随后 text snapshot 为 `Upload test page selected:upload-sample.txt`，证明 `DOM.setFileInputFiles` 真实触发页面 change。
+  - `chrome_download` 首版 `action:"arm"` 试图用 CDP `Page.setDownloadBehavior` 违反 Chrome 159 限制：审批通过后报 `{"code":-32000,"message":"Cannot not access browser-level commands"}`。因此改为 **Chrome `downloads.download` 先写默认下载目录，完成后 Host `fs.rename` 到 `$DSH_HOME/chrome-bridge/downloads/`**；目标目录仍固定由 Host 决定，`name` 只接受纯文件名（`../escape.txt` 被 `INVALID_ARGS` 拒绝）。
+  - 重新加载 Host/扩展后，真实 popup 打开 Download 开关；`chrome_download {action:"download", url:"http://127.0.0.1:59321/upload-sample.txt", name:"download-sample.txt"}` 经审批（审计 `allow-once`）后返回 `Downloaded into managed directory: ~/.dsh/chrome-bridge/downloads/download-sample.txt (44 bytes)`；读取文件内容与 fixture 一致。测试后已删除该临时下载文件、关闭所有测试 tab/窗口、停止 fixture server、重置 grant/audit、关闭全部能力开关；`chrome_download list` 尚未独立调用验证。
 - **M2 `chrome_act` 真实 Chrome 回环（2026-12-25 第二轮，fixture + 本地 http.server + 测试种子 grant）**：
   - `type` clear「Alice」→ snapshot `textbox "Name" = "Alice"`；`click e19` → text 模式出现 `Hello, Alice`；type 后旧 ref `e7` 立即 `STALE_REF`；新快照 refs 从 e12…、下一次 e24…（单调，不重用）。
   - `select e4 ["green"]` → `selected:["green"]`，页面 text `color:green`；`type e24 clear:true "Bob"` + `key Enter` → 页面 text `enter:Bob`。
@@ -120,13 +129,13 @@
   - **Allow for all sites**：一次自动化点击失误实际提交了 `Allow for all sites`（并非计划选项）；审计 `allow-all`、`allowAllSites=true`、snapshot 成功。这验证了 all-sites 放行路径；随后 `/chrome-sites revoke-all` 后 `allowAllSites=false`，再 snapshot 又弹卡。
   - **`/chrome-sites` 真实输入**（在 DSH 输入框逐条发送并观察命令结果）：`list`（空状态与有 grant 后 `site grants (1): http://127.0.0.1:59321 allow for all sites: no ...` 均正确）；`block` → `Blocked origin: http://127.0.0.1:59321` 且存储 `blockedOrigins` 含该 origin；`unblock` 清空；`revoke` 后 `siteGrants` 清空；`revoke-all` 关闭 all-sites；`clear-audit` → `Cleared Chrome bridge audit entries.` 且 state audit=0；非法 `block chrome://settings` 返回 `origin must be http(s): chrome://settings` + 用法。
   - **approval policy=`never` 的真实拒绝**：在真实 popup 把 History 开关切到 1 后，`chrome_history {maxResults:2}` 返回 `Error: The user declined this high-risk Chrome action.`；审计 `decision: deny, reasonCode: APPROVAL_DENIED`；未返回任何历史条目。随后开关切回 0。
-- **已清理**：fixture 服务器（59321/59322）已停止，Chrome 测试 tabs 1718405457 与 1718405461 已关闭；本轮未新开 Chrome 窗口，用户原 Chrome 窗口与 15 个标签页保持；profile 中 siteGrants/blockedOrigins/allowAll 已清空，审计 0（clear-audit），popup 5 个能力开关全关。DSH 窗口中保留了本轮手动验收产生的对话/命令/tool 调用记录（会话历史，不是仓库文件）。
+- **已清理（最终）**：fixture 服务器（59321/59322）已停止；upload/download 验收临时新建的 Chrome 窗口 19355（4 个 tabs）及其它测试 tabs 已关闭，只剩用户窗口 4199 与原来的 15 个标签页；`~/.dsh/chrome-bridge/downloads/download-sample.txt` 测试文件已删除（目录保留 0700）；profile 中 siteGrants/blockedOrigins/allowAll 已清空，审计 0，popup 5 个能力开关全关；Host 已最后 reload 读取清理后的状态。DSH 窗口中保留了本轮手动验收产生的对话/命令/tool 调用记录（会话历史，不是仓库文件）。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 
 - **四选项正常路径已实测**（见上）；`userQuestions` 的 120s 超时自动拒绝、用户跳过/空答案、`custom` 文本与无 answerer 仍只有代码路径，未等待真实超时。`/chrome-sites` 的命令解析与输出已在真实 DSH 输入框逐条执行；guard 被后续 listener 翻盘场景未做对抗性测试。
 - **S6 剩余未验收**：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留、扩展 reload 之外的浏览器重启场景。已实测 native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim；单测覆盖断连时 pending request → `CONNECTION_LOST` 与 `onConnectionClosed` 回调。
-- **M3 尚未完成/未验证**：已注册 `chrome_history`、`chrome_eval`、`chrome_cdp`；能力关闭、popup 开关传播、`never` 自动拒绝与 `ask` 下真实「允许一次」的 history 查询 / eval 求值 / CDP Runtime.evaluate 均已实测；危险 CDP 命令在审批前拒绝已实测。`chrome_upload`、`chrome_download` 与对应开关尚未实现；更多 CDP 白名单命令、`sessionId` 路径和异步 eval 边界未逐一实测。`agent/turn-stopping` 清理已跨轮实测；per-tab 动作队列已实现并做单次烟测，但未做并发发射测试。
+- **M3 未逐项验证的边界**：五件套主路径已实测；`chrome_download list` 尚未独立调用；`chrome_download` 先经用户默认下载目录再移入管理目录，且 Chrome 下载记录可能保留原临时路径（未 erase）；更多 CDP 白名单命令、`sessionId` 路径、异步 eval/awaitPromise 边界未逐一实测。`agent/turn-stopping` 清理已跨轮实测；per-tab 动作队列已实现并做单次烟测，但未做并发发射测试。
 - **已知边界**：显式 navigate/back/forward 与 click 的 anchor `href` 已在动作前预检目标 origin；只由页面 JS 触发的跨 origin 跳转尚未预解析（新 origin 在下次 snapshot/act 前重新授权，当前不会自动返回正文）。`wait.for` 是对标题/可见文本的文本匹配（规格未细化）。
 - **Config 的覆盖值**未实际通过 loader settings 改写验证；只验证了默认 schema 加载（插件能激活）和参数路径（`maxChars` 传入有效）。
 - `zod` 依赖：本地 checkout 通过 pnpm link 安装时无法解析独立 `node_modules` 中的 `zod`（`ERR_MODULE_NOT_FOUND`）；已移除 zod 依赖，改用 `storageDomain` + 本地 schema-shaped validator（store.js 注释说明）。若未来发布为 registry 包可再评估恢复 zod 类型。

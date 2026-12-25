@@ -1,6 +1,9 @@
 /** dsh-chrome Host plugin — M1: tabs + accessibility snapshot + site grants. */
 
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import z from '@deepseek-ai/schemastery';
 import { BridgeServer } from './lib/bridge.js';
@@ -163,6 +166,27 @@ function normalizeHistoryArgs(args = {}) {
   return { query: args.query ?? '', fromMs, toMs, maxResults };
 }
 
+function normalizeUploadFiles(files) {
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new ChromeBridgeError('INVALID_ARGS', 'chrome_upload requires a non-empty files array of absolute paths');
+  }
+  const result = [];
+  for (const raw of files) {
+    if (typeof raw !== 'string' || raw.length === 0 || !path.isAbsolute(raw)) {
+      throw new ChromeBridgeError('INVALID_ARGS', `Upload files must be absolute file paths: ${String(raw)}`);
+    }
+    let stat;
+    try {
+      stat = fs.statSync(raw);
+    } catch {
+      throw new ChromeBridgeError('INVALID_ARGS', `Upload file does not exist or is not readable: ${raw}`);
+    }
+    if (!stat.isFile()) throw new ChromeBridgeError('INVALID_ARGS', `Upload path is not a regular file: ${raw}`);
+    if (!result.includes(raw)) result.push(raw);
+  }
+  return result;
+}
+
 function policyDeny(reason, code) {
   return { kind: 'deny', reason, info: { name: 'ChromePolicy', code } };
 }
@@ -170,6 +194,7 @@ function policyDeny(reason, code) {
 export function apply(ctx, config) {
   const DEFAULTS = resolveSettings(config);
   const bridge = new BridgeServer({ version: '0.1.0' });
+  const downloadDirectory = path.join(bridge.homeDir, 'chrome-bridge', 'downloads');
   const store = new SiteStore(ctx, {
     auditLimit: DEFAULTS.auditMaxEntries,
     retentionMs: DEFAULTS.auditRetentionDays * 24 * 60 * 60 * 1000,
@@ -592,6 +617,47 @@ export function apply(ctx, config) {
       return next();
     }
 
+    if (exec.name === 'chrome_download') {
+      const action = typeof args.action === 'string' ? args.action : '';
+      if (!['download', 'list'].includes(action)) {
+        await auditDeny(exec, undefined, actionClass, 'INVALID_ARGS');
+        return policyDeny('chrome_download action must be download or list.', 'INVALID_ARGS');
+      }
+      let detail;
+      if (action === 'download') {
+        const rawUrl = typeof args.url === 'string' ? args.url.trim() : '';
+        let parsed;
+        try { parsed = new URL(rawUrl); } catch {}
+        if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+          await auditDeny(exec, undefined, actionClass, 'INVALID_ARGS');
+          return policyDeny('chrome_download download requires an absolute http(s) url.', 'INVALID_ARGS');
+        }
+        if (args.name !== undefined) {
+          if (typeof args.name !== 'string' || args.name.length === 0 || args.name.length > 255
+            || args.name.includes('/') || args.name.includes('\\') || args.name === '.' || args.name === '..') {
+            await auditDeny(exec, undefined, actionClass, 'INVALID_ARGS');
+            return policyDeny('chrome_download name must be a plain file name without directory separators.', 'INVALID_ARGS');
+          }
+        }
+        if (args.timeoutMs !== undefined) {
+          const timeout = Number(args.timeoutMs);
+          if (!Number.isFinite(timeout) || timeout < 1000 || timeout > 60000) {
+            await auditDeny(exec, undefined, actionClass, 'INVALID_ARGS');
+            return policyDeny('chrome_download timeoutMs must be between 1000 and 60000.', 'INVALID_ARGS');
+          }
+        }
+        detail = `Download ${parsed.href.slice(0, 500)} into the bridge-managed directory ${downloadDirectory}`
+          + (args.name !== undefined ? ` as ${args.name}` : '') + '.';
+      } else {
+        detail = `List files in the bridge-managed download directory ${downloadDirectory}.`;
+      }
+      policyContext.set(exec, { actionClass, origin: undefined, origins: [] });
+      const approved = await requestHighRiskApproval(exec, 'download', actionClass, undefined, detail);
+      if (approved) return approved;
+      await audit(exec, { origin: undefined, actionClass, decision: 'allow-once' });
+      return next();
+    }
+
     if (!highRiskCapability && !['chrome_snapshot', 'chrome_screenshot', 'chrome_act'].includes(exec.name)) {
       await auditDeny(exec, undefined, actionClass, 'POLICY_BLOCKED');
       return policyDeny(`Tool ${exec.name} is not implemented yet.`, 'POLICY_BLOCKED');
@@ -647,6 +713,22 @@ export function apply(ctx, config) {
           return policyDeny('chrome_cdp params must be a JSON object.', 'INVALID_ARGS');
         }
       }
+      if (exec.name === 'chrome_upload') {
+        try {
+          normalizeUploadFiles(args.files);
+        } catch (error) {
+          await auditDeny(exec, origin, actionClass, 'INVALID_ARGS');
+          return policyDeny(errorMessage(error), 'INVALID_ARGS');
+        }
+        if (typeof args.ref !== 'string' || args.ref.length === 0) {
+          await auditDeny(exec, origin, actionClass, 'INVALID_ARGS');
+          return policyDeny('chrome_upload requires a ref from the current chrome_snapshot.', 'INVALID_ARGS');
+        }
+        if (!entry.refs || !entry.refs.has(args.ref)) {
+          await auditDeny(exec, origin, actionClass, 'STALE_REF');
+          return policyDeny(`Ref ${args.ref} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`, 'STALE_REF');
+        }
+      }
       await store.ready;
       if (origin && store.blockedSync(origin)) {
         await auditDeny(exec, origin, actionClass, 'POLICY_BLOCKED');
@@ -661,6 +743,9 @@ export function apply(ctx, config) {
         try { paramsText = JSON.stringify(args.params ?? {}); } catch {}
         detail = `Run CDP ${String(args.method)} on tab ${tabId} (${origin ?? tab.url})`
           + (paramsText && paramsText !== '{}' ? ` with params: ${paramsText.slice(0, 200)}` : '');
+      } else if (exec.name === 'chrome_upload') {
+        const files = normalizeUploadFiles(args.files);
+        detail = `Upload ${files.length} local file(s) into the file input (${args.ref}) in tab ${tabId} (${origin ?? tab.url}):\n${files.join('\n')}`;
       } else {
         detail = `Use Chrome ${highRiskCapability} on tab ${tabId} (${origin ?? tab.url}).`;
       }
@@ -1284,6 +1369,151 @@ export function apply(ctx, config) {
     },
   });
 
+  const chromeUploadTool = defineTool({
+    name: 'chrome_upload',
+    description: 'Set local files on a file input in a tab owned by this Session (high risk). Requires the Upload switch in the extension popup, separate approval showing every absolute path, normal site authorization, and a ref from the latest snapshot. Only absolute existing regular files are accepted; refs are invalidated after the attempt.',
+    parameters: {
+      tabId: { type: 'integer', description: 'Optional tab id owned by this Session; defaults to the Session active tab.' },
+      ref: { type: 'string', required: true, description: 'Ref of the file input from the latest chrome_snapshot.' },
+      files: { type: 'array', items: { type: 'string' }, required: true, description: 'Absolute local file paths to set on the input. Each path is shown in the approval card.' },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => textBlock(`Uploaded ${value?.filesSet ?? 0} file(s) to ${value?.ref ?? '?'} in tab ${value?.tabId ?? '?'}:\n${(value?.files ?? []).join('\n')}`),
+    },
+    async execute(args, exec) {
+      const agent = exec.agent;
+      if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
+      const files = normalizeUploadFiles(args.files);
+      const { tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
+      const ref = typeof args.ref === 'string' ? args.ref : '';
+      const target = entry.refs?.get(ref);
+      if (!target || typeof target.backendDOMNodeId !== 'number') {
+        entry.snapshotId = null;
+        entry.refs = null;
+        throw new ChromeBridgeError('STALE_REF', `Ref ${String(ref)} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`);
+      }
+      await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
+      try {
+        await request('cdp', { tabId, method: 'DOM.enable', params: {} }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+        await request('cdp', {
+          tabId,
+          method: 'DOM.setFileInputFiles',
+          params: { files, backendNodeId: target.backendDOMNodeId },
+        }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
+      } finally {
+        entry.snapshotId = null;
+        entry.refs = null;
+      }
+      return { ok: true, tabId, ref, filesSet: files.length, files };
+    },
+  });
+
+  const chromeDownloadTool = defineTool({
+    name: 'chrome_download',
+    description: 'High-risk Chrome download entrance (requires Download switch + separate approval each call). action "download" fetches an absolute http(s) URL through Chrome downloads and then moves the completed file into $DSH_HOME/chrome-bridge/downloads, returning that managed path; an optional plain file name (never a directory) can be supplied. action "list" lists files already in the managed directory. No argument accepts an arbitrary target path.',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['download', 'list'], description: 'download: fetch a URL and place the file in the managed directory; list: list managed files.' },
+      url: { type: 'string', description: 'For download: absolute http(s) URL.' },
+      name: { type: 'string', description: 'For download: optional plain file name without directory separators.' },
+      timeoutMs: { type: 'integer', description: 'For download: maximum wait in ms (1000-60000, default 30000).' },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => {
+        if (value?.action === 'download') {
+          return textBlock(`Downloaded into managed directory: ${value.filename || '(unknown path)'} (${value.bytes ?? '?'} bytes)`);
+        }
+        const lines = (value?.downloads ?? []).map((item) => `${item.filename || '(unknown path)'}  (${item.bytes ?? '?'} bytes)`);
+        return textBlock(lines.length === 0 ? `No managed downloads in ${value?.downloadDirectory || 'the managed directory'}.` : `${lines.join('\n')}\nDirectory: ${value.downloadDirectory}`);
+      },
+    },
+    async execute(args, exec) {
+      const agent = exec.agent;
+      if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
+      const action = String(args.action);
+      try {
+        fs.mkdirSync(downloadDirectory, { recursive: true, mode: 0o700 });
+        try { fs.chmodSync(downloadDirectory, 0o700); } catch {}
+      } catch (error) {
+        throw new ChromeBridgeError('DOWNLOAD_FAILED', `Cannot create managed download directory: ${errorMessage(error)}`);
+      }
+
+      if (action === 'list') {
+        const downloads = fs.readdirSync(downloadDirectory, { withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry) => {
+            const full = path.join(downloadDirectory, entry.name);
+            const stat = fs.statSync(full);
+            return { filename: full, bytes: stat.size, modifiedAt: stat.mtimeMs };
+          })
+          .sort((a, b) => b.modifiedAt - a.modifiedAt)
+          .slice(0, 50);
+        return { ok: true, action, downloadDirectory, downloads, count: downloads.length };
+      }
+
+      if (action === 'download') {
+        const rawUrl = typeof args.url === 'string' ? args.url.trim() : '';
+        let parsed;
+        try { parsed = new URL(rawUrl); } catch {}
+        if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+          throw new ChromeBridgeError('INVALID_ARGS', 'chrome_download download requires an absolute http(s) url.');
+        }
+        if (args.name !== undefined) {
+          if (typeof args.name !== 'string' || args.name.length === 0 || args.name.length > 255
+            || args.name.includes('/') || args.name.includes('\\') || args.name === '.' || args.name === '..') {
+            throw new ChromeBridgeError('INVALID_ARGS', 'chrome_download name must be a plain file name without directory separators.');
+          }
+        }
+        const timeoutMs = args.timeoutMs === undefined ? 30000 : Number(args.timeoutMs);
+        if (!Number.isFinite(timeoutMs) || timeoutMs < 1000 || timeoutMs > 60000) {
+          throw new ChromeBridgeError('INVALID_ARGS', 'chrome_download timeoutMs must be between 1000 and 60000');
+        }
+        const result = await request('downloads.save', { url: parsed.href, name: args.name, timeoutMs }, {
+          timeoutMs: timeoutMs + 3000,
+          signal: exec.signal,
+        });
+        const browserFile = result?.download?.filename;
+        if (typeof browserFile !== 'string' || !browserFile) {
+          throw new ChromeBridgeError('DOWNLOAD_FAILED', 'The extension returned no completed download file.');
+        }
+        let sourceStat;
+        try { sourceStat = fs.statSync(browserFile); } catch {
+          throw new ChromeBridgeError('DOWNLOAD_FAILED', `Chrome reported a completed download but the file is not present: ${browserFile}`);
+        }
+        if (!sourceStat.isFile()) throw new ChromeBridgeError('DOWNLOAD_FAILED', `Chrome download is not a regular file: ${browserFile}`);
+        const base = args.name || path.basename(browserFile) || `download-${result.download.id ?? Date.now()}`;
+        let dest = path.join(downloadDirectory, base);
+        if (path.resolve(browserFile) !== path.resolve(dest)) {
+          const ext = path.extname(base);
+          const stem = path.basename(base, ext);
+          let counter = 1;
+          while (fs.existsSync(dest)) {
+            dest = path.join(downloadDirectory, `${stem}-${counter}${ext}`);
+            counter += 1;
+          }
+          try {
+            fs.renameSync(browserFile, dest);
+          } catch (error) {
+            if (error?.code === 'EXDEV') {
+              fs.copyFileSync(browserFile, dest, fs.constants.COPYFILE_EXCL);
+              fs.unlinkSync(browserFile);
+            } else {
+              throw new ChromeBridgeError('DOWNLOAD_FAILED', `Could not move the download into the managed directory: ${errorMessage(error)}`);
+            }
+          }
+        }
+        let stat;
+        try { stat = fs.statSync(dest); } catch {
+          throw new ChromeBridgeError('DOWNLOAD_FAILED', `Managed download file is missing after move: ${dest}`);
+        }
+        return { ok: true, action, downloadDirectory, id: result.download.id, filename: dest, bytes: stat.size };
+      }
+
+      throw new ChromeBridgeError('INVALID_ARGS', 'chrome_download action must be download or list');
+    },
+  });
+
   // ----- /chrome-sites human command -----
 
   const usage = '用法: /chrome-sites list | revoke <origin> | revoke-all | block <origin> | unblock <origin> | clear-audit';
@@ -1355,6 +1585,8 @@ export function apply(ctx, config) {
       ctx.tools.register(chromeHistoryTool),
       ctx.tools.register(chromeEvalTool),
       ctx.tools.register(chromeCdpTool),
+      ctx.tools.register(chromeUploadTool),
+      ctx.tools.register(chromeDownloadTool),
     ];
     return () => {
       for (const dispose of disposers.splice(0)) dispose();

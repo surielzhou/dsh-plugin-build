@@ -1,6 +1,6 @@
 # dsh-chrome
 
-> 阶段：`Building`（M1 首轮实现完成；M2 首轮进行中） · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
+> 阶段：`Testing`（M1–M3 实现完成、主要路径已实测；S6 重启/并发等边界验收见 STATUS） · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
 
 ## 这是什么
 
@@ -29,17 +29,19 @@
 - 基础审计：`tool`、`actionClass`、`decision`、`origin`、`reasonCode`、`sessionId`、`callId` 写入 profile 级审计环（最多 1000 条 / 30 天）。
 - 子 Agent 不暴露 `chrome_*` 工具（`agent/created` 时 restrict + `tools/pre-execute` 再检查）。
 - Host `Config`（带默认）：`snapshot.maxChars` / `maxNodes`、`timeouts.*`、`approvalTimeoutMs`、`audit.*`、`connection.*`。
-- 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`eval`/`cdp` 已接入 Host 决策，`upload`/`download` 开关先保留，对应工具尚未实现）。
-- **M3 高风险首批**（始终注册，能力开关关闭时 `CAPABILITY_DISABLED`）：
+- 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`upload`/`download`/`eval`/`cdp` 均已接入 Host 决策）。
+- **M3 高风险五件套**（始终注册，能力开关关闭时 `CAPABILITY_DISABLED`）：
   - `chrome_history`：搜索浏览历史（query / from / to / maxResults）；需要 History 开关，每次经 `ctx.approval` 单独确认。
   - `chrome_eval`：在所属 tab 执行 JavaScript（expression / awaitPromise / returnByValue）；结果 bounded JSON，执行后旧 ref 失效。
   - `chrome_cdp`：单条 CDP method；需要 Complete CDP 开关 + 每次确认 + 当前站点授权；allowlist 只含安全域（Accessibility/Audits/Console/CSS/DOM/DOMDebugger/DOMSnapshot/Emulation/Fetch/IO/Input/Inspector/Log/Network/Overlay/Page/Performance/Runtime/Tracing/WebAudio）；cookie/storage/target 等危险域或方法总是 `CDP_METHOD_NOT_ALLOWED`，结果 bounded。
+  - `chrome_upload`：`tabId?` + snapshot 的 `ref` + `files: string[]`（必须是已存在的绝对文件路径）；审批卡显示全部绝对路径；实际调用 CDP `DOM.setFileInputFiles`，可用后旧 ref 失效。需 Upload 开关 + 当前站点授权 + 每次审批。
+  - `chrome_download`：`action: "download"` 时接受绝对 http(s) `url` 与可选纯文件名 `name`，经 Chrome `downloads.download` 下载完成后由 Host 移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回该最终路径；`action: "list"` 仅列管理目录内文件。不接受目录/任意目标路径。需 Download 开关 + 每次审批。
 
 **尚未实现 / 未验收：**
 
-- `chrome_upload`、`chrome_download` 两个高风险工具（对应能力开关已存在但不会放行任何调用）。
 - 高风险审批已实测：policy=`never` 自动拒绝 → `APPROVAL_DENIED`；policy=`ask` 下真实审批卡点击「允许一次」→ `chrome_history` 实际查询、`chrome_eval` 求值 2、`chrome_cdp Runtime.evaluate` 求值 4 均成功；`Network.getAllCookies` 在开关开启时仍在审批前 `CDP_METHOD_NOT_ALLOWED`。
-- M2 真 UI 四选项授权（Allow once / Allow for this site / Allow for all sites / Decline）与 `/chrome-sites list/block/unblock/revoke/revoke-all/clear-audit` 已通过 CUA 实际验收；剩余 S6 的 Chrome/DSH 重启、写不重放、同 tab 并发发射，以及 `userQuestions` 120s 超时/跳过/无 answerer 等边界。
+- M2 真 UI 四选项授权与 `/chrome-sites` 全部命令已通过 CUA 实际验收；`chrome_upload` 已在真实页面成功设置 1 个文件并触发 `change`，`chrome_download` 已成功下载并返回管理目录路径。剩余 S6 的 Chrome/DSH 重启持久化/旧绑定、写不重放、同 tab 并发发射，以及 `userQuestions` 120s 超时/跳过/无 answerer 等边界。
+- `chrome_download` 的实现边界：Chrome 159 经 `chrome.debugger` 调用 `Page.setDownloadBehavior` 会报 `Cannot not access browser-level commands`，因此改为 `chrome.downloads.download` 先写用户默认下载目录、完成后 Host `fs.rename` 到管理目录；Chrome 下载记录可能仍显示移动前的临时路径，且 `list` 动作仅读管理目录。
 - 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。
