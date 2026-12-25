@@ -58,6 +58,7 @@
 
 1. **M2 剩余验收**：
    - 四选项正常路径与全部 `/chrome-sites` 命令已通过真实 DSH CUA 实测（见 Verification）；剩余 `userQuestions` 超时/跳过/无 answerer 路径、guard 对抗测试、同 tab 并发发射实测
+   - 按用户 2026-12-25 决定：**同 tab 真并发发射留到最后验收**，不阻塞其它收尾；先做最终回归、边界清单与清理
    - S6 核心路径已实测（Chrome 重启、带状态 DSH 重启、native host kill/reconnect、pending `CONNECTION_LOST`、写不重放单测）；仅余同 tab 真并发发射：同轮两个 `chrome_act` 实际被工具框架顺序执行，未形成并发
    - 可选加固：页面 JS 触发的跨 origin 跳转在动作前预检（显式 navigate/history 与 click 的 anchor href 已预检；其余新 origin 在下次读取前重新授权）
 2. **M3 边界验收**：
@@ -68,7 +69,7 @@
 ## Blockers / Decisions needed
 
 - 无外部阻塞，无待产品决定项（规格已定稿）。
-- 无阻塞；四选项与 `/chrome-sites` 的真实 UI 验收、子 Agent 不可见性、`ctx.approval` 允许/拒绝路径、Chrome/带状态 DSH 重启均已实测。剩同 tab 并发等边界。
+- 无阻塞；四选项与 `/chrome-sites` 的真实 UI 验收、子 Agent 不可见性、`ctx.approval` 允许/拒绝路径、Chrome/带状态 DSH 重启均已实测。同 tab 真并发按用户决定留到最后。
 
 ## Verification
 
