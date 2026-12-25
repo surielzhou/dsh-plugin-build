@@ -38,8 +38,8 @@
 **尚未实现 / 未验收：**
 
 - `chrome_upload`、`chrome_download` 两个高风险工具（对应能力开关已存在但不会放行任何调用）。
-- 高风险真实审批的允许路径未验证：本次 policy=`never` 下只验证了 `ctx.approval` 自动拒绝（`chrome_history` 启用后返回 `The user declined this high-risk Chrome action.`，审计 `APPROVAL_DENIED`）；`allowed-once` 允许后的 `chrome_history` 实际查询、`chrome_eval`/`chrome_cdp` 实际执行仍需在 `ask` 策略下验收。
-- M2 真 UI 四选项授权（Allow once / Allow for this site / Allow for all sites / Decline）与 `/chrome-sites list/block/unblock/revoke/revoke-all/clear-audit` 已通过 CUA 实际验收；剩余 S6 的 Chrome/DSH 重启、写不重放、同 tab 并发发射，以及真实 ask 策略下 approval allow-once。
+- 高风险审批已实测：policy=`never` 自动拒绝 → `APPROVAL_DENIED`；policy=`ask` 下真实审批卡点击「允许一次」→ `chrome_history` 实际查询、`chrome_eval` 求值 2、`chrome_cdp Runtime.evaluate` 求值 4 均成功；`Network.getAllCookies` 在开关开启时仍在审批前 `CDP_METHOD_NOT_ALLOWED`。
+- M2 真 UI 四选项授权（Allow once / Allow for this site / Allow for all sites / Decline）与 `/chrome-sites list/block/unblock/revoke/revoke-all/clear-audit` 已通过 CUA 实际验收；剩余 S6 的 Chrome/DSH 重启、写不重放、同 tab 并发发射，以及 `userQuestions` 120s 超时/跳过/无 answerer 等边界。
 - 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。
