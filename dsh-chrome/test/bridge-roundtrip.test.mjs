@@ -16,7 +16,9 @@ function encode(message) {
   return Buffer.concat([header, payload]);
 }
 
+let connectionClosedCount = 0;
 const bridge = new BridgeServer({ homeDir: home });
+bridge.onConnectionClosed = () => { connectionClosedCount += 1; };
 await bridge.start();
 console.log('bridge started at', bridge.socketPath);
 
@@ -28,6 +30,7 @@ host.stderr.on('data', (d) => process.stderr.write('[host-err] ' + d));
 
 let buffer = Buffer.alloc(0);
 const wsWaiters = new Map();
+let autoRespondToStateGet = true;
 function onFrame(message) {
   if (message.type === 'response' && message.id === 'hello-1') {
     wsWaiters.get('hello-1')?.(message);
@@ -35,6 +38,7 @@ function onFrame(message) {
   }
   if (message.type === 'request') {
     assert.equal(message.method, 'state.get');
+    if (!autoRespondToStateGet) return;
     host.stdin.write(encode({
       v: 1, id: message.id, type: 'response',
       result: { connected: true, paused: false, capabilitySwitches: { history: false } },
@@ -78,10 +82,25 @@ assert.equal(pointer.socket, bridge.socketPath);
 assert.equal((fs.statSync(pointer.socket).mode & 0o777).toString(8), '600');
 console.log('POINTER_OK', (fs.statSync(pointer.socket).mode & 0o777).toString(8));
 
+// A request still pending when the browser connection dies must reject with
+// CONNECTION_LOST, and the Host callback must observe the lost ready connection.
+autoRespondToStateGet = false;
+const pendingRejection = bridge.request('state.get', {}, { timeoutMs: 5000 }).then(
+  () => { throw new Error('pending request unexpectedly resolved'); },
+  (error) => error,
+);
+await new Promise((resolve) => setTimeout(resolve, 150));
+host.kill('SIGTERM');
+const rejection = await pendingRejection;
+assert.equal(rejection.code, 'CONNECTION_LOST');
+await new Promise((resolve) => setTimeout(resolve, 150));
+assert.equal(bridge.hasConnection(), false);
+assert.equal(connectionClosedCount, 1);
+console.log('PENDING_CONNECTION_LOST_OK');
+
 await bridge.stop();
 assert.equal(fs.existsSync(pointer.socket), false);
 assert.equal(fs.existsSync(path.join(home, 'chrome-bridge', 'run', 'current.json')), false);
 console.log('STOP_CLEANUP_OK');
 
-host.kill('SIGTERM');
 console.log('ALL_BRIDGE_TESTS_PASSED');

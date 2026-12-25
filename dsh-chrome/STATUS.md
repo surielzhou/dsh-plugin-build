@@ -51,7 +51,7 @@
    - 实际输入 `/chrome-sites list|revoke|revoke-all|block|unblock|clear-audit`，确认命令输出与 guard 不可翻盘（blocklist/allowAll 策略分支已用状态种子验证）
    - 结束时验证 turn-stopping 清理（created 未标记关闭；claimed 释放不关闭；mark 保留）与同 tab 并发串行
 2. **M2 收尾**：
-   - S6 剩余：Chrome 重启 / DSH 重启、挂起请求的 `CONNECTION_LOST`、写不重放、旧 grant 保留（native host kill、2s 快速重试、旧 tab/ref 绑定作废已完成并实测）
+   - S6 剩余：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留（native host kill、2s 快速重试、旧 tab/ref 绑定作废、pending `CONNECTION_LOST` 已完成并实测）
    - 多 Session 归属/清理与完整 `/chrome-sites` 审计验收
    - 可选加固：页面 JS 触发的跨 origin 跳转在动作前预检（显式 navigate/history 与 click 的 anchor href 已预检；其余新 origin 在下次读取前重新授权）
 3. 通过后把 Stage 推进到 `Testing` / `Usable`（仅限已验收范围），再进入 M3 高风险工具
@@ -67,7 +67,7 @@
 
 - JS 语法：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --check` 覆盖 `index.js`、`lib/*.js`、`extension/background.js`、`extension/popup.js`；Python：`python3 -m py_compile` 覆盖 native host 与 setup 脚本；所有 JSON 合法。
 - 扩展 ID 重算：`python3 scripts/setup_macos.py --print-id` → `dbifanpjngcfifjelbcmjhcebaajoklp`，与 `chrome://extensions` 加载的扩展一致；popup 出现。
-- 单测：`test/snapshot-and-sites.test.mjs` → `SNAPSHOT_AND_SITES_OK`（origin 规范化、fs 限制、截断、ref 生成、startRef 单调）；`test/act-helpers.test.mjs` → `ACT_HELPERS_OK`（modifier 归一化/位掩码、key 映射、mutating 集合）；`test/bridge-roundtrip.test.mjs` → `HELLO_OK / STATE_GET_OK / POINTER_OK 600 / STOP_CLEANUP_OK`（真实 Python native host ↔ `BridgeServer` UDS 全回环）。
+- 单测：`test/snapshot-and-sites.test.mjs` → `SNAPSHOT_AND_SITES_OK`（origin 规范化、fs 限制、截断、ref 生成、startRef 单调）；`test/act-helpers.test.mjs` → `ACT_HELPERS_OK`（modifier 归一化/位掩码、key 映射、mutating 集合）；`test/bridge-roundtrip.test.mjs` → `HELLO_OK / STATE_GET_OK / POINTER_OK 600 / PENDING_CONNECTION_LOST_OK / STOP_CLEANUP_OK`（真实 Python native host ↔ `BridgeServer` UDS 全回环；连接断开时 pending request 收 `CONNECTION_LOST`，`onConnectionClosed` 被调用一次）。
 - `scripts/setup_macos.py` 成功写入 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.deepseek.dsh_chrome.json`（300 bytes，allowed_origins 仅固定扩展 ID）。
 - **真实 DSH 加载**：`plugin_manager install_bundle`（之后修订）→ `set_plugin include:dsh-chrome enabled=true` → `{"application":"applied","warnings":[]}`；`plugin_manager list_plugins` 中 `include:dsh-chrome` 已启用；工具列表出现 `chrome_tabs` / `chrome_snapshot` / `chrome_act` / `chrome_screenshot`。
 - **真实子 Agent 工具可见性**：启动 subagent `chrome-visibility-check`（未参与开发、只读检查）；其工具清单不含 `chrome_tabs` / `chrome_snapshot` / `chrome_act` / `chrome_screenshot`，返回 `VISIBLE: no` / `CHROME_TOOLS_ABSENT`，未调用任何浏览器工具。
@@ -97,7 +97,7 @@
 
 - **未在真实 UI 中选择过四选项授权**：为了验证“已授权 → snapshot”路径，直接向 profile state JSON 写入了 `http://127.0.0.1:59321` 的测试 grant 后重载插件；`userQuestions.ask` 的实际弹卡、标签精确匹配、Allow once/Decline 语义及超时路径**未端到端运行**。
 - **`/chrome-sites` 的实际输入与命令输出未在 DSH GUI 执行**；handler 代码已注册但 `commands.register` 后的真实调用未验证；blocklist 与 allowAll 的放行/拒绝分支已用状态种子 + 重载验证，但 command 的 revoke/block/unblock/revoke-all 交互和 guard 被后续 listener 翻盘场景未端到端测试。
-- **S6 剩余未验收**：Chrome 重启 / DSH 重启、挂起请求收 `CONNECTION_LOST`、写不重放、旧 grant 保留、扩展 reload 之外的浏览器重启场景。已实测 native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim。
+- **S6 剩余未验收**：Chrome 重启 / DSH 重启、写不重放、旧 grant 保留、扩展 reload 之外的浏览器重启场景。已实测 native host kill → 2s 快速重试 → 重连 → 旧 tab 归属作废 → 重新 claim；单测覆盖断连时 pending request → `CONNECTION_LOST` 与 `onConnectionClosed` 回调。
 - **尚未实现的高风险工具**：`chrome_history`、`chrome_upload`、`chrome_download`、`chrome_eval`、`chrome_cdp` 尚未注册；对应 popup 开关/每次 `ctx.approval`/CDP 白名单均未开始（M3）。M2 的 `agent/turn-stopping` 清理、per-tab 动作队列已实现但未完成用户在场/跨轮验收。
 - **已知边界**：显式 navigate/back/forward 与 click 的 anchor `href` 已在动作前预检目标 origin；只由页面 JS 触发的跨 origin 跳转尚未预解析（新 origin 在下次 snapshot/act 前重新授权，当前不会自动返回正文）。`wait.for` 是对标题/可见文本的文本匹配（规格未细化）。
 - **Config 的覆盖值**未实际通过 loader settings 改写验证；只验证了默认 schema 加载（插件能激活）和参数路径（`maxChars` 传入有效）。
