@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Upload test page</title>
+</head>
+<body>
+  <h1>Upload test page</h1>
+  <input id="file" type="file" aria-label="Upload file">
+  <p id="status">no files</p>
+  <script>
+    document.getElementById('file').addEventListener('change', (event) => {
+      const names = Array.from(event.target.files || []).map((file) => file.name);
+      document.getElementById('status').textContent = names.length > 0 ? 'selected:' + names.join(',') : 'no files';
+    });
+  </script>
+</body>
+</html>

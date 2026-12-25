@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Chrome 桥",
+    "description": "用 DSH 操作你日常 Chrome 的已登录页面：站点授权、页面快照、标签归属与本地 native messaging 桥。",
+    "detail": "docs/DETAIL.md"
+  }
+}

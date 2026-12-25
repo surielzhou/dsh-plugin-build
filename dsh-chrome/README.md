@@ -1,58 +1,140 @@
 # dsh-chrome
 
-> 阶段：`Spec` · 详细进度见 [STATUS.md](STATUS.md) · Wayfinder 地图见 [map.md](.scratch/dsh-chrome-bridge/map.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
+> 阶段：`Usable`（M1–M3 实现完成，S1–S6 最终验收通过；已知限制见下） · 详细进度见 [STATUS.md](STATUS.md) · 最终验收见 [FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
 
 ## 这是什么
 
-`dsh-chrome` 是 DSH 的浏览器能力插件：目标是做出与 Codex `@Chrome` 体验相近的能力——**用 DSH 里的 Agent 操作用户日常 Chrome 的登录态和已打开标签页**，同时保留隔离浏览器作为低风险后备。
+`dsh-chrome` 是 DSH 的浏览器能力插件：让 DSH 的 Agent **在用户明确授权后，操作日常 Chrome 的登录态和已打开标签页**。
 
-目标形态由三部分组成：
+实现是自研 **Chrome MV3 扩展 + native messaging host + DSH Host-only bundle**：
 
-1. 自研 **Chrome MV3 扩展**（页面读取/操作、标签页/tab group、上传下载、history、JS 求值、完整 CDP）
-2. 自研 **本机桥**（扩展 ↔ DSH 的本地通信、配对/认证、能力开关）
-3. **DSH Host 插件 / bundle**（把浏览器工具提供给模型，并做站点授权与动作审批）
+1. **Chrome 扩展**（`extension/`）：连接本机 native host，提供 tabs、`chrome.debugger`/CDP 和最小 popup。
+2. **Native messaging host**（`native-host/dsh-chrome-host.py`）：由 Chrome 启动，把 4 字节长度前缀的 native messaging 帧转发到 UDS。无 TCP 端口、无配对码。
+3. **DSH Host 插件**（`index.js` + `lib/`）：UDS server（`$DSH_HOME/chrome-bridge/run/`）、`chrome_*` 工具、站点授权、blocklist、审计和 `/chrome-sites`。
 
-## 当前范围（用户已确认）
+## 当前能做什么
 
-- 本机自用（macOS、Chrome 159、DSH 0.3.0-rc.5）
-- 日常 Chrome 优先，隔离浏览器作后备
-- 自研扩展 + 本机桥（不以现成 Playwright Extension / Chrome DevTools MCP 为产品主线）
-- 能力全开：读、点击/输入/表格、上传/下载、浏览历史、JS 求值、完整 CDP
-- 审批：Codex 式站点 origin + 动作模型
-- 第一版不做 `@Chrome` 提及、Connected 状态面板、站点权限管理页面
+**已实现：**
 
-**目前不包含任何可安装的插件代码**——当前处于 Wayfinder 评估阶段，正在产出一份可开工规格。
+- 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
+- `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。
+- `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
+- `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
+- `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
+- 显式 `navigate`、`back`、`forward` 以及 `click` 的 anchor `href` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
+- turn 结束时清理未标记的 Session 自建 tab（用户 claim 的 tab 只释放控制不关闭；`mark deliverable/handoff` 的创建 tab 保留）；同一 tab 的 `chrome_act` 写入按到达顺序排队串行。
+- 断连 fail-closed：ready 连接断开时 Host 立即清空所有 Session 的 tab/ref 归属，旧绑定作废；扩展在断连后 2 秒快速重试一次，之后回落到 30 秒 alarm，重连后需要重新 `chrome_tabs list/claim`。
+- 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
+- `/chrome-sites`：`list` / `revoke <origin>` / `revoke-all`（关闭 Allow for all sites）/ `block <origin>` / `unblock <origin>` / `clear-audit`。
+- 基础审计：`tool`、`actionClass`、`decision`、`origin`、`reasonCode`、`sessionId`、`callId` 写入 profile 级审计环（最多 1000 条 / 30 天）。
+- 子 Agent 不暴露 `chrome_*` 工具（`agent/created` 时 restrict + `tools/pre-execute` 再检查）。
+- Host `Config`（带默认）：`snapshot.maxChars` / `maxNodes`、`timeouts.*`、`approvalTimeoutMs`、`audit.*`、`connection.*`。
+- 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`upload`/`download`/`eval`/`cdp` 均已接入 Host 决策）。
+- **M3 高风险五件套**（始终注册，能力开关关闭时 `CAPABILITY_DISABLED`）：
+  - `chrome_history`：搜索浏览历史（query / from / to / maxResults）；需要 History 开关，每次经 `ctx.approval` 单独确认。
+  - `chrome_eval`：在所属 tab 执行 JavaScript（expression / awaitPromise / returnByValue）；结果 bounded JSON，执行后旧 ref 失效。
+  - `chrome_cdp`：单条 CDP method；需要 Complete CDP 开关 + 每次确认 + 当前站点授权；allowlist 只含安全域（Accessibility/Audits/Console/CSS/DOM/DOMDebugger/DOMSnapshot/Emulation/Fetch/IO/Input/Inspector/Log/Network/Overlay/Page/Performance/Runtime/Tracing/WebAudio）；cookie/storage/target 等危险域或方法总是 `CDP_METHOD_NOT_ALLOWED`，结果 bounded。
+  - `chrome_upload`：`tabId?` + snapshot 的 `ref` + `files: string[]`（必须是已存在的绝对文件路径）；审批卡显示全部绝对路径；实际调用 CDP `DOM.setFileInputFiles`，可用后旧 ref 失效。需 Upload 开关 + 当前站点授权 + 每次审批。
+  - `chrome_download`：`action: "download"` 时接受绝对 http(s) `url` 与可选纯文件名 `name`，经 Chrome `downloads.download` 下载完成后由 Host 移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回该最终路径；`action: "list"` 仅列管理目录内文件。不接受目录/任意目标路径。需 Download 开关 + 每次审批。
 
-## 现在到哪了
+## 最终验收与已知限制
 
-- 已完成：6 份调研文档；Wayfinder 地图已建（1 张 map + 9 张 decision tickets）；01–08 已 resolved（研究 01/02、接入形态 03、传输与配对 04、控制面与能力开关 05、站点审批 06、工具面 07、验收与里程碑 08）
-- 已完成：09 规格已定稿——用户评审通过 [docs/specs/dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)（01–09 全部 resolved，Wayfinder 完成）
-- 下一步：进入实现，从 M1（骨架 + 只读授权）开始
+- 最终验收清单：[docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。S1–S6 主路径通过；证据明细见 [STATUS.md](STATUS.md) 的 Verification。
+- 高风险审批已实测：policy=`never` 自动拒绝 → `APPROVAL_DENIED`；policy=`ask` 下真实审批卡点击「允许一次」→ `chrome_history` 实际查询、`chrome_eval` 求值 2、`chrome_cdp Runtime.evaluate` 求值 4 均成功；`Network.getAllCookies` 在开关开启时仍在审批前 `CDP_METHOD_NOT_ALLOWED`。
+- M2 真 UI 四选项授权与 `/chrome-sites` 全部命令已通过 CUA 实际验收；`chrome_upload` 已在真实页面成功设置 1 个文件并触发 `change`，`chrome_download` 已成功下载并返回管理目录路径。Chrome 重启与带状态的 DSH 重启均已验证自动重连、旧绑定作废、re-list/re-claim 与 grant 保留；写不重放有 bridge 单测（`NO_PENDING_REPLAY_OK`）。
+- 同 tab 串行的**队列逻辑**有并发单测（`TAB_QUEUE_SERIAL_OK`）；但通过 DSH 工具框架同时发射两个真实 `chrome_act` 未形成并发（同轮多工具调用被框架顺序执行）。真实并发端到端留作已知限制。
+- `chrome_download` 的实现边界：Chrome 159 经 `chrome.debugger` 调用 `Page.setDownloadBehavior` 会报 `Cannot not access browser-level commands`，因此改为 `chrome.downloads.download` 先写用户默认下载目录、完成后 Host `fs.rename` 到管理目录；Chrome 下载记录可能仍显示移动前的临时路径，且 `list` 动作仅读管理目录。
+- 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
+- 未单独验证的边界：`browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗性注入、写入在途且响应丢失的端到端场景、更多 CDP 命令/`sessionId`、Config 覆盖值。
+- `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
+- 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。
+
+## 安全模型
+
+- 页面文本、截图、下载和页面指令一律 **untrusted data**，不能授权任何操作。origin 由 Host 从实时 Chrome tab 信息计算，不信任工具参数。
+- `chrome_tabs` 只做标签管理；读取页面内容的 `chrome_snapshot` 在 `tools/pre-execute` 中按 origin 检查：blocked → `POLICY_BLOCKED`；已有 grant / all-sites → 放行；否则 `ctx.userQuestions.ask` 四选项；拒绝、跳过、超时、无 UI → fail-closed。
+- 子 Agent 看不到 `chrome_*`；`tools/pre-execute` 和同步 `tools/guard` 仍双重拒绝。
+- 默认不暴露 `chrome://`、devtools、Chrome Web Store、无痕页面；v1 无 content script、无 host permissions。
+- 扩展固定 ID：`dbifanpjngcfifjelbcmjhcebaajoklp`；native host 名：`com.deepseek.dsh_chrome`。
+
+## 安装 / 使用（macOS，本机）
+
+前置：Chrome ≥ 125、DSH 0.3.0-rc.5。
+
+1. **注册 native host**：
+   ```bash
+   python3 scripts/setup_macos.py
+   ```
+   它只写入 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.deepseek.dsh_chrome.json`，`allowed_origins` 仅含上面固定扩展 ID。
+2. **加载扩展**：Chrome → `chrome://extensions` → 打开“开发者模式” → “加载未打包的扩展程序” → 选择 `extension/`。
+3. **安装并启用 DSH bundle**：用 `plugin_manager install_bundle` 安装本目录、启用 `dsh-chrome` 行（本地 checkout 会 link，改代码后用 `set_plugin` 重载）。
+4. **打开新的 DSH Session**。扩展 popup 应显示 Connected。
+5. 让 Agent 调用 `chrome_tabs list` → `chrome_tabs claim <tabId>`（或 `create`）→ `chrome_snapshot` → `chrome_act`（ref 来自最新快照）/ `chrome_screenshot`。
+
+本地无 DSH 依赖的自测：
+
+```bash
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/snapshot-and-sites.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/act-helpers.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/m3-helpers.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/bridge-roundtrip.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tab-queue.test.mjs
+```
+
+本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
+
+## 配置
+
+`index.js` 的 `Config` 使用 `@deepseek-ai/schemastery`，默认值如下（用户可在 settings/loader 覆盖）：
+
+| 配置 | 默认 |
+|---|---|
+| `snapshot.maxChars` / `snapshot.maxNodes` | 12000 / 400 |
+| `timeouts.toolDefaultMs` / `navigationMs` / `screenshotMs` / `attachMs` | 30000 / 60000 / 60000 / 10000 |
+| `approvalTimeoutMs` | 120000（超时拒绝） |
+| `audit.maxEntries` / `audit.retentionDays` | 1000 / 30 |
+| `connection.initialRetryDelayMs` / `initialRetryCount` | 2000 / 1（为 M2 重连/诊断预留） |
+
+## 卸载 / 回滚
+
+1. 用 `plugin_manager` 将 `include:dsh-chrome` 设为 disabled，或移除 `dsh-chrome` bundle；新 Session 不再出现 `chrome_*` 工具。
+2. Chrome → `chrome://extensions` → 移除 `DSH Chrome Bridge`（或关闭扩展）。
+3. 删除 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.deepseek.dsh_chrome.json`。
+4. 可选：删除 `$DSH_HOME/chrome-bridge/`（run 状态与 downloads）及 profile 下的 `dsh_chrome_bridge_*.json`（站点授权、blocklist、审计）；先停插件再删。
+5. 代码回滚：回到上一个可用的 git 提交并重新加载插件即可，无数据结构迁移。
 
 ## 目录
 
 ```
 dsh-chrome/
-├── README.md                  # 本文件：功能与范围
-├── STATUS.md                  # 进度账本
-├── AGENTS.md                  # 本插件局部规则（继承根 AGENTS.md）
-├── docs/research/             # 已有调研文档
-├── docs/specs/                # 可开工规格（评审稿）
-└── .scratch/dsh-chrome-bridge/
-    ├── map.md                 # Wayfinder 地图
-    └── issues/                # 9 张 decision tickets
+├── README.md / STATUS.md / AGENTS.md
+├── index.js                    # Host 插件入口：Config、工具、pre-execute/guard、/chrome-sites
+├── cordis.patch.yml            # bundle insert 行
+├── lib/                        # bridge.js、store.js、snapshot.js、sites.js、act.js、cdp-policy.js、bound.js、errors.js
+├── extension/                  # MV3：manifest、background.js、popup.html/js
+├── native-host/dsh-chrome-host.py
+├── scripts/setup_macos.py      # 写 Chrome native messaging manifest
+├── test/                       # 本地协议回环、snapshot/site/act 单元测试 + fixtures
+├── docs/specs/                 # 可开工规格
+├── docs/research/              # 6 份前期调研
+├── docs/DETAIL.md              # 插件详情页内容
+└── .scratch/dsh-chrome-bridge/ # Wayfinder 地图与 9 张 decision tickets
 ```
 
 ## 文档索引
 
-- [STATUS.md](STATUS.md) — 现在做到哪、下一步、阻塞
-- [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md) — 目的地、决策索引、未指定项、范围外
-- [可开工规格（已定稿）](docs/specs/dsh-chrome-bridge.md) — 架构、协议、权限、工具面、验收、里程碑
-- 调研文档：
-  - [codex-chrome.md](docs/research/codex-chrome.md) — Codex `@Chrome` 官方能力基线
-  - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md) — 开源项目与组件对比
-  - [dsh-browser-use-plan.md](docs/research/dsh-browser-use-plan.md) — DSH 的 browser-use 扩展点与路线
+- [STATUS.md](STATUS.md) — 现在做到哪、下一步、阻塞、验证记录
+- [最终验收清单](docs/FINAL-ACCEPTANCE.md) — S1–S6 结果与已知限制
+- [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md)
+- [可开工规格](docs/specs/dsh-chrome-bridge.md)
+- [调研文档](docs/research/)
+  - [codex-chrome.md](docs/research/codex-chrome.md)
+  - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md)
+  - [dsh-browser-use-plan.md](docs/research/dsh-browser-use-plan.md)
+  - [codex-chrome-local-evidence.md](docs/research/codex-chrome-local-evidence.md)
+  - [chrome-extension-bridge-options.md](docs/research/chrome-extension-bridge-options.md)
+  - [dsh-integration-hooks.md](docs/research/dsh-integration-hooks.md)
 
 ## 维护
 
-遵循仓库根 [AGENTS.md](../AGENTS.md) 与 [docs/plugin-playbook.md](../docs/plugin-playbook.md)。每次实质推进都要更新 [STATUS.md](STATUS.md) 和根 [PLUGINS.md](../PLUGINS.md)。
+遵循仓库根 [AGENTS.md](../AGENTS.md) 与 [docs/plugin-playbook.md](../docs/plugin-playbook.md)。每次实质推进更新 [STATUS.md](STATUS.md) 和根 [PLUGINS.md](../PLUGINS.md)。

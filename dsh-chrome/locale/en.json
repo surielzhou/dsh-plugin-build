@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "DSH Chrome bridge",
+    "description": "Use your signed-in everyday Chrome from DSH with site-gated snapshots, tab ownership and a local native-messaging bridge.",
+    "detail": "docs/DETAIL.md"
+  }
+}

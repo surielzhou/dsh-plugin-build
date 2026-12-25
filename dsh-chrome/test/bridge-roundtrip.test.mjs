@@ -1,0 +1,158 @@
+import { fileURLToPath } from 'node:url';
+import { BridgeServer } from '../lib/bridge.js';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const home = '/tmp/dsh-chrome-test-home';
+fs.rmSync(home, { recursive: true, force: true });
+fs.mkdirSync(home, { recursive: true });
+
+function encode(message) {
+  const payload = Buffer.from(JSON.stringify(message), 'utf8');
+  const header = Buffer.alloc(4);
+  header.writeUInt32LE(payload.length, 0);
+  return Buffer.concat([header, payload]);
+}
+
+let connectionClosedCount = 0;
+const bridge = new BridgeServer({ homeDir: home });
+bridge.onConnectionClosed = () => { connectionClosedCount += 1; };
+await bridge.start();
+console.log('bridge started at', bridge.socketPath);
+
+const host = spawn('python3', [
+  fileURLToPath(new URL('../native-host/dsh-chrome-host.py', import.meta.url)),
+  'chrome-extension://dbifanpjngcfifjelbcmjhcebaajoklp/',
+], { env: { ...process.env, DSH_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+host.stderr.on('data', (d) => process.stderr.write('[host-err] ' + d));
+
+let buffer = Buffer.alloc(0);
+const wsWaiters = new Map();
+let autoRespondToStateGet = true;
+function onFrame(message) {
+  if (message.type === 'response' && message.id === 'hello-1') {
+    wsWaiters.get('hello-1')?.(message);
+    return;
+  }
+  if (message.type === 'request') {
+    assert.equal(message.method, 'state.get');
+    if (!autoRespondToStateGet) return;
+    host.stdin.write(encode({
+      v: 1, id: message.id, type: 'response',
+      result: { connected: true, paused: false, capabilitySwitches: { history: false } },
+    }));
+  }
+}
+host.stdout.on('data', (chunk) => {
+  buffer = Buffer.concat([buffer, chunk]);
+  while (buffer.length >= 4) {
+    const length = buffer.readUInt32LE(0);
+    if (buffer.length < 4 + length) break;
+    const payload = buffer.subarray(4, 4 + length).toString('utf8');
+    buffer = buffer.subarray(4 + length);
+    onFrame(JSON.parse(payload));
+  }
+});
+
+const helloResponse = await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('hello timed out')), 5000);
+  wsWaiters.set('hello-1', (message) => { clearTimeout(timer); resolve(message); });
+  host.stdin.write(encode({
+    v: 1, id: 'hello-1', type: 'request', method: 'bridge.hello',
+    params: {
+      protocol: 1, extensionVersion: '0.1.0', browserId: 'test-browser',
+      browser: { family: 'chrome', version: 'test' }, capabilities: [],
+      state: { paused: false, capabilitySwitches: { history: true } },
+    },
+  }));
+});
+assert.equal(helloResponse.result.accepted, true);
+assert.equal(helloResponse.result.protocol, 1);
+assert.equal(bridge.hasConnection(), true);
+assert.deepEqual(bridge.getCapabilities(), { history: true, upload: false, download: false, eval: false, cdp: false });
+console.log('HELLO_OK');
+
+const state = await bridge.request('state.get', {}, { timeoutMs: 5000 });
+assert.equal(state.connected, true);
+console.log('STATE_GET_OK');
+
+const pointer = JSON.parse(fs.readFileSync(path.join(home, 'chrome-bridge', 'run', 'current.json'), 'utf8'));
+assert.equal(pointer.socket, bridge.socketPath);
+assert.equal((fs.statSync(pointer.socket).mode & 0o777).toString(8), '600');
+console.log('POINTER_OK', (fs.statSync(pointer.socket).mode & 0o777).toString(8));
+
+host.stdin.write(encode({
+  v: 1, type: 'event', event: 'capabilities', data: { capabilitySwitches: { eval: true } },
+}));
+await new Promise((resolve) => setTimeout(resolve, 50));
+assert.equal(bridge.getCapabilities().eval, true);
+assert.equal(bridge.getCapabilities().history, false);
+console.log('CAPABILITIES_OK');
+
+// A request still pending when the browser connection dies must reject with
+// CONNECTION_LOST, and the Host callback must observe the lost ready connection.
+autoRespondToStateGet = false;
+const pendingRejection = bridge.request('state.get', {}, { timeoutMs: 5000 }).then(
+  () => { throw new Error('pending request unexpectedly resolved'); },
+  (error) => error,
+);
+await new Promise((resolve) => setTimeout(resolve, 150));
+host.kill('SIGTERM');
+const rejection = await pendingRejection;
+assert.equal(rejection.code, 'CONNECTION_LOST');
+await new Promise((resolve) => setTimeout(resolve, 150));
+assert.equal(bridge.hasConnection(), false);
+assert.equal(connectionClosedCount, 1);
+console.log('PENDING_CONNECTION_LOST_OK');
+
+// Reconnecting must not replay the request that was pending when the old
+// connection died. Start a fresh host connection and make sure it sees the
+// hello request only — no automatic retry of the earlier state.get request.
+const host2 = spawn('python3', [
+  fileURLToPath(new URL('../native-host/dsh-chrome-host.py', import.meta.url)),
+  'chrome-extension://dbifanpjngcfifjelbcmjhcebaajoklp/',
+], { env: { ...process.env, DSH_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+host2.stderr.on('data', (d) => process.stderr.write('[host2-err] ' + d));
+let buffer2 = Buffer.alloc(0);
+let host2Requests = [];
+let resolveHello2;
+const hello2Done = new Promise((resolve) => { resolveHello2 = resolve; });
+host2.stdout.on('data', (chunk) => {
+  buffer2 = Buffer.concat([buffer2, chunk]);
+  while (buffer2.length >= 4) {
+    const length = buffer2.readUInt32LE(0);
+    if (buffer2.length < 4 + length) break;
+    const payload = buffer2.subarray(4, 4 + length).toString('utf8');
+    buffer2 = buffer2.subarray(4 + length);
+    const message = JSON.parse(payload);
+    if (message.type === 'request') host2Requests.push(message.id);
+    if (message.id === 'hello-2') resolveHello2(message);
+  }
+});
+host2.stdin.write(encode({
+  v: 1, id: 'hello-2', type: 'request', method: 'bridge.hello',
+  params: {
+    protocol: 1, extensionVersion: '0.1.0', browserId: 'test-browser',
+    browser: { family: 'chrome', version: 'test' }, capabilities: [],
+    state: { paused: false, capabilitySwitches: {} },
+  },
+}));
+const hello2 = await Promise.race([
+  hello2Done,
+  new Promise((_, reject) => setTimeout(() => reject(new Error('reconnect hello timed out')), 5000)),
+]);
+assert.equal(hello2.result.accepted, true);
+await new Promise((resolve) => setTimeout(resolve, 150));
+assert.deepEqual(host2Requests, []);
+console.log('NO_PENDING_REPLAY_OK');
+host2.kill('SIGTERM');
+await new Promise((resolve) => setTimeout(resolve, 150));
+
+await bridge.stop();
+assert.equal(fs.existsSync(pointer.socket), false);
+assert.equal(fs.existsSync(path.join(home, 'chrome-bridge', 'run', 'current.json')), false);
+console.log('STOP_CLEANUP_OK');
+
+console.log('ALL_BRIDGE_TESTS_PASSED');

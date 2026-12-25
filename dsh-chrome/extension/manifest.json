@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "DSH Chrome Bridge",
+  "version": "0.1.0",
+  "description": "Local-only bridge that lets DSH use the user's everyday Chrome profile for approved tabs.",
+  "minimum_chrome_version": "125",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt7UlRsOMVFbq4sZrA3CzO0rbeJ3x2T6I0/fqXQCl0kESJ1sDKoB1Q7qXqSfU2DUDU+LTVQ9bnVs4kH1Rgj2WSbKy59S4K6BJPcMjyzLwA+Qyc/YGRKtFyHX/5kWh3lRrGfNyf9HBcywaZhSz0FLKBKA3i9BCupjHXqX7eJIja0RAFFovk3cV6cZlXxrWzxFcQp4RA6NUhS0qEyvhFxBq9/c6DPUTUXRJ5/1gp6SB5Qufj7jecxqKVX4gvkp2VD4DpbHiFHzGWoFZlsaEl6Fmi8He82aR+O+Rw9/L6w8DoTY93VjgxE1qpLBkmRBqA0+/AaKEyEViNbjWcyO420hhbQIDAQAB",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "history",
+    "downloads",
+    "webNavigation",
+    "alarms",
+    "storage",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "DSH Chrome Bridge",
+    "default_popup": "popup.html"
+  },
+  "incognito": "not_allowed"
+}
