@@ -1,0 +1,45 @@
+# dsh-rsi — Status
+
+- Last updated: 2026-12-26
+- Stage: `Research`
+- One-liner: 已建立 `dsh-rsi` 调研基地，完成 DSH 0.3.0-rc.5 机制、RSI 先例、评测生命周期、安全治理、其它 harness 与现有 DSH 生态六条调研及架构建议；等待用户决定 `07`–`10` 号票，尚无实现。
+- Iteration owner: 本会话（lead），2026-12-26
+- Wayfinder map: [dsh-rsi/.scratch/dsh-rsi-research/map.md](.scratch/dsh-rsi-research/map.md)
+
+## Current
+
+无（调研增量已收口；等待用户决定 `07`–`10` 号票后再进入 `Spec`）。
+
+## Done
+
+- [x] 2026-12-26：建立 `dsh-rsi/` 目录、README、STATUS；登记根 [PLUGINS.md](../PLUGINS.md) 索引；建立研究地图与 01–06 research、07–10 decision 票。
+- [x] 完成六条一手调研并落盘：
+  - [01 DSH 机制基线与硬边界](docs/research/01-dsh-mechanisms.md)（499 行，安装版文档/源码/`cordis_inspect` 证据 + 16 项 PoC）
+  - [02 RSI 与自改进 Agent 先例](docs/research/02-rsi-prior-art.md)（28 条 References，区分作者报告与独立重评估）
+  - [03 评测与生命周期](docs/research/03-eval-lifecycle.md)（基准/优化/统计/评估记录 schema 草案）
+  - [04 安全与治理](docs/research/04-safety-governance.md)（11 条威胁模型、控制映射、红队与 16 项安全验收）
+  - [05 其它 harness 对照](docs/research/05-harness-comparison.md)（Claude Code / Codex / OpenHands / LangGraph）
+  - [06 现有 DSH 生态](docs/research/06-existing-dsh-ecosystem.md)（官方组件 + 第三方 RSI/评测包、许可与红旗）
+- [x] 完成 [00 调研综合与架构建议](docs/research/00-synthesis.md)（提案，非已接受规格）：五平面控制面、候选状态机、角色权限、Git 账本 + session 证据 + storage 缓存、评测/评审/发布门禁、分阶段路线与开放决策。
+- [x] 01–06 研究票已回收进地图 `Decisions so far`；产品/架构决定保留为 open 票 `07`–`10`。
+
+## Next
+
+1. 用户回覆 [07 定位与自治](.scratch/dsh-rsi-research/issues/07-positioning-and-autonomy.md)、[08 事实源与隐私](.scratch/dsh-rsi-research/issues/08-truth-and-storage.md)、[09 MVP 与验收](.scratch/dsh-rsi-research/issues/09-mvp-and-acceptance.md)、[10 评测引擎复用 vs 自研](.scratch/dsh-rsi-research/issues/10-eval-engine-build-vs-adopt.md)。
+2. 把决定回填对应 ticket 的 `## Answer` 与地图 `Decisions so far`，清除 `Not yet specified`。
+3. 写 `docs/specs/dsh-rsi.md` 并请用户评审；Spec 通过后才进入 `Building`（先做 v0.1 证据 + 账本，不跳阶）。
+
+## Blockers / Decisions needed
+
+- `07`：定位与自治边界——只改本仓库插件工件，还是也覆盖评测器/流程/DSH 本体？自治停在 L1 还是 L2？自动发布是否排除？
+- `08`：事实源、数据契约与隐私——Git 账本（建议本仓库 `dsh-rsi/state/`）为权威，session log 提供证据，`storageDomain` 仅做本机缓存/租约；是否接受？跨机共享与保留期？
+- `09`：MVP 的 pilot 插件、baseline、主指标/护栏/阈值与「持续帮助」的判定窗口。
+- `10`：评测引擎复用 `dsh-eval@0.5.41`（需审计/隔离 spike）还是自研最小 runner；第三方依赖/许可边界。
+
+## Verification
+
+- 运行时版本：`cordis_inspect` Host `Runtime.getVersion` → `0.3.0-rc.5`；安装 manifest（`$DSH_INSTALL_DIR/package.json`）→ `@deepseek-ai/dsh@0.3.0-rc.5`（2026-12-26 本次会话核验）。
+- 已读本机安装版 DSH 文档/源码/包 README 并以 `cordis_inspect` 只读核对 Host Service / Event / Config / Tool 目录；运行时目录、已挂载服务与模型可见工具按 01 的区分标注，具体 PoC 未做。
+- 文档校验：`dsh-rsi/**/*.md` 本地相对路径链接检查 **47 条、0 缺失**；research tickets 01–06 均 `resolved`、07–10 均 `open`；未发现密钥样式或凭据值。
+- 全部调研笔记由子 Agent 写入后由 lead 读回/合并；05 已按 01 的 DSH 事实回填对齐；06 的第三方结论均标注为作者声明/npm 元数据观察，未安装、未运行。
+- **未验证/不做声明**：尚无 `package.json`、bundle、安装结果或可用功能；未修改 DSH profile，未安装任何第三方包，未做任何 headless 评测/审批/回滚的端到端 PoC。评测适配器（`dsh-eval` 等）兼容性、凭据隔离、HMR/worktree/命令/审批组合行为与多 trial 成本均需 Spec 前 PoC 验证。
