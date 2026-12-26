@@ -1,7 +1,7 @@
 # E2E 使用摩擦的优化目标
 
 Type: grilling
-Status: claimed
+Status: resolved
 Blocked by: 02, 04
 
 ## Question
