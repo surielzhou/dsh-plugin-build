@@ -167,4 +167,20 @@ assert.equal(fs.existsSync(pointer.socket), false);
 assert.equal(fs.existsSync(path.join(home, 'chrome-bridge', 'run', 'current.json')), false);
 console.log('STOP_CLEANUP_OK');
 
+// With no extension connected, a bounded cold-start wait must not turn a real
+// NOT_CONNECTED into a hang; it returns the same error after the wait window.
+const waitHome = '/tmp/dsh-chrome-test-home-wait';
+fs.rmSync(waitHome, { recursive: true, force: true });
+const waitBridge = new BridgeServer({ homeDir: waitHome });
+await waitBridge.start();
+const waitStart = Date.now();
+const waitError = await waitBridge.request('state.get', {}, { waitForConnectionMs: 120, timeoutMs: 1000 }).then(
+  () => { throw new Error('request without extension unexpectedly resolved'); },
+  (error) => error,
+);
+assert.equal(waitError.code, 'NOT_CONNECTED');
+assert.ok(Date.now() - waitStart >= 100, 'request returned before the connection wait window');
+await waitBridge.stop();
+console.log('CONNECTION_WAIT_OK');
+
 console.log('ALL_BRIDGE_TESTS_PASSED');

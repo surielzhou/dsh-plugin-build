@@ -43,3 +43,8 @@ Reviewer 指出全局微观求和会被大 case 与失败消耗带偏，成立�
 - 另拆 `new_tokens = input+output+cacheWrite` 与 `cacheReadTokens`，并报 `paired_positive_new_token_ratio` 作辅助。
 
 详见 [dsh-chrome/evals/METRICS.md](../../../evals/METRICS.md) 的 cost 段与 [BASELINE.md](../../../evals/BASELINE.md)。
+
+## Review follow-up 2 — #11 / #12（2026-12-26）
+
+- `site_auth_decisions` 只取 chrome audit 中 `origin` 非空的 site-auth decision；`origin` 空的高风险 `allow-once` 不算，避免与 `approval_asked` 双计；headless 无 UI 的 `autoDenied:true` 拒绝另列为 `auto_denied_site_auth`，不计 `human_interaction_count`。
+- 成本/E2E 主次目标只统计 `bucket=positive_browser_execution` 的 6 条；2 条 `permission_boundary` 单独做安全/克制性护栏，不进 -20% 分母。`chrome_tool_calls_per_success` 同此分桶。详见 METRICS / BASELINE。

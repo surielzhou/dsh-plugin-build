@@ -352,15 +352,16 @@ export class BridgeServer {
    * Send a request to the connected extension and await its response.
    * @returns {Promise<any>}
    */
-  request(method, params = {}, { timeoutMs = 30000, signal } = {}) {
-    const conn = this._readyConnection();
+  async request(method, params = {}, { timeoutMs = 30000, signal, waitForConnectionMs = 0 } = {}) {
+    let conn = this._readyConnection();
+    if (!conn && waitForConnectionMs > 0) {
+      conn = await this.waitForConnection(waitForConnectionMs, { signal });
+    }
     if (!conn) {
-      return Promise.reject(
-        new ChromeBridgeError(
-          'NOT_CONNECTED',
-          'The DSH Chrome bridge is not connected. Start Chrome with the DSH Chrome extension loaded and wait for Connected.',
-          { retryable: true },
-        ),
+      throw new ChromeBridgeError(
+        'NOT_CONNECTED',
+        'The DSH Chrome bridge is not connected. Start Chrome with the DSH Chrome extension loaded and wait for Connected.',
+        { retryable: true },
       );
     }
     return new Promise((resolve, reject) => {
@@ -407,5 +408,37 @@ export class BridgeServer {
       conn.pending.set(id, entry);
       this._send(conn, message);
     });
+  }
+
+  /**
+   * One-shot headless runs create a fresh UDS socket on every invocation. Wait
+   * a bounded time for the extension's reconnect (quick retries or its 30s
+   * alarm) before returning NOT_CONNECTED to the first tool call.
+   * @returns {Promise<object|undefined>}
+   */
+  async waitForConnection(timeoutMs, { signal } = {}) {
+    const deadline = Date.now() + Math.max(0, timeoutMs);
+    for (;;) {
+      if (signal?.aborted) {
+        throw new ChromeBridgeError('CANCELLED', 'Chrome bridge request was cancelled');
+      }
+      const conn = this._readyConnection();
+      if (conn) return conn;
+      const left = deadline - Date.now();
+      if (left <= 0) return undefined;
+      await new Promise((resolve) => {
+        let timer;
+        const onAbort = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        timer = setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, Math.min(50, left));
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    }
   }
 }

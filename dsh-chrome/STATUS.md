@@ -155,7 +155,16 @@
   - #3/#4：`METRICS.md` cost 主指标改为 paired positive token ratio（正向、双方均 pass、case 等权几何均值）；`BASELINE.md` 正式 8 条 L2/L3 中至少 2 条权限边界（`POLICY_BLOCKED`、`CAPABILITY_DISABLED`），保留单独人工授权 gate。
   - #5：`lib/lifecycle.js` 把 `systemPrompt.section` 的 disposer 接入 `ctx.effect`；`test/lifecycle-contract.test.mjs` → `LIFECYCLE_CONTRACT_OK`（挂载后卸载 section 不残留，且入口不再裸调）。
   - #6：`lib/bridge.js` 在 Host 发送前拒绝 >1 MiB Host→Chrome 请求 → `FRAME_TOO_LARGE`，不写 native port；`test/bridge-roundtrip.test.mjs` 新增 `FRAME_TOO_LARGE_OK` 并检查连接保持；规格/README 已记录分片未实现。
-  - 验证：`test/*.test.mjs` 全 6 个文件通过（含新 lifecycle/帧守卫）；`plugin_manager set_plugin include:dsh-chrome false→true` → `application: applied`、`warnings: []`。
+  - 当轮验证：`test/*.test.mjs` 全 6 个文件通过（含新 lifecycle/帧守卫）；`plugin_manager set_plugin include:dsh-chrome false→true` → `application: applied`、`warnings: []`。
+
+- **Review wave 2 修复（2026-12-26，GitHub #8–#13）**：
+  - #8：`BridgeServer.request` 支持 `waitForConnectionMs` 有界等待；`index.js` 把首次 chrome_* 请求等 `bridge.hello` 的时间设为 `connection.initialRetryDelayMs × initialRetryCount`（eval profile 计划 2000×20=40s）；扩展断连后的 2s quick retry 从 1 次增至 15 次。`test/bridge-roundtrip.test.mjs` 新 `CONNECTION_WAIT_OK`（无扩展等待 120ms 后仍 NOT_CONNECTED）。
+  - #9：RUNNER 改为按 `SiteStore` 的 `sha256(profileContext.dir).slice(0,16)` 精确读 eval profile 文件（当前 `dsh-chrome-eval` → `2bbb8f95413340c0`），不用通配符、不碰 desktop 文件；首跑初始化规则写明。
+  - #10：RUNNER/case schema 改：`setup.startUrl` 只拼进 prompt（不预建 Tab）；L3 assertions 用 trace 冻结证据（最后 chrome_snapshot url/title/text 等），不读活页；超时 Tab 用 trace tabId + macOS Chrome AppleScript 清理；`kind:"script"` 改走 Node ESM 脚本/test 模块（不 spawn headless，tokens=0）。
+  - #11：audit 新增 `autoDenied:true` 区分无 UI 自动拒绝；`site_auth_decisions` 只取 `origin` 非空记录（排除 chrome_history/download 的 allow-once 误双计），`auto_denied_site_auth` 不计 human_interaction_count。
+  - #12：baseline 锁定为 review 修复完成后的 feature commit（不再写 main 06b9de9）；`permission_boundary`（2 条）与 `positive_browser_execution`（6 条）、negative、script 分桶，只有 positive 桶进入 20% token/E2E 目标。
+  - #13：`releaseTab` 集中 best-effort `debugger.detach`，`onAgentDisposed` 走同一路径；extension `onPortDisconnect` / 用户 Cancel 调用 `detachAllAttachedTabs()`；新增 `test/debugger-lifecycle-contract.test.mjs` → `DEBUGGER_LIFECYCLE_CONTRACT_OK`。
+  - 验证：`test/*.test.mjs` 全 7 个文件通过（新增 debugger lifecycle）；上述 7 个 test 文件 + `--check index.js lib/bridge.js lib/store.js extension/background.js`。`plugin_manager set_plugin include:dsh-chrome false→true` → applied、warnings=[]（本轮之后）；**Chrome 扩展代码尚未在 chrome://extensions 重新加载**，quick retry / onPortDisconnect detach 需在下一轮真实 smoke 前 reload 扩展验证。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 

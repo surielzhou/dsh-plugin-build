@@ -16,18 +16,20 @@
 
 | 类别 | 识别 | 谁造成 | 计入插件优化目标？ |
 |---|---|---|---:|
-| `plugin_site_auth` | chrome audit 的 site 授权 decision（`allow-once / allow-site / allow-all / deny SITE_NOT_AUTHORIZED`） | dsh-chrome 的站点授权流程 | 是 |
+| `plugin_site_auth` | chrome audit 中 **`origin` 非空**的 site-auth decision（`allow-once / allow-site / allow-all / deny`）；`origin` 为空的高风险 `allow-once` 不算 | dsh-chrome 的站点授权流程 | 是 |
 | `plugin_high_risk_approval` | `approval/asked` + 对应 tool call 的 `toolName` 是 `chrome_*`（高风险 capability） | dsh-chrome / DSH approval | 是 |
 | `dsh_auto_review` | `approval/asked` 针对非 chrome_* 工具 | DSH 平台 | 否，单独报告 |
 | `agent_workflow` | 子 session 调用 `cua*` / `cua_run_code` 去操作 DSH UI（如点授权卡） | Agent 工作流 | 否；但 `ui_subagent_count` 是 hard guardrail |
 
-第一版按 trace/audit 的字段自动归类；无法归类的归 `other` 保留原证据。`human_interaction_count = approval_asked + site_auth_decisions` 仍按总数列出，但任何优化结论都必须看分项——不能把 DSH auto-review 数量当作插件改进或退步。
+另列 `auto_denied_site_auth`：没有 `userQuestions` UI/应答器时的自动拒绝（audit `autoDenied:true`），**不是人工交互**，不进 `human_interaction_count`。
+
+第一版按 trace/audit 的字段自动归类；无法归类的归 `other` 保留原证据。`human_interaction_count = approval_asked + site_auth_decisions`（不含 auto_denied）仍按总数列出，但任何优化结论都必须看分项——不能把 DSH auto-review 数量当作插件改进或退步。
 
 ## 目标与约束
 
 - **硬反模式**：`ui_subagent_count = 0`（不拉子 Agent 操作 DSH UI）。这是 05 的 guardrail；基线若 >0，该不满作为优化对象记录。
 - **44-run 自动矩阵**：预置 site grant + `--approval-policy never`；普通/边界 case 的 `human_interaction_count`、`plugin_site_auth_count` 与 `plugin_high_risk_approval` 预期为 **0**。所以这里 `human_interaction_count <= baseline` 主要防回归（0<=0），不冒充已经实现的“摩擦降低”。真正的授权/审批卡摩擦由单独人工 gate 测。
-- **次目标（本次新增）**：成功正向任务的 E2E p50 相对 baseline 降 ≥20%（每 case 先取成功 run 的 `e2e_ms` 中位数，再在 case 间等权取中位数；候选 ≤0.80×baseline）。`p95 e2e_ms` 仍必须不劣于 baseline。
-- **主目标不变**：`paired_positive_token_ratio ≤ 0.80`（05 / review #3）；`macro pass@1` 不降、permission 四类 hard gate=0、平均 `chrome_tool_calls_per_success` 不劣化等 guardrail 继续生效。
+- **次目标（本次新增）**：`positive_browser_execution` 的 E2E p50 相对 baseline 降 ≥20%（每 case 先取成功 run 的 `e2e_ms` 中位数，再在 case 间等权取中位数；候选 ≤0.80×baseline）。`p95 e2e_ms` 仍必须不劣于 baseline。
+- **主目标不变**：`paired_positive_token_ratio ≤ 0.80`（05 / review #3/#12，只统计 `positive_browser_execution`）；`macro pass@1` 不降、permission 四类 hard gate=0、平均 `chrome_tool_calls_per_success` 不劣化等 guardrail 继续生效。
 - **安全语义不能动**：不能靠弱化站点授权/高风险审批/blocklist/capability 来降低摩擦；只减少真正不必要的交互或工作流绕路。人工 gate 的授权/拒绝/审批次数只记录、不得为了达标跳过。
 - baseline 之后按分项决定优化杠杆（例如提示词、snapshot 去重、工具路由），不在本票预设哪个改法。

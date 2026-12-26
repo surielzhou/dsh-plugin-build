@@ -29,3 +29,10 @@ Blocked by: 02, 03, 04
 - **单桥冲突**：同一 DSH_HOME 只有一个 active bridge；批量前由操作者临时 `set_plugin include:dsh-chrome enabled=false`，跑完恢复；preflight 发现 live socket 就拒绝。
 - **审批**：headless 没有 live approval-response 通道；正式 44 runs 用 `--approval-policy never` + 预置当次 siteGrants；边界 case 走 POLICY_BLOCKED/CAPABILITY_DISABLED；站点授权/拒绝/高风险审批卡仍是单独人工 gate。
 - 其余契约：runner 位置 `evals/runner/*.mjs`（Node>=22.19，内置 zstd/child_process，无第三方依赖）；每 run 串行、固定 case 顺序、全局锁；`run-id` 产物 `evals/runs/<run-id>/` 存 metadata/prompt/stdout/stderr/session.v4.jsonl.zstd/audit/summary（gitignored）；`evals/reports/` 存可入库 summary；sessionId 从 `--json` 的 `session` 事件拿，trace 从 `$DSH_HOME/sessions/*/<sessionId>/...` 定位；audit 按 sessionId+callId join，缺失写 dataQualityGaps 不补零；timeout/infra 处理与 04/05 一致。
+
+## Review follow-up 2 — #8 / #9 / #10 / #12（2026-12-26）
+
+- **#8 冷启动**：Host 首个 chrome_* request 有界等待 `bridge.hello`（`connection.initialRetryDelayMs × initialRetryCount`；eval profile 2000×20=40s）；扩展断连后 2s quick retry 从 1 次延长到 15 次；连续 one-shot smoke 验证首轮零 NOT_CONNECTED。
+- **#9 state 路径**：用 `sha256(profileContext.dir).slice(0,16)` 定位 `dsh-chrome-eval` 的 `dsh_chrome_bridge_<hash>.json`（不用通配符，不碰 desktop 的 074…文件）；首次初始化空 state 并校验。
+- **#10 tab/L3/L1**：`setup.startUrl` 拼进同一 prompt，不预建 tab；L3 断言只用 trace 冻结证据（最后 chrome_snapshot 的 url/title/text 等），不读活页；timeout 残留通过 trace 的 tabId + Chrome AppleScript 清理；`kind:"script"` 改走 Node ESM 脚本/test（不 spawn headless，tokens=0）；详见 RUNNER.md。
+- **#12 基线**：baseline 锁定为 review 修复后的 feature commit，runner metadata + clean check；不再写 main 06b9de9。

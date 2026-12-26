@@ -34,3 +34,8 @@ Blocked by: 02, 04
 - **E2E 次目标**：成功正向任务的 `e2e_ms` p50 相对 baseline 降 ≥20%（每 case 先取成功 run 的中位数，再跨 case 等权取中位数；candidate ≤0.80×baseline）；p95 仍必须不劣于 baseline。主要 `paired_positive_token_ratio ≤0.80` 不变。
 - **自动矩阵**：44-run 预置 grant + `--approval-policy never`，所以普通/边界 case 的 `human_interaction_count`、plugin site-auth prompts、plugin 高风险 approval 预期为 0；`human_interaction_count <= baseline` 只是防回归（0<=0），不冒充降低摩擦。真实授权/审批卡摩擦只看单独人工 gate。
 - **不改安全语义**：不能靠弱化站点授权/blocklist/capability/高风险审批来达标；`ui_subagent_count=0` 继续是 hard guardrail。baseline 之后再选具体优化杠杆。
+
+## Review follow-up 2 — #11 / #12（2026-12-26）
+
+- `plugin_site_auth` 只统计 audit 中 `origin` 非空的 site-auth decision；高风险 `allow-once`（origin 空）不重复计；无 UI 的 `autoDenied:true` 拒绝单列 `auto_denied_site_auth`，不算人工交互。
+- E2E p50 -20% 次目标只统计 `positive_browser_execution`（6 条），`permission_boundary` 不进分母。详见 FRICTION/METRICS/BASELINE。

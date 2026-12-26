@@ -28,7 +28,10 @@ let lastError = null;
 let quickRetryCount = 0;
 let quickRetryTimer = null;
 const QUICK_RETRY_DELAY_MS = 2000;
-const QUICK_RETRY_LIMIT = 1;
+// Headless runs start a fresh bridge after the old port disconnects. Keep the
+// fast reconnect alive long enough to cover that gap; the 30s alarm remains
+// the backstop if the bridge is down for longer than this window.
+const QUICK_RETRY_LIMIT = 15;
 const attachedTabs = new Set();
 /** Outgoing requests to the bridge (currently only bridge.hello). */
 const pending = new Map();
@@ -448,6 +451,13 @@ function rejectPending(error) {
   pending.clear();
 }
 
+function detachAllAttachedTabs() {
+  for (const attached of [...attachedTabs]) {
+    chrome.debugger.detach({ tabId: attached }, () => { void chrome.runtime.lastError; });
+  }
+  attachedTabs.clear();
+}
+
 function onPortDisconnect(p) {
   if (p !== port) return;
   const runtimeError = chrome.runtime.lastError;
@@ -456,6 +466,9 @@ function onPortDisconnect(p) {
   connected = false;
   rejectPending(codedError('CONNECTION_LOST', message, true));
   void setConnectionState('disconnected', message);
+  // The Host may be shutting down (one-shot exit / disable / reload). Do not
+  // leave Chrome's debugger banner attached to the user's tabs.
+  detachAllAttachedTabs();
   scheduleReconnectAlarm();
   scheduleQuickRetry();
 }
@@ -548,10 +561,7 @@ if (chrome.debugger?.onDetach?.addListener) {
       void chrome.storage.local.set({ paused: true });
       sendEvent('state', { paused: true });
       // A user Cancel must stop all debugger sessions immediately.
-      for (const attached of [...attachedTabs]) {
-        void chrome.debugger.detach({ tabId: attached }, () => { void chrome.runtime.lastError; });
-      }
-      attachedTabs.clear();
+      detachAllAttachedTabs();
     }
     sendEvent('debuggerDetached', { tabId: typeof tabId === 'number' ? tabId : null, reason: String(reason || '') });
   });

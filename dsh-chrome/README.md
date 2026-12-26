@@ -80,6 +80,8 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/act-helpers.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/m3-helpers.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/bridge-roundtrip.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tab-queue.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/lifecycle-contract.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/debugger-lifecycle-contract.test.mjs
 ```
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
@@ -94,7 +96,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tab-queue.test.mjs
 | `timeouts.toolDefaultMs` / `navigationMs` / `screenshotMs` / `attachMs` | 30000 / 60000 / 60000 / 10000 |
 | `approvalTimeoutMs` | 120000（超时拒绝） |
 | `audit.maxEntries` / `audit.retentionDays` | 1000 / 30 |
-| `connection.initialRetryDelayMs` / `initialRetryCount` | 2000 / 1（为 M2 重连/诊断预留） |
+| `connection.initialRetryDelayMs` / `initialRetryCount` | 2000 / 1（无连接时首个 `chrome_*` 请求等待 `bridge.hello` 的时间上界；eval profile 设 2000 / 20 覆盖 30s alarm） |
 
 ## 卸载 / 回滚
 

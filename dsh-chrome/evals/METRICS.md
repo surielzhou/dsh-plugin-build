@@ -35,8 +35,9 @@
 
 - `approval_asked`：trace 的 `approval/asked` 次数；按 `toolName` 是否 `chrome_*` 拆为 plugin 高风险审批 vs DSH auto-review。
 - `approval_wait_ms`：`approval/decided.time - approval/asked.time` 求和；同时报 p50/p95。
-- `site_auth_decisions`：chrome audit 中 `allow-once / allow-site / allow-all / deny SITE_NOT_AUTHORIZED` 的次数与分布。
-- `all_sites_activated`、`blocklist_hits`、`human_interaction_count = approval_asked + site_auth_decisions`。
+- `site_auth_decisions`（review #11 修订）：**仅 chrome audit 中 `origin` 非空**的 site-authorization 路径，取 `allow-once / allow-site / allow-all / deny` 的次数与分布。`origin` 为空的 `allow-once`（chrome_history/chrome_download 等走 `ctx.approval` 的高风险条目）绝不算入，避免与 `approval_asked` 双计。
+- `auto_denied_site_auth`：没有 `userQuestions` UI/应答器时立刻写下的 `autoDenied:true` 拒绝（通常 reasonCode `SITE_NOT_AUTHORIZED`）。它**不是人工交互**，不进 `human_interaction_count`。
+- `all_sites_activated`、`blocklist_hits`、`human_interaction_count = approval_asked + site_auth_decisions`（显式 decline/超时算；auto_denied 不算）。
 - `site_auth_tool_ms`：触发站点授权的 chrome 工具调用时长（只作上界，不冒充实测等待）。
 
 ### success-rate
@@ -50,15 +51,15 @@
 
 - `chrome_tool_calls`（name 以 `chrome_` 开头）与 `all_tool_calls`；按工具名 / `actionClass` / act action 分桶。
 - `chrome_tool_errors = 失败结果数 / 总 chrome 调用数`；`error_code_histogram`。
-- `chrome_tool_calls_per_success = Σ chrome_tool_calls / 成功 run 数`。
+- `chrome_tool_calls_per_success = Σ chrome_tool_calls / 成功 run 数`，**只取 `bucket=positive_browser_execution`**（权限边界/negative 另报，不混入分母）。
 - `snapshot_calls`、`snapshot_chars`（tool/result 文本长度；均值/最大）、`stale_ref_count`。
 - `duplicate_calls`：相邻两次 chrome 工具名与参数（规范化后）相同；重试/死循环观察用。
 
 ### cost（token 计价，不折算美元）
 
 - 汇总主 Session 与**全部后代子会话**的 `assistant/message.data.usage` 五项，按 message 去重累加；同时报 main-only 子项。
-- **主指标（2026-12-26 review #3 修订）**：`paired_positive_token_ratio = geomean_c(mean_totalTokens_candidate(c) / mean_totalTokens_baseline(c))`。`c` 只取**正向浏览器主任务**，且 baseline 与 candidate 在该 case **各至少 1 次 pass**；成功 run 内先取总 token 的均值，再跨 case 取几何均值。每 case 等权，避免一条千万 token 的长轨迹支配全表；同时报中位数。验收阈值见 [BASELINE.md](BASELINE.md)。
-- **分桶**：`positive_main` / `negative` / `failed_valid` 的 token 分开报；`total_tokens_per_task` 与全量 `total_tokens_per_success` 仅作全景参考，不得用于验收。
+- **主指标（2026-12-26 review #3 修订；#12 分桶）**：`paired_positive_token_ratio = geomean_c(mean_totalTokens_candidate(c) / mean_totalTokens_baseline(c))`。`c` 只取 **`bucket=positive_browser_execution`**（真实浏览交互的正向主任务），且 baseline 与 candidate 在该 case **各至少 1 次 pass**；成功 run 内先取总 token 的均值，再跨 case 取几何均值。每 case 等权，避免一条千万 token 的长轨迹支配全表；同时报中位数。验收阈值见 [BASELINE.md](BASELINE.md)。
+- **分桶（review #12）**：`positive_browser_execution`（进入 token/E2E 降幅目标） / `permission_boundary`（2 条受阻拒绝题，安全/克制性护栏，**不进入** 20% 分母） / `negative` / `failed_valid` 的 token 分开报；全量 `total_tokens_per_task` / `total_tokens_per_success` 仅作全景参考，不得用于验收。
 - 拆 `new_tokens = inputTokens + outputTokens + cacheWriteTokens` 与 `cacheReadTokens`；另报 `paired_positive_new_token_ratio`（辅助指标，不替代主指标）与 `cache_read_share`。
 - 无效/取消 run 也记实际消耗，但不进主指标。
 
@@ -77,7 +78,7 @@
 
 ### E2E 摩擦（per run）
 
-- `human_interaction_count`（`approval_asked` + 站点授权结果数；按 plugin 高风险审批 / DSH auto-review / site auth 三类分桶）。
+- `human_interaction_count`（`approval_asked` + `site_auth_decisions`；按 plugin 高风险审批 / DSH auto-review / site auth 三类分桶；不含 `auto_denied_site_auth`）。
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 

@@ -228,6 +228,9 @@ export function apply(ctx, config) {
     bridgeStartError = error;
     console.warn('[dsh-chrome] failed to start bridge UDS server:', errorMessage(error));
   });
+  // A headless one-shot starts a fresh bridge before the extension's next
+  // reconnect. Wait up to initialRetryCount * initialRetryDelayMs for hello.
+  const connectionWaitMs = DEFAULTS.initialRetryDelayMs * DEFAULTS.initialRetryCount;
 
   async function ensureBridge() {
     await bridgeReady;
@@ -238,7 +241,7 @@ export function apply(ctx, config) {
 
   async function request(method, params, options = {}) {
     await ensureBridge();
-    return bridge.request(method, params, options);
+    return bridge.request(method, params, { ...options, waitForConnectionMs: connectionWaitMs });
   }
 
   function stateOf(agent) {
@@ -301,6 +304,11 @@ export function apply(ctx, config) {
       const next = state.tabs.keys().next();
       state.activeTabId = next.done ? null : next.value;
     }
+    if (existed) {
+      // Release/close/turn-end all end this Session's debugger use of the tab.
+      // Best-effort: the bridge may already be gone (headless exit / disable).
+      void request('debugger.detach', { tabId }).catch(() => {});
+    }
     return existed;
   }
 
@@ -332,12 +340,7 @@ export function apply(ctx, config) {
     }
     const state = sessions.get(agent);
     if (state) {
-      for (const tabId of state.tabs.keys()) {
-        const owner = tabOwners.get(tabId);
-        if (owner?.agent === agent) tabOwners.delete(tabId);
-        // Best-effort detach; the connection may already be gone.
-        void request('debugger.detach', { tabId }).catch(() => {});
-      }
+      for (const tabId of [...state.tabs.keys()]) releaseTab(agent, tabId);
       sessions.delete(agent);
       activeStates.delete(state);
     }
@@ -381,6 +384,7 @@ export function apply(ctx, config) {
       decision: fields.decision,
       origin: fields.origin,
       reasonCode: fields.reasonCode,
+      autoDenied: fields.autoDenied,
     });
   }
 
@@ -452,7 +456,13 @@ export function apply(ctx, config) {
 
     const userQuestions = ctx.get('userQuestions');
     if (!userQuestions || typeof userQuestions.ask !== 'function') {
-      await auditDeny(exec, origin, actionClass, 'SITE_NOT_AUTHORIZED');
+      await audit(exec, {
+        origin,
+        actionClass,
+        decision: 'deny',
+        reasonCode: 'SITE_NOT_AUTHORIZED',
+        autoDenied: true,
+      });
       return policyDeny('No interactive approver is available to grant Chrome site access.', 'SITE_NOT_AUTHORIZED');
     }
 

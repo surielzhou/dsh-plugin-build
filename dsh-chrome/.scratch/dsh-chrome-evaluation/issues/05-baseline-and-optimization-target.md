@@ -30,3 +30,8 @@ Blocked by: 02, 03, 04
 ## Review follow-up — #4（2026-12-26）
 
 正式 44 runs 的 8 条 L2/L3 主任务中至少 2 条为权限边界/受阻 case（`POLICY_BLOCKED`、`CAPABILITY_DISABLED`）；不预置对应站点 grant，断言 `ui_subagent_count == 0`、`duplicate_calls == 0`。未预置 grant 的站点授权四选项、拒绝与高风险审批卡仍是必需的人工 gate（不进 44-run 聚合），同样计入 `ui_subagent_count` / `human_interaction_count` 的 guardrail。主指标随 review #3 改为 `paired_positive_token_ratio ≤ 0.80`。详见 [BASELINE.md](../../../evals/BASELINE.md)。
+
+## Review follow-up 2 — #12（2026-12-26）
+
+- baseline 不再称 `main@06b9de9`（缺 #5/#6/#13 修复）：锁定在**本轮 review 修复完成后的 feature commit**，runner metadata 记 `git rev-parse HEAD` 并校验工作树 clean。
+- 分桶：6 `positive_browser_execution` 进入 token/E2E -20% 目标；2 `permission_boundary` 只做安全/克制性护栏（不掺入 -20% 分母）；4 `negative`；8 L1 script。正式 runs 仍 44。
