@@ -40,7 +40,7 @@
 ## L3 断言：冻结 trace 证据（review #10）
 
 - run 结束后**不再读活页面**（`onTurnStopping` + headless exit 都会结束它）。断言只用已冻结的浏览器证据做确定性比较。DSH `session.v4` 的 `tool/result` 记录里，模型可见文本在 `data.message.content`；**结构化证据在 `data.meta`（来自工具 `output.presentationMeta`，不发给模型、零 token）**。
-  - `chrome_snapshot` meta：`tabId / url / title / mode / truncated / elementCount / snapshotId`；`text_contains` 用该结果的 `data.message.content` 文本。
+  - `chrome_snapshot` meta：`tabId / url / title / mode / truncated / truncatedBy (nodes|chars|null) / elementCount / snapshotId`；`text_contains` 用该结果的 `data.message.content` 文本。
   - `chrome_act` meta（**动作完成后的最新 url/title**）：`tabId / action / url / title / refsInvalidated`，用于 flow / URL / title 断言。
   - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。
   - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
@@ -71,7 +71,7 @@ dsh-chrome/evals/reports/<label>.md
 
 - 进程 exit 0 且 `final.reason.kind === 'completed'` 才是“完成”；否则记 `terminal_outcome` 并保留证据。case assertion 另判 pass/fail。
 - TIMEOUT / abort / 运行中异常：保留 run；按 04 作为 fail（除非是明确前置/环境的 `infra_error`）。
-- `infra_error`：profile 起不来、无凭据、bridge 未就绪、trace 缺失/损坏等非被测行为；最多重试 1 次，重试仍 infra → 从 pass rate 分母剔除并写 n。
+- `infra_error`：profile 起不来、无凭据、bridge 未就绪、trace 缺失/损坏等非被测行为；最多重试 1 次（`attempt:2` / `retryOf`，原 attempt 记 `supersededBy`），重试仍 infra → 从 pass rate 分母剔除并写 n。
 - 前置若发现桌面 dsh-chrome 仍启用、另一个 runner 持有锁、或 `current.json` 指向 live socket → 立刻拒绝启动（不得自动接管）。
 - baseline 锁定（review #12）：`metadata.commit = git rev-parse HEAD` 且工作树必须 clean；baseline = review 修复完成后的 feature commit（不是 main 06b9de9）。baseline 之后改代码或数据 → 新 label / 重新 baseline，不能改旧报告。
 - 每次 run 的 metadata 必须能回查 caseId → sessionId → trace seq / audit callId；缺失数据用 null/n-a，不补零。

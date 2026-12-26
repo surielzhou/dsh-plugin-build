@@ -4,7 +4,7 @@
 
 - `cases/<case-id>/case.json`：kind 为 `script`（L1）或 `agent`（L2/L3）；可带 fixture 和 `assert.mjs`。case id 用稳定 slug，case 有 `version`。
 - `casesets/v2.json`：当前 case 集（25 条，11 L1；改内容就升版本；v1 保留历史）。
-- `reports/`：可入库的 smoke / baseline-v2 / 候选摘要报告（baseline-v2 是 review wave 4 后当前基线）。
+- `reports/`：可入库的 smoke / baseline-v3 / 候选摘要报告（baseline-v3 是 review wave 4 + follow-up 当前基线；baseline-v1/v2 历史）。
 - `runs/`：原始 DSH session trace / 截图，仅本地保存、gitignored。
 - `METRICS.md`：指标、hard gate、报告 JSON/Markdown 口径
 - `GLOSSARY.md`：评估术语（Case / Caseset / Run / Hard gate 等）
@@ -13,7 +13,7 @@
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`eval-profile.patch.yml`（本地 eval overlay）
 
-已实现 `casesets/v2.json`：25 条（11 L1 script + 6 `positive_browser_execution` + 2 `permission_boundary` + 6 negative）；结构化 JSON assertion 为主；真实站点 infra 错误与功能失败分开；baseline-v2 53/53 pass，报告见 [reports/baseline-v2.md](reports/baseline-v2.md)。
+已实现 `casesets/v2.json`：25 条（11 L1 script + 6 `positive_browser_execution` + 2 `permission_boundary` + 6 negative）；结构化 JSON assertion 为主；真实站点 infra 错误与功能失败分开；baseline-v3 53/53 pass，报告见 [reports/baseline-v3.md](reports/baseline-v3.md)。
 
 入口示例（需按 [RUNNER.md](RUNNER.md) 先临时禁用桌面 `include:dsh-chrome`）：
 
