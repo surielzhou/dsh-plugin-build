@@ -229,6 +229,8 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   };
   const good = '[e1] RootWebArea "新中式 - 小红书搜索"\n[e2] link "新中式卧室设计"\n[e3] link "新中式穿搭教程"';
   assert.equal(check(good, '看到的标题有「新中式卧室设计」和「新中式穿搭教程」。'), true);
+  const goodText = '沪ICP备13030189号 | 新中式卧室设计 设计师 新中式穿搭教程 设计师 | 更多';
+  assert.equal(check(goodText, '看到的标题有「新中式卧室设计」和「新中式穿搭教程」。'), true);
   assert.equal(check('[e1] searchbox "新中式"\n加载中', '没有读到任何结果标题。'), false);
   assert.equal(check('[e1] RootWebArea "新中式 - 小红书搜索"', '结果列表为空。'), false);
   assert.equal(check(good, '新中式'), false);

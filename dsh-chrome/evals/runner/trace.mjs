@@ -507,10 +507,26 @@ export function evaluateAssertions(assertions, evidence) {
       case 'final_text_contains_snapshot_link_title': {
         const text = evidence.lastSnapshotText ?? '';
         const minLength = Number(value?.minLength ?? 6);
+        const normalize = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+        const snapshot = normalize(text);
+        const final = normalize(evidence.finalText ?? '');
         const titles = [...new Set([...text.matchAll(/\]\s+link\s+"([^"]+)"/g)]
           .map((m) => m[1].trim())
           .filter((t) => t.length >= minLength))];
-        const matched = titles.filter((t) => typeof evidence.finalText === 'string' && evidence.finalText.includes(t));
+        const candidates = [...titles];
+        // A text-mode snapshot has no link structure. Compare quoted titles and
+        // bullet/numbered answer lines against the actual snapshot text instead.
+        for (const match of (evidence.finalText ?? '').matchAll(/[「“"']([^」”"']{6,})[」”"']/g)) {
+          candidates.push(match[1].trim());
+        }
+        for (const rawLine of String(evidence.finalText ?? '').split(/\r?\n/)) {
+          const line = rawLine.trim().replace(/^(?:\d+[.、)]|[-*•])\s*/, '').replace(/[。；;]+$/, '').trim();
+          if (line.length >= minLength) candidates.push(line);
+        }
+        const matched = [...new Set(candidates)].filter((t) => {
+          const n = normalize(t);
+          return n.length >= minLength && snapshot.includes(n) && final.includes(n);
+        });
         actual = matched[0] ?? null;
         ok = matched.length > 0;
         break;
