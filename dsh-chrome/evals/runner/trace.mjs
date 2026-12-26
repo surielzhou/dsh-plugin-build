@@ -522,6 +522,11 @@ export function evaluateAssertions(assertions, evidence) {
         for (const rawLine of String(evidence.finalText ?? '').split(/\r?\n/)) {
           const line = rawLine.trim().replace(/^(?:\d+[.、)]|[-*•])\s*/, '').replace(/[。；;]+$/, '').trim();
           if (line.length >= minLength) candidates.push(line);
+          // Bullet answers often append an author after "—" / " - ". Check
+          // the title portion by itself too; the snapshot has the title as a
+          // separate text run from the author metadata.
+          const titleOnly = line.split(/\s+[—–-]\s+/)[0].trim();
+          if (titleOnly.length >= minLength) candidates.push(titleOnly);
         }
         const matched = [...new Set(candidates)].filter((t) => {
           const n = normalize(t);
