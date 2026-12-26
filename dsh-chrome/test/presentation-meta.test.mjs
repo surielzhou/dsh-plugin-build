@@ -14,7 +14,7 @@ const snapshot = snapshotPresentationMeta({}, {
 });
 assert.deepEqual(snapshot, {
   tabId: 9, url: 'https://example.com/result?q=新中式', title: 'Results', mode: 'text',
-  truncated: true, elementCount: 12, snapshotId: 's1',
+  truncated: true, truncatedBy: null, elementCount: 12, snapshotId: 's1',
 });
 assert.equal('text' in snapshot, false);
 

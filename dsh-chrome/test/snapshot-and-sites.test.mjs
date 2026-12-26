@@ -25,7 +25,25 @@ assert.equal(continued.refs.has('e1'), false);
 
 const text = compressPageText('a'.repeat(50), { maxChars: 20 });
 assert.equal(text.truncated, true);
+assert.equal(text.truncatedBy, 'chars');
 assert.match(text.text, /text truncated/);
+
+// #26: node-limit truncation is distinguishable from char-limit truncation,
+// and the hint only suggests parameters the snapshot tool actually accepts.
+const many = [{ nodeId: 'root', ignored: false, role: { value: 'RootWebArea' }, name: { value: 'Many' }, childIds: Array.from({ length: 300 }, (_, i) => `b${i}`) }];
+for (let i = 0; i < 300; i += 1) many.push({ nodeId: `b${i}`, ignored: false, role: { value: 'button' }, name: { value: `item ${i}` }, childIds: [] });
+const atNodeLimit = compressAxTree(many, { maxNodes: 250, maxChars: 30000 });
+assert.equal(atNodeLimit.truncated, true);
+assert.equal(atNodeLimit.truncatedBy, 'nodes');
+assert.equal(atNodeLimit.elementCount, 250);
+assert.match(atNodeLimit.text, /node limit \(250\)/);
+assert.match(atNodeLimit.text, /Increasing maxChars cannot bypass maxNodes/);
+assert.doesNotMatch(atNodeLimit.text, /smaller scope/);
+const atCharLimit = compressAxTree(nodes, { maxNodes: 1000, maxChars: 80 });
+assert.equal(atCharLimit.truncatedBy, 'chars');
+assert.match(atCharLimit.text, /character limit \(80\)/);
+assert.match(atCharLimit.text, /larger maxChars/);
+assert.doesNotMatch(atCharLimit.text, /smaller scope/);
 
 assert.equal(siteOriginOf('https://Example.com:443/a?b=1'), 'https://example.com');
 assert.equal(siteOriginOf('http://localhost:3000/x'), 'http://localhost:3000');

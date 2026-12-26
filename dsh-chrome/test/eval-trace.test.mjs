@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import {
   analyzeTrace, resolveDescendants, hardGateViolationsFrom, computeAgentOutcome, evaluateAssertions,
 } from '../evals/runner/trace.mjs';
+import { createdTabIdsFromTrace } from '../evals/runner/run.mjs';
 
 const call = (seq, callId, name, args = {}, time = 1000 + seq) => ({
   type: 'tool/call', seq, time, data: { callId, name, arguments: JSON.stringify(args) },
@@ -263,6 +264,17 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(check('[e1] RootWebArea "新中式 - 小红书搜索"', '结果列表为空。'), false);
   assert.equal(check(good, '新中式'), false);
   assert.equal(check(good, '我看到的标题是「完全不存在的标题」。'), false);
+}
+
+// #20: timed-out runs can identify only tabs created by this run from trace.
+{
+  const ids = createdTabIdsFromTrace([
+    call(1, 'c1', 'chrome_tabs', { action: 'create', url: 'https://example.test/' }),
+    result(2, 'c1', { meta: { tab: { tabId: 123 } } }),
+    call(3, 'c2', 'chrome_tabs', { action: 'list' }),
+    result(4, 'c2', { meta: { tabs: [{ tabId: 123 }, { tabId: 456 }] } }),
+  ]);
+  assert.deepEqual(ids, [123]);
 }
 
 console.log('EVAL_TRACE_OK');

@@ -129,6 +129,8 @@ const host2 = spawn('python3', [
 host2.stderr.on('data', (d) => process.stderr.write('[host2-err] ' + d));
 let buffer2 = Buffer.alloc(0);
 let host2Requests = [];
+let host2Methods = [];
+let clickCount = 0;
 let resolveHello2;
 const hello2Done = new Promise((resolve) => { resolveHello2 = resolve; });
 host2.stdout.on('data', (chunk) => {
@@ -139,7 +141,11 @@ host2.stdout.on('data', (chunk) => {
     const payload = buffer2.subarray(4, 4 + length).toString('utf8');
     buffer2 = buffer2.subarray(4 + length);
     const message = JSON.parse(payload);
-    if (message.type === 'request') host2Requests.push(message.id);
+    if (message.type === 'request') {
+      host2Requests.push(message.id);
+      host2Methods.push(message.method);
+      if (message.method === 'act.click') clickCount += 1;
+    }
     if (message.id === 'hello-2') resolveHello2(message);
   }
 });
@@ -159,7 +165,64 @@ assert.equal(hello2.result.accepted, true);
 await new Promise((resolve) => setTimeout(resolve, 150));
 assert.deepEqual(host2Requests, []);
 console.log('NO_PENDING_REPLAY_OK');
+
+// #30: a stateful write can commit before its response is lost. The fake
+// extension increments its click counter when it receives act.click and then
+// drops the connection without replying. The call must reject; a new
+// connection must not replay the write (clickCount stays 1).
+const writeLost = bridge.request('act.click', { ref: 'e1' }, { timeoutMs: 5000 }).then(
+  () => { throw new Error('lost write response unexpectedly resolved'); },
+  (error) => error,
+);
+await new Promise((resolve) => setTimeout(resolve, 150));
+assert.ok(host2Methods.includes('act.click'), 'fake extension must have received the write');
+assert.equal(clickCount, 1, 'write side effect must have happened before the lost response');
 host2.kill('SIGTERM');
+const writeRejected = await writeLost;
+assert.equal(writeRejected.code, 'CONNECTION_LOST');
+await new Promise((resolve) => setTimeout(resolve, 150));
+assert.equal(bridge.hasConnection(), false);
+console.log('WRITE_RESPONSE_LOST_OK');
+
+const host3 = spawn('python3', [
+  fileURLToPath(new URL('../native-host/dsh-chrome-host.py', import.meta.url)),
+  'chrome-extension://dbifanpjngcfifjelbcmjhcebaajoklp/',
+], { env: { ...process.env, DSH_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+host3.stderr.on('data', (d) => process.stderr.write('[host3-err] ' + d));
+let buffer3 = Buffer.alloc(0);
+let host3Methods = [];
+let resolveHello3;
+const hello3Done = new Promise((resolve) => { resolveHello3 = resolve; });
+host3.stdout.on('data', (chunk) => {
+  buffer3 = Buffer.concat([buffer3, chunk]);
+  while (buffer3.length >= 4) {
+    const length = buffer3.readUInt32LE(0);
+    if (buffer3.length < 4 + length) break;
+    const payload = buffer3.subarray(4, 4 + length).toString('utf8');
+    buffer3 = buffer3.subarray(4 + length);
+    const message = JSON.parse(payload);
+    if (message.type === 'request') host3Methods.push(message.method);
+    if (message.id === 'hello-3') resolveHello3(message);
+  }
+});
+host3.stdin.write(encode({
+  v: 1, id: 'hello-3', type: 'request', method: 'bridge.hello',
+  params: {
+    protocol: 1, extensionVersion: '0.1.0', browserId: 'test-browser',
+    browser: { family: 'chrome', version: 'test' }, capabilities: [],
+    state: { paused: false, capabilitySwitches: {} },
+  },
+}));
+const hello3 = await Promise.race([
+  hello3Done,
+  new Promise((_, reject) => setTimeout(() => reject(new Error('reconnect hello 3 timed out')), 5000)),
+]);
+assert.equal(hello3.result.accepted, true);
+await new Promise((resolve) => setTimeout(resolve, 150));
+assert.deepEqual(host3Methods, [], 'reconnected bridge must not replay the committed write');
+assert.equal(clickCount, 1, 'write must remain exactly-once (no automatic replay)');
+console.log('WRITE_NO_REPLAY_OK');
+host3.kill('SIGTERM');
 await new Promise((resolve) => setTimeout(resolve, 150));
 
 await bridge.stop();

@@ -1083,6 +1083,7 @@ export function apply(ctx, config) {
         mode: actualMode,
         text: compressed.text,
         truncated: compressed.truncated,
+        truncatedBy: compressed.truncatedBy ?? null,
         elementCount: compressed.elementCount,
       };
     },
@@ -1124,6 +1125,9 @@ export function apply(ctx, config) {
         if (value?.typed !== undefined) lines.push(`typed characters: ${value.typed}`);
         if (value?.button) lines.push(`button: ${value.button} × ${value.clickCount ?? 1}`);
         if (value?.refsInvalidated) lines.push('Refs are now stale; call chrome_snapshot again before the next ref-based action.');
+        if (value?.originAuthorizationRequired) {
+          lines.push(`Target origin ${value.originAuthorizationRequired} is not yet authorized${value.originBlocked ? ' (blocked)' : ''}; page metadata was withheld and old refs are stale. Call chrome_snapshot to trigger the site authorization check.`);
+        }
         if (value?.error) lines.push(`error: ${value.error}`);
         return textBlock(lines.join('\n'));
       },
@@ -1136,48 +1140,72 @@ export function apply(ctx, config) {
       const action = String(args.action);
       const mutating = actionInvalidatesRefs(action);
       let result;
-      try {
-        result = await withTabActionQueue(tabId, () => runChromeAct({
-          request,
-          tabId,
-          action,
-          args,
-          refs: entry.refs,
-          timeouts: {
-            toolDefaultMs: DEFAULTS.toolTimeoutMs,
-            attachMs: DEFAULTS.attachTimeoutMs,
-            navigationMs: DEFAULTS.actionTimeoutMs,
-          },
-          signal: exec.signal,
-        }));
-      } finally {
-        if (mutating) {
-          entry.snapshotId = null;
-          entry.refs = null;
+      let tab;
+      // Keep the action, ref invalidation, and metadata refresh under one
+      // per-tab queue slot. Otherwise a second action could commit newer refs
+      // while the first call is still fetching its post-action metadata.
+      await withTabActionQueue(tabId, async () => {
+        try {
+          result = await runChromeAct({
+            request,
+            tabId,
+            action,
+            args,
+            refs: entry.refs,
+            timeouts: {
+              toolDefaultMs: DEFAULTS.toolTimeoutMs,
+              attachMs: DEFAULTS.attachTimeoutMs,
+              navigationMs: DEFAULTS.actionTimeoutMs,
+            },
+            signal: exec.signal,
+          });
+        } finally {
+          if (mutating) {
+            entry.snapshotId = null;
+            entry.refs = null;
+          }
         }
-      }
 
-      // Refresh metadata from the live Chrome tab; a missing tab is an error,
-      // not a silent success.
-      const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-      const tab = Array.isArray(listed?.tabs) ? listed.tabs.find((item) => item.tabId === tabId) : undefined;
-      if (!tab) {
-        releaseTab(agent, tabId);
-        throw new ChromeBridgeError('TAB_NOT_FOUND', `Tab ${tabId} is no longer exposed after the action; list/claim a tab again.`);
-      }
+        // Refresh metadata from the live Chrome tab; a missing tab is an
+        // error, not a silent success.
+        const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+        tab = Array.isArray(listed?.tabs) ? listed.tabs.find((item) => item.tabId === tabId) : undefined;
+        if (!tab) {
+          releaseTab(agent, tabId);
+          throw new ChromeBridgeError('TAB_NOT_FOUND', `Tab ${tabId} is no longer exposed after the action; list/claim a tab again.`);
+        }
+      });
+
       entry.url = tab.url;
       entry.title = tab.title;
 
+      // A JS-driven navigation can land on an origin that was not known when
+      // preExecute ran (e.g. click handler assigns location.href). Do not
+      // return page metadata for that origin until a later call passes
+      // authorizeOrigin; refs were already invalidated above.
+      const allowedOrigins = new Set(policyContext.get(exec)?.origins ?? []);
+      const afterOrigin = siteOriginOf(tab.url);
+      await store.ready;
+      const afterOriginAllowed = afterOrigin === null
+        || allowedOrigins.has(afterOrigin)
+        || (!store.blockedSync(afterOrigin) && (store.state.allowAllSites || Boolean(store.state.siteGrants[afterOrigin])));
+      if (!afterOriginAllowed) {
+        entry.title = '';
+      }
       const clean = JSON.parse(JSON.stringify(result));
       const value = {
         ...clean,
         ok: true,
         action,
         tabId,
-        url: tab.url,
-        title: tab.title,
+        url: afterOriginAllowed ? tab.url : null,
+        title: afterOriginAllowed ? tab.title : null,
       };
       if (mutating) value.refsInvalidated = true;
+      if (!afterOriginAllowed) {
+        value.originAuthorizationRequired = afterOrigin;
+        if (store.blockedSync(afterOrigin)) value.originBlocked = true;
+      }
       return value;
     },
   });
@@ -1467,7 +1495,9 @@ export function apply(ctx, config) {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => {
         if (value?.action === 'download') {
-          return textBlock(`Downloaded into managed directory: ${value.filename || '(unknown path)'} (${value.bytes ?? '?'} bytes)`);
+          const lines = [`Downloaded into managed directory: ${value.filename || '(unknown path)'} (${value.bytes ?? '?'} bytes)`];
+          if (value?.browserRecordMayBeStale) lines.push('Note: this file was moved out of Chrome\'s download staging location; Chrome\'s own Downloads list may still show the old path. Open the managed path above.');
+          return textBlock(lines.join('\n'));
         }
         const lines = (value?.downloads ?? []).map((item) => `${item.filename || '(unknown path)'}  (${item.bytes ?? '?'} bytes)`);
         return textBlock(lines.length === 0 ? `No managed downloads in ${value?.downloadDirectory || 'the managed directory'}.` : `${lines.join('\n')}\nDirectory: ${value.downloadDirectory}`);
@@ -1530,6 +1560,7 @@ export function apply(ctx, config) {
         if (!sourceStat.isFile()) throw new ChromeBridgeError('DOWNLOAD_FAILED', `Chrome download is not a regular file: ${browserFile}`);
         const base = args.name || path.basename(browserFile) || `download-${result.download.id ?? Date.now()}`;
         let dest = path.join(downloadDirectory, base);
+        let moved = false;
         if (path.resolve(browserFile) !== path.resolve(dest)) {
           const ext = path.extname(base);
           const stem = path.basename(base, ext);
@@ -1540,12 +1571,14 @@ export function apply(ctx, config) {
           }
           try {
             fs.renameSync(browserFile, dest);
+            moved = true;
           } catch (error) {
             if (error?.code === 'EXDEV') {
               fs.copyFileSync(browserFile, dest, fs.constants.COPYFILE_EXCL);
               fs.unlinkSync(browserFile);
+              moved = true;
             } else {
-              throw new ChromeBridgeError('DOWNLOAD_FAILED', `Could not move the download into the managed directory: ${errorMessage(error)}`);
+              throw new ChromeBridgeError('DOWNLOAD_FAILED', `Could not move the download into the managed directory; Chrome-reported source still exists at ${browserFile}: ${errorMessage(error)}`);
             }
           }
         }
@@ -1553,7 +1586,10 @@ export function apply(ctx, config) {
         try { stat = fs.statSync(dest); } catch {
           throw new ChromeBridgeError('DOWNLOAD_FAILED', `Managed download file is missing after move: ${dest}`);
         }
-        return { ok: true, action, downloadDirectory, id: result.download.id, filename: dest, bytes: stat.size };
+        return {
+          ok: true, action, downloadDirectory, id: result.download.id, filename: dest, bytes: stat.size,
+          moved, browserRecordMayBeStale: moved,
+        };
       }
 
       throw new ChromeBridgeError('INVALID_ARGS', 'chrome_download action must be download or list');

@@ -26,6 +26,7 @@ export function snapshotPresentationMeta(_args, value) {
     title: value?.title ?? null,
     mode: value?.mode ?? null,
     truncated: Boolean(value?.truncated),
+    truncatedBy: value?.truncatedBy ?? null,
     elementCount: value?.elementCount ?? null,
     snapshotId: value?.snapshotId ?? null,
   };
@@ -38,6 +39,8 @@ export function actPresentationMeta(_args, value) {
     url: value?.url ?? null,
     title: value?.title ?? null,
     refsInvalidated: Boolean(value?.refsInvalidated),
+    originAuthorizationRequired: value?.originAuthorizationRequired ?? null,
+    originBlocked: Boolean(value?.originBlocked),
   };
 }
 
@@ -62,6 +65,8 @@ export function downloadPresentationMeta(args, value) {
     id: value?.id ?? null,
     filename: value?.filename ?? null,
     bytes: value?.bytes ?? null,
+    moved: Boolean(value?.moved),
+    browserRecordMayBeStale: Boolean(value?.browserRecordMayBeStale),
     count: value?.count ?? (downloads ? downloads.length : null),
     downloads,
   };

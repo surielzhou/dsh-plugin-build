@@ -22,7 +22,8 @@ function loadLabelRuns(label) {
     .filter((d) => d.isDirectory() && d.name.startsWith(prefix))
     .map((d) => path.join(runsDir, d.name, 'summary.json'))
     .filter((file) => fs.existsSync(file))
-    .map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
+    .map((file) => JSON.parse(fs.readFileSync(file, 'utf8')))
+    .filter((run) => !run.supersededBy);
 }
 
 function pickBatch(runs, batchId) {

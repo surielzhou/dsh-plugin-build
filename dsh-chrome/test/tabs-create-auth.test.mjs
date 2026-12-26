@@ -25,4 +25,24 @@ assert.ok(branch.indexOf('authorizeOrigin(exec, target.origin, actionClass)') < 
 assert.match(branch, /chrome_tabs create only supports http\(s\) URLs or about:blank\./);
 assert.match(branch, /'TAB_RESTRICTED'/);
 
+// #29: the per-tab queue must cover the action, ref invalidation and
+// post-action metadata refresh, not only runChromeAct alone.
+const actStart = source.indexOf("name: 'chrome_act'");
+const actEnd = source.indexOf('const chromeScreenshotTool', actStart);
+assert.ok(actStart >= 0 && actEnd > actStart, 'chrome_act tool block not found');
+const actSource = source.slice(actStart, actEnd);
+const queueStart = actSource.indexOf('withTabActionQueue(tabId, async () => {');
+assert.ok(queueStart >= 0, 'chrome_act must use the per-tab queue');
+const queueEnd = actSource.indexOf('entry.url = tab.url;', queueStart);
+const queuedBlock = actSource.slice(queueStart, queueEnd);
+assert.ok(queuedBlock.includes('runChromeAct('), 'action must be inside the queue');
+assert.ok(queuedBlock.includes("request('tabs.list'"), 'metadata refresh must be inside the queue');
+
+// #28: a dynamic navigation with an unexpected post-action origin must not
+// return the new page's title/URL and must not hand back active refs.
+assert.match(actSource, /originAuthorizationRequired/);
+assert.match(actSource, /url: afterOriginAllowed \? tab\.url : null/);
+assert.match(actSource, /title: afterOriginAllowed \? tab\.title : null/);
+assert.match(actSource, /if \(!afterOriginAllowed\)/);
+
 console.log('TABS_CREATE_AUTH_OK');

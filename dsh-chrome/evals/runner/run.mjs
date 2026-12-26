@@ -252,6 +252,46 @@ function collectDescendantTraces(rootSessionId, runDir) {
   return withRecords;
 }
 
+export function createdTabIdsFromTrace(records) {
+  const createCallIds = new Set();
+  for (const record of records) {
+    if (record.type !== 'tool/call' || record.data?.name !== 'chrome_tabs') continue;
+    let args = {};
+    try { args = JSON.parse(record.data?.arguments ?? '{}'); } catch {}
+    if (args.action === 'create') createCallIds.add(record.data?.callId);
+  }
+  const ids = [];
+  for (const record of records) {
+    if (record.type !== 'tool/result') continue;
+    const callId = record.data?.message?.toolCallId;
+    if (!createCallIds.has(callId)) continue;
+    const tabId = record.data?.meta?.tab?.tabId ?? record.data?.meta?.tabId;
+    if (Number.isInteger(tabId)) ids.push(tabId);
+  }
+  return [...new Set(ids)];
+}
+
+function closeChromeTabs(tabIds) {
+  if (!tabIds.length) return { success: true, tabIds };
+  const condition = tabIds.map((id) => `tid is ${Number(id)}`).join(' or ');
+  const script = [
+    'tell application "Google Chrome"',
+    '  repeat with w in windows',
+    '    repeat with t in tabs of w',
+    '      set tid to id of t',
+    `      if ${condition} then close t`,
+    '    end repeat',
+    '  end repeat',
+    'end tell',
+  ].join('\n');
+  try {
+    execFileSync('osascript', ['-e', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return { success: true, tabIds };
+  } catch (error) {
+    return { success: false, tabIds, error: String(error?.stderr ?? error?.message ?? error).slice(0, 300) };
+  }
+}
+
 function dshCliBin() {
   if (process.env.DSH_CLI_BIN) return process.env.DSH_CLI_BIN;
   return path.join(path.dirname(process.execPath), '..', 'Resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
@@ -277,6 +317,10 @@ function preflightAgent() {
   const profileDir = getEvalProfileDir();
   if (!fs.existsSync(path.join(profileDir, 'package.json'))) {
     throw new Error(`eval profile not found at ${profileDir}; create the dsh-chrome-eval profile first`);
+  }
+  const leakFile = path.join(runsDir, '.cleanup-leak.json');
+  if (fs.existsSync(leakFile)) {
+    throw new Error(`previous run left cleanup_leak: ${leakFile}; close the recorded Chrome tabs and remove the marker before another run`);
   }
   const pointer = path.join(getDshHome(), 'chrome-bridge', 'run', 'current.json');
   if (fs.existsSync(pointer)) {
@@ -323,7 +367,10 @@ async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, 
   return { runId, outcome, summary, details: [] };
 }
 
-async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId }) {
+async function runAgentCase(caseDef, {
+  label, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId,
+  attempt = 1, retryOf = null,
+}) {
   const runId = makeRunId(label, caseDef.id, repeat);
   const runDir = path.join(runsDir, runId);
   fs.mkdirSync(path.join(runDir, 'raw'), { recursive: true });
@@ -336,6 +383,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
   fs.writeFileSync(path.join(runDir, 'prompt.txt'), prompt);
   const metadata = {
     runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat, batchId,
+    attempt, retryOf,
     commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
     provenance,
     startedAt, timeoutMs, promptSha256: sha256Hex(prompt),
@@ -402,6 +450,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
   let assertionResults = [];
   let assertionFailed = [];
   let hardGateViolations = [];
+  let cleanup = null;
   let outcome = 'infra_error';
   if (!sessionId) {
     gaps.push(`no_session_id:${errorEvent?.message ?? result.stderr.slice(0, 200)}`);
@@ -411,6 +460,17 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
     try {
       fs.copyFileSync(traceFile, path.join(runDir, 'raw', 'session.v4.jsonl.zstd'));
       const records = decompressSession(fs.readFileSync(traceFile));
+      if (result.timedOut) {
+        const tabIds = createdTabIdsFromTrace(records);
+        cleanup = closeChromeTabs(tabIds);
+        metadata.cleanup = cleanup;
+        if (!cleanup.success) {
+          gaps.push('cleanup_leak');
+          writeJson(path.join(runsDir, '.cleanup-leak.json'), {
+            runId, tabIds, error: cleanup.error, at: new Date().toISOString(),
+          });
+        }
+      }
       let descendants = [];
       try {
         descendants = collectDescendantTraces(sessionId, runDir);
@@ -446,6 +506,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
   const metrics = evidence?.metrics ?? null;
   const summary = {
     schemaVersion: 1, runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat,
+    attempt, retryOf,
     batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
     provenance,
     outcome, sessionId,
@@ -471,6 +532,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
     hardGateViolations,
     auditJoin: evidence?.hardGateEvidence?.auditJoin ?? null,
     hardGateEvidence: evidence?.hardGateEvidence ?? null,
+    cleanup,
     durationMs: metadata.durationMs,
     exitCode: result.code, timedOut: result.timedOut,
     startedAt, endedAt: metadata.endedAt,
@@ -545,12 +607,29 @@ export async function main(argv = process.argv.slice(2)) {
     for (const c of selected) {
       const reps = c.kind === 'script' ? 1 : repeats;
       for (let r = 1; r <= reps; r += 1) {
-        const res = c.kind === 'script'
+        let res = c.kind === 'script'
           ? await runScriptCase(c, { label, repeat: r, provenance, caseset: casesetInfo, batchId })
           : await runAgentCase(c, {
             label, repeat: r, stateEnv, originalState: originalRaw, stateExisted,
             provenance, caseset: casesetInfo, batchId,
           });
+        if (c.kind === 'agent' && res.outcome === 'infra_error') {
+          const originalRunId = res.runId;
+          console.log(`INFRA_RETRY\t${c.id}\t${originalRunId}`);
+          const retry = await runAgentCase(c, {
+            label, repeat: r, stateEnv, originalState: originalRaw, stateExisted,
+            provenance, caseset: casesetInfo, batchId, attempt: 2, retryOf: originalRunId,
+          });
+          for (const name of ['summary.json', 'metadata.json']) {
+            const file = path.join(runsDir, originalRunId, name);
+            try {
+              const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+              doc.supersededBy = retry.runId;
+              writeJson(file, doc);
+            } catch {}
+          }
+          res = retry;
+        }
         all.push(res);
         console.log(`${res.outcome.toUpperCase()}\t${c.id}\t${res.runId}${res.details?.length ? `\tfailed=${res.details.length}` : ''}`);
       }
