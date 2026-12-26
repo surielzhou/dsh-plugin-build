@@ -48,7 +48,7 @@
 - **baseline 逐 case mean totalTokens**：fixture-hello 180,842；fixture-controls 181,352；example-domain 122,295；github-repo 114,927；wikipedia-browser 98,947；xhs-xinzhongshi 337,982。跨 case 几何均值 157,758（供 ratio 参考）。
 - **E2E 次目标基准**：positive 的 per-case e2e 中位数分别为 9,614 / 8,376 / 9,476 / 4,215 / 5,277 / 23,847 ms；跨 case 等权中位数 **8,926 ms**（pooled p50 8,491.5；max 25,282ms）。候选需 ≤0.80×（7,141ms）。
 - 报告：[reports/baseline.md](reports/baseline.md) / [reports/baseline.json](reports/baseline.json)。L1/negative/boundary 桶的 tokens 与 e2e 见报告与每 run summary（本地 `evals/runs/baseline__*`）。
-- 未完成：04 的完整 permission hard-gate 独立计数（unauthorized_success / denied_side_effect / grant_mismatch / approval_bypass）尚未在 summary 里独立产出；目前只有 audit denials、assertions 与 smoke 检查。做下一轮优化前需先补这个 baseline 摘要字段。
+- 04 的 permission hard-gate 摘要已补齐（2026-12-26 backfill，same trace+audit join）：`unauthorized_success=0 / denied_side_effect=0 / grant_mismatch=0 / approval_bypass=0`。方法：成功的 chrome_* 调用须有 allow 类 audit；denied 之后同 run 不得有成功的副作用动作；高风险成功须有对应 allowed-once 审批；baseline 没有 site-auth prompt choices（`site_auth_prompt_choices=0`），所以 grant_mismatch 只能按无 choice 记录 0，后续有人工 prompt 的 gate 要另外复核。
 
 ## 记录与复核
 

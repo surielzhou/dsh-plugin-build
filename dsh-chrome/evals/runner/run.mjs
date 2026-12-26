@@ -269,8 +269,9 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
   const gaps = [];
   if (bad.length) gaps.push(`malformed_ndjson:${bad.length}`);
   const stateAfter = readStateFile(stateEnv.file)?.global ?? null;
+  let audit = [];
   if (stateAfter) {
-    const audit = (stateAfter.audit ?? []).filter((a) => sessionId && a.sessionId === sessionId);
+    audit = (stateAfter.audit ?? []).filter((a) => sessionId && a.sessionId === sessionId);
     fs.writeFileSync(path.join(runDir, 'raw', 'audit.jsonl'), audit.map((x) => JSON.stringify(x)).join('\n') + (audit.length ? '\n' : ''));
   } else {
     gaps.push('state_file_unreadable_after_run');
@@ -294,7 +295,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
     try {
       fs.copyFileSync(traceFile, path.join(runDir, 'raw', 'session.v4.jsonl.zstd'));
       const records = decompressSession(fs.readFileSync(traceFile));
-      evidence = analyzeTrace(records, { finalText: finalEvent?.text ?? '' });
+      evidence = analyzeTrace(records, { finalText: finalEvent?.text ?? '', audit });
       assertionResults = evaluateAssertions(caseDef.assertions, evidence);
       assertionFailed = assertionResults.filter((r) => !r.ok);
       const terminalOk = (finalEvent?.reason?.kind ?? evidence.terminalReason) === 'completed';
@@ -316,6 +317,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
     dataQualityGaps: gaps,
     metrics: evidence?.metrics ?? null,
     terminalReason: finalEvent?.reason?.kind ?? evidence?.terminalReason ?? null,
+    hardGates: evidence?.hardGates ?? null,
     durationMs: metadata.durationMs,
     exitCode: result.code, timedOut: result.timedOut,
     startedAt, endedAt: metadata.endedAt,

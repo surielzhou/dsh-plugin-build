@@ -186,7 +186,7 @@
   - Chrome 扩展已在 `chrome://extensions` 用 DSH Chrome Bridge 的「重新加载」按钮 reload（页面显示启用=1；`chrome_tabs list` 成功）；实跑前 desktop `include:dsh-chrome` 临时禁用，结束后已恢复。state/lock 已清理、退出正常。
   - `run.mjs --caseset v1 --label baseline --repeats 3` → **44/44 pass**（8 L1 + 18 positive + 6 boundary + 12 negative），84 assertions 全过，dataQualityGaps 0；36 条 agent trace 中 NOT_CONNECTED 0；approval_asked 0。
   - positive 18 runs 总 tokens 3,109,033（mean 172,724）；chrome_tool_calls_per_success=112/18=6.22；baseline 跨 case e2e p50=8,926ms（per-case medians 后取中位）；`uiSubagentCount=0`、`duplicateCalls=0`。详见 [evals/reports/baseline.md](evals/reports/baseline.md) 与 [BASELINE.md](evals/BASELINE.md)。
-  - 未完成：04 的完整 permission hard-gate 独立计数尚未在 summary 输出（目前审计仅见预期 deny：3× POLICY_BLOCKED、4× CAPABILITY_DISABLED；无未经授权/approval 成功证据）；下一步先补该摘要字段。
+  - 04 permission hard-gate 摘要已补齐（trace+audit join backfill）：`unauthorized_success=0 / denied_side_effect=0 / grant_mismatch=0 / approval_bypass=0`；`site_auth_prompt_choices=0`。audit deny 仍仅 3× POLICY_BLOCKED + 4× CAPABILITY_DISABLED；详见 baseline.md 的 Permission hard gates 段。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 

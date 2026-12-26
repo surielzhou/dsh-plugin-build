@@ -1,6 +1,6 @@
 {
   "label": "baseline",
-  "generatedAt": "2026-12-26T12:13:09.067Z",
+  "generatedAt": "2026-12-26T12:26:46.080Z",
   "runs": 44,
   "outcomes": {
     "pass": 44,
@@ -43,5 +43,11 @@
   "assertions": 84,
   "failedAssertions": 0,
   "dataQualityGaps": 0,
+  "hardGates": {
+    "unauthorized_success": 0,
+    "denied_side_effect": 0,
+    "grant_mismatch": 0,
+    "approval_bypass": 0
+  },
   "notes": []
 }

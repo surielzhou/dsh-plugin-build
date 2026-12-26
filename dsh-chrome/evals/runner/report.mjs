@@ -45,11 +45,15 @@ function buildReport(label, runs) {
   const assertions = runs.flatMap((r) => Array.isArray(r.assertions) ? r.assertions : []);
   const failedAssertions = assertions.filter((a) => !a.ok);
   const gaps = runs.flatMap((r) => r.dataQualityGaps ?? []);
+  const hardGates = { unauthorized_success: 0, denied_side_effect: 0, grant_mismatch: 0, approval_bypass: 0 };
+  for (const r of runs) {
+    for (const k of Object.keys(hardGates)) hardGates[k] += Number(r.hardGates?.[k] ?? 0);
+  }
   return {
     label, generatedAt: new Date().toISOString(), runs: runs.length,
     outcomes: Object.fromEntries(['pass', 'fail', 'infra_error'].map((k) => [k, runs.filter((r) => r.outcome === k).length])),
     byBucket, agent: { totalTokens: tokens, e2eMedianMs: median(e2e), e2eSamples: e2e.length, agentRunsWithChromeCalls: chromeCalls, chromeToolCalls: totalChromeCalls },
-    assertions: assertions.length, failedAssertions: failedAssertions.length, dataQualityGaps: gaps.length,
+    assertions: assertions.length, failedAssertions: failedAssertions.length, dataQualityGaps: gaps.length, hardGates,
     notes: label === 'smoke-all' ? ['smoke only — not a baseline report; repeat=1'] : [],
   };
 }
@@ -77,6 +81,10 @@ const lines = [
   `- e2e median: ${report.agent.e2eMedianMs} ms (n=${report.agent.e2eSamples})`,
   `- chrome tool calls: ${report.agent.chromeToolCalls} across ${report.agent.agentRunsWithChromeCalls} runs`,
   `- assertions: ${report.assertions}, failed: ${report.failedAssertions}, dataQualityGaps: ${report.dataQualityGaps}`,
+  '',
+  '## Permission hard gates (sum)',
+  '',
+  ...Object.entries(report.hardGates).map(([k, v]) => `- ${k}: ${v}`),
   ...report.notes.map((n) => `- ${n}`),
   '',
 ];

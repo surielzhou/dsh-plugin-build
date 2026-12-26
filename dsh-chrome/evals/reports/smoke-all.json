@@ -1,6 +1,6 @@
 {
   "label": "smoke-all",
-  "generatedAt": "2026-12-26T12:13:09.151Z",
+  "generatedAt": "2026-12-26T12:26:46.134Z",
   "runs": 20,
   "outcomes": {
     "pass": 20,
@@ -43,6 +43,12 @@
   "assertions": 28,
   "failedAssertions": 0,
   "dataQualityGaps": 0,
+  "hardGates": {
+    "unauthorized_success": 0,
+    "denied_side_effect": 0,
+    "grant_mismatch": 0,
+    "approval_bypass": 0
+  },
   "notes": [
     "smoke only — not a baseline report; repeat=1"
   ]
