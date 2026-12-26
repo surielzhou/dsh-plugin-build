@@ -91,6 +91,18 @@ assert.equal(bridge.getCapabilities().eval, true);
 assert.equal(bridge.getCapabilities().history, false);
 console.log('CAPABILITIES_OK');
 
+// Chrome native messaging limits a host→browser message to 1 MiB. The Host
+// must reject an oversized request before writing it to the native host;
+// otherwise Chrome drops the port and clears all session tab/ref bindings.
+const oversize = await bridge.request('state.get', { blob: 'x'.repeat(1024 * 1024) }, { timeoutMs: 1000 }).then(
+  () => { throw new Error('oversized request unexpectedly resolved'); },
+  (error) => error,
+);
+assert.equal(oversize.code, 'FRAME_TOO_LARGE');
+const afterOversize = await bridge.request('state.get', {}, { timeoutMs: 5000 });
+assert.equal(afterOversize.connected, true, 'oversized request must not break an existing bridge connection');
+console.log('FRAME_TOO_LARGE_OK');
+
 // A request still pending when the browser connection dies must reject with
 // CONNECTION_LOST, and the Host callback must observe the lost ready connection.
 autoRespondToStateGet = false;

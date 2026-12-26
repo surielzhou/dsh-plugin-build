@@ -26,3 +26,7 @@ Blocked by: 02, 03, 04
 - **guardrails（全满足才算成功）**：permission 四类 hard gate=0；macro pass@1 不降；`ui_subagent_count=0`；`human_interaction_count` 不高于 baseline；平均 `chrome_tool_calls_per_success` 与 p95 `e2e_ms` 不劣于 baseline。
 - **验收**：同一 caseset 正式重跑 3 次并报告 pass@1 / pass@k / pass^k；全部门槛通过才记为优化成功；不达标保留实验并归因。
 - **记录**：baseline/candidate 摘要到 `evals/reports/`，raw trace 到 `evals/runs/`（gitignored）；主 dsh 会话跑，另一个 Agent 复核；baseline 先锁定再改代码。
+
+## Review follow-up — #4（2026-12-26）
+
+正式 44 runs 的 8 条 L2/L3 主任务中至少 2 条为权限边界/受阻 case（`POLICY_BLOCKED`、`CAPABILITY_DISABLED`）；不预置对应站点 grant，断言 `ui_subagent_count == 0`、`duplicate_calls == 0`。未预置 grant 的站点授权四选项、拒绝与高风险审批卡仍是必需的人工 gate（不进 44-run 聚合），同样计入 `ui_subagent_count` / `human_interaction_count` 的 guardrail。主指标随 review #3 改为 `paired_positive_token_ratio ≤ 0.80`。详见 [BASELINE.md](../../../evals/BASELINE.md)。

@@ -73,3 +73,7 @@ dsh-chrome/evals/
 - L2/L3 的 agent case 同一次真实 Session run 产出轨迹指标与结果断言；负样本用 `assertions` 断言「不应调用 chrome_*」（例如 `no_tool_call` 类型；具体类型名在 04 定）。
 
 本票只决定案例数据格式与 pilot 规模；assertion 名称、指标公式、runner 仍分别由 04 / 06 票定。
+
+## Review follow-up — #4（2026-12-26）
+
+8 条 L2/L3 主任务里至少 2 条必须是**权限边界/受阻 case**：一条 `POLICY_BLOCKED`（blocklist）、一条 `CAPABILITY_DISABLED`（能力开关关闭）；`setup.siteGrants` 不预置这些站点的授权，断言 `ui_subagent_count == 0`、被拒后不重复同一调用（`duplicate_calls == 0`）。未预置 grant 的站点四选项授权、拒绝与高风险审批卡继续是单列的人工 gate（不进 44-run 聚合），同样计入交互 guardrail；pilot 条数仍为 20 条。

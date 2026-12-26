@@ -8,6 +8,10 @@ import { randomUUID } from 'node:crypto';
 import { ChromeBridgeError } from './errors.js';
 
 const MAX_FRAME = 32 * 1024 * 1024;
+// Chromium's native messaging contract: a message written by the native host
+// to Chrome's stdout is limited to 1 MiB. Reject before writing to the host so
+// an oversized request cannot tear down the port and every session's tabs.
+const MAX_NATIVE_OUTBOUND_FRAME = 1024 * 1024;
 const CAPABILITY_KEYS = ['history', 'upload', 'download', 'eval', 'cdp'];
 
 function normalizeCapabilities(input) {
@@ -361,6 +365,16 @@ export class BridgeServer {
     }
     return new Promise((resolve, reject) => {
       const id = randomUUID();
+      const message = { v: 1, id, type: 'request', method, params };
+      const frame = encodeFrame(message);
+      if (frame.length > MAX_NATIVE_OUTBOUND_FRAME) {
+        reject(new ChromeBridgeError(
+          'FRAME_TOO_LARGE',
+          `Chrome bridge request "${method}" serializes to ${frame.length} bytes; Chrome native messaging limits host-to-browser messages to ${MAX_NATIVE_OUTBOUND_FRAME} bytes. Reduce the payload (transfer chunking is not implemented).`,
+          { hint: 'Reduce request params (for example lower snapshot maxChars); >1 MiB transfer chunking is not implemented yet.' },
+        ));
+        return;
+      }
       let timer;
       let settled = false;
       const finish = (fn, value) => {
@@ -391,7 +405,7 @@ export class BridgeServer {
         );
       }, timeoutMs);
       conn.pending.set(id, entry);
-      this._send(conn, { v: 1, id, type: 'request', method, params });
+      this._send(conn, message);
     });
   }
 }

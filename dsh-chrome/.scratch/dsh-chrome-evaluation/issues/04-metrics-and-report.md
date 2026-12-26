@@ -33,3 +33,13 @@ Blocked by: 02, 03
 - **已知数据缺口**：DSH trace 没有独立 `userQuestions` 事件，site access 授权结果从 chrome audit decision 读；精确 wait 不能从 trace 单独拆出，只以触发工具调用时长做上界，明确不冒充实测等待。
 
 术语固定在 [evals/GLOSSARY.md](../../../evals/GLOSSARY.md)。运行器/trace 采集如何实现这些字段留给 06 票；本票只定口径。
+
+## Review follow-up — #3（2026-12-26）
+
+Reviewer 指出全局微观求和会被大 case 与失败消耗带偏，成立。成本主指标改为：
+
+- `paired_positive_token_ratio`：只在 baseline 与 candidate **双方均至少 1 次 pass** 的**正向浏览器主任务**上，先算每 case 成功 run 的平均 `totalTokens`，再取 candidate/baseline 的**几何均值**（每 case 等权；同时报 median）。验收要求 ≤ 0.80。
+- 正任务 / 负样本 / 失败 run 的 token 必须分桶；全量 `total_tokens_per_success` 只作参考，不能用于验收。
+- 另拆 `new_tokens = input+output+cacheWrite` 与 `cacheReadTokens`，并报 `paired_positive_new_token_ratio` 作辅助。
+
+详见 [dsh-chrome/evals/METRICS.md](../../../evals/METRICS.md) 的 cost 段与 [BASELINE.md](../../../evals/BASELINE.md)。

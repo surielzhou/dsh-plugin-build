@@ -112,7 +112,7 @@ DSH Host bundle `dsh-chrome`
 - 由 Chrome 按 native messaging host manifest 启动（`type: stdio`）；argv[1] 带扩展 origin，仅记日志/诊断，不靠它做认证（认证由 Chrome 的 `allowed_origins` 完成）。
 - 读取 `~/.dsh/chrome-bridge/run/current.json`（0600；默认 `DSH_HOME=~/.dsh`；若安装器用自定义 DSH_HOME，需把绝对路径写入 host 的启动 shim）得到当前 UDS 路径；连接后原样转发 4-byte length JSON 帧。
 - 不记录页面正文/凭据；stderr 只写诊断。stdin 关闭/连接断开即退出；Chrome 再次 `connectNative` 时新 host 进程重新连接。
-- 限制：单条 host→Chrome 消息 ≤ 1 MiB；大载荷（截图/大快照）必须分片（§5.1）。
+- 限制：单条 host→Chrome 消息 ≤ 1 MiB。当前实现尚未实现 §5.1 的 transfer 分片；Host 在发送前对超过 1 MiB 的请求返回 `FRAME_TOO_LARGE`（见 §5.1 实现状态），避免 native port 断连。
 
 ### 4.5 安装与卸载
 
@@ -136,6 +136,8 @@ DSH Host bundle `dsh-chrome`
 - `current.json`：`{ "version": 1, "socket": "<absolute path>", "pid": 123, "startedAt": "ISO-8601" }`，原子写（临时文件+rename），0600。
 - 单帧 JSON 建议 ≤ 256 KiB；超过 1 MiB 的响应走分片信封：`{ "type":"transfer", "transferId", "seq", "total", "data":"<base64>", "sha256":"…" }`（接收侧设总量上限并在完成后校验）。分片仅用于 payload 传输，不改变请求/响应 id 语义。
 
+**实现状态（2026-12-26）**：`transfer` 分片尚未实现；Host 发送侧遇到 >1 MiB 的 `Host → Chrome` 请求会直接返回 `FRAME_TOO_LARGE`，不会写入 native host，也不会让 native port 断连。
+
 ### 5.2 握手
 
 1. 扩展 `runtime.connectNative("com.deepseek.dsh_chrome")` → Chrome 启动 host；host 连接 bridge 的 UDS。
@@ -150,7 +152,7 @@ DSH Host bundle `dsh-chrome`
 - Response 失败：`{ v:1, id, type:"response", error: { code, message, hint?, retryable? } }`
 - Event：`{ v:1, type:"event", event:"state"|"capabilities"|"debuggerDetached"|"tabsChanged"|"cdpEvent", data: ... }`
 - `code` 是稳定字符串；至少包括：
-  `UNSUPPORTED_PROTOCOL`, `NOT_CONNECTED`, `CONNECTION_LOST`, `INVALID_REQUEST`, `UNKNOWN_METHOD`, `TAB_NOT_FOUND`, `TAB_NOT_OWNED`, `TAB_RESTRICTED`, `TAB_BLOCKED_BY_OTHER_EXTENSION_FRAME`, `DEBUGGER_ATTACH_FAILED`, `DEBUGGER_BUSY`, `DEVTOOLS_ATTACHED`, `DEBUGGER_DETACHED`, `PAUSED`, `CAPABILITY_DISABLED`, `SITE_NOT_AUTHORIZED`, `POLICY_BLOCKED`, `APPROVAL_DENIED`, `STALE_REF`, `STALE_STATE`, `CDP_METHOD_NOT_ALLOWED`, `TIMEOUT`, `CANCELLED`, `INTERNAL`。
+  `UNSUPPORTED_PROTOCOL`, `NOT_CONNECTED`, `CONNECTION_LOST`, `INVALID_REQUEST`, `UNKNOWN_METHOD`, `TAB_NOT_FOUND`, `TAB_NOT_OWNED`, `TAB_RESTRICTED`, `TAB_BLOCKED_BY_OTHER_EXTENSION_FRAME`, `DEBUGGER_ATTACH_FAILED`, `DEBUGGER_BUSY`, `DEVTOOLS_ATTACHED`, `DEBUGGER_DETACHED`, `PAUSED`, `CAPABILITY_DISABLED`, `SITE_NOT_AUTHORIZED`, `POLICY_BLOCKED`, `APPROVAL_DENIED`, `STALE_REF`, `STALE_STATE`, `CDP_METHOD_NOT_ALLOWED`, `TIMEOUT`, `CANCELLED`, `FRAME_TOO_LARGE`, `INTERNAL`。
 - 错误 hint 是面向模型的下一步（如“重新 chrome_snapshot 获取新 ref”“在 popup 打开完整 CDP 开关”）；任何失败都不得返回伪造的成功结果。
 
 ### 5.4 逻辑请求（扩展/桥协议基线）

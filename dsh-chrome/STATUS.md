@@ -150,6 +150,13 @@
   - 队列抽到 `lib/queue.js`；新 `test/tab-queue.test.mjs` 用同时启动的 Promise 断言同 tab 不重叠（`maxActive=2` 时仅来自不同 tab）、跨 tab 并行、失败后继续 → `TAB_QUEUE_SERIAL_OK`。
   - 验收后清理：`final-list-test.txt` 删除，state 清空 reload（`siteGrants={}`、`blockedOrigins=[]`、`allowAllSites=false`、`audit=0`），5 个能力开关全关，测试 tab 关闭，fixture server 停止；Chrome 窗口 19503 留有用户的 DeepSeek 两个标签页（未动）；新建的隔离验收 Session 留在 DSH 侧栏。
 
+- **Review issue 修复（2026-12-26，GitHub #2–#7；新分支 `feat/dsh-chrome-evaluation-2`）**：
+  - #2：根 `.gitignore` 加 `**/evals/runs/` → `git check-ignore -v dsh-chrome/evals/runs/smoke-01/trace.json` 命中 `.gitignore:40:**/evals/runs/`（rc=0）。
+  - #3/#4：`METRICS.md` cost 主指标改为 paired positive token ratio（正向、双方均 pass、case 等权几何均值）；`BASELINE.md` 正式 8 条 L2/L3 中至少 2 条权限边界（`POLICY_BLOCKED`、`CAPABILITY_DISABLED`），保留单独人工授权 gate。
+  - #5：`lib/lifecycle.js` 把 `systemPrompt.section` 的 disposer 接入 `ctx.effect`；`test/lifecycle-contract.test.mjs` → `LIFECYCLE_CONTRACT_OK`（挂载后卸载 section 不残留，且入口不再裸调）。
+  - #6：`lib/bridge.js` 在 Host 发送前拒绝 >1 MiB Host→Chrome 请求 → `FRAME_TOO_LARGE`，不写 native port；`test/bridge-roundtrip.test.mjs` 新增 `FRAME_TOO_LARGE_OK` 并检查连接保持；规格/README 已记录分片未实现。
+  - 验证：`test/*.test.mjs` 全 6 个文件通过（含新 lifecycle/帧守卫）；`plugin_manager set_plugin include:dsh-chrome false→true` → `application: applied`、`warnings: []`。
+
 ### 未验证 / 限制（写入 STATUS 以免误报）
 
 - **四选项正常路径、跳过、120s 超时已实测**（见上）；无 answerer 与 `custom` 回答未实测；`/chrome-sites` 的命令解析与输出已在真实 DSH 输入框逐条执行。guard 是同步 `ctx.tools.guard()`（DSH 文档：guard 只能拒绝且与监听顺序无关），未做对抗性插件注入。

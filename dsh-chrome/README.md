@@ -45,6 +45,7 @@
 - 同 tab 串行的**队列逻辑**有并发单测（`TAB_QUEUE_SERIAL_OK`）；但通过 DSH 工具框架同时发射两个真实 `chrome_act` 未形成并发（同轮多工具调用被框架顺序执行）。真实并发端到端留作已知限制。
 - `chrome_download` 的实现边界：Chrome 159 经 `chrome.debugger` 调用 `Page.setDownloadBehavior` 会报 `Cannot not access browser-level commands`，因此改为 `chrome.downloads.download` 先写用户默认下载目录、完成后 Host `fs.rename` 到管理目录；Chrome 下载记录可能仍显示移动前的临时路径，且 `list` 动作仅读管理目录。
 - 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
+- 已知边界：超过 1 MiB 的 `Host → Chrome` 请求（例如超大 `chrome_eval`/`chrome_cdp` 参数）尚未分片；Host 会在发送前返回 `FRAME_TOO_LARGE`，不会触发 native port 断连。规格中的 `transfer` 分片信封仍待实现。
 - 未单独验证的边界：`browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗性注入、写入在途且响应丢失的端到端场景、更多 CDP 命令/`sessionId`、Config 覆盖值。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。

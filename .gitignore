@@ -35,3 +35,6 @@ yarn-debug.log*
 
 # DSH local state
 .dsh/
+
+# Plugin eval raw artifacts (session traces, screenshots, local runs)
+**/evals/runs/

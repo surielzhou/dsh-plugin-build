@@ -57,9 +57,10 @@
 ### cost（token 计价，不折算美元）
 
 - 汇总主 Session 与**全部后代子会话**的 `assistant/message.data.usage` 五项，按 message 去重累加；同时报 main-only 子项。
-- `total_tokens_per_task = Σ totalTokens / valid_run`；`total_tokens_per_success = Σ totalTokens / pass 数`。**主指标 = 后者**。
-- 报告 `cache_read_share = cacheReadTokens / totalTokens` 与 input/output/cache 分项。
-- 无效/取消的 run 也记录实际消耗，但主指标的分母只用成功 run。
+- **主指标（2026-12-26 review #3 修订）**：`paired_positive_token_ratio = geomean_c(mean_totalTokens_candidate(c) / mean_totalTokens_baseline(c))`。`c` 只取**正向浏览器主任务**，且 baseline 与 candidate 在该 case **各至少 1 次 pass**；成功 run 内先取总 token 的均值，再跨 case 取几何均值。每 case 等权，避免一条千万 token 的长轨迹支配全表；同时报中位数。验收阈值见 [BASELINE.md](BASELINE.md)。
+- **分桶**：`positive_main` / `negative` / `failed_valid` 的 token 分开报；`total_tokens_per_task` 与全量 `total_tokens_per_success` 仅作全景参考，不得用于验收。
+- 拆 `new_tokens = inputTokens + outputTokens + cacheWriteTokens` 与 `cacheReadTokens`；另报 `paired_positive_new_token_ratio`（辅助指标，不替代主指标）与 `cache_read_share`。
+- 无效/取消 run 也记实际消耗，但不进主指标。
 
 ### performance
 
@@ -86,6 +87,6 @@
 - 机器可读：`evals/runs/<run-id>/summary.json`（本地，gitignored）或 `reports/*.json` 摘要，字段至少包含：
   - `schemaVersion: 1`、`caseset: {id, sha256}`、`label`、`commit`、`model`、`generatedAt`
   - `runs[]`: `caseId`, `runId`, `sessionId`, `outcome` (`pass|fail|infra_error`), `assertionFailures[]`, `hardGateViolations[]`, `tokens{main,descendants,total}`, `toolCalls{chrome,byName,errors}`, `perf{e2eMs,chromeToolP50Ms,chromeToolP95Ms}`, `interactions{approvalAsked,approvalWaitMs,siteAuthCount,uiSubagentCount}`
-  - `aggregate`: valid n / infra n、macro/micro pass@1、pass@k、pass^k、`totalTokensPerSuccessfulTask`、`chromeToolCallsPerSuccess`、分位数、hard gate violation 总数
+  - `aggregate`: valid n / infra n、macro/micro pass@1、pass@k、pass^k、`pairedPositiveTokenRatio`（及 median）、`pairedPositiveNewTokenRatio`、分桶 token、`chromeToolCallsPerSuccess`、分位数、hard gate violation 总数
 - Markdown 摘要：先列 GO/NO-GO（hard gate 违规），再按维度表格（值、baseline、差值、n）；必须能回查 case→run→sessionId。
 - 所有统计写清分母与有效 n；没有数据的指标写 `n/a`，不能默认为 0。

@@ -16,6 +16,7 @@
 - 约束：遵守 [AGENTS.md](../../../AGENTS.md) 的「不新增 Session 事件类型」；v1 已验收行为与安全模型不改。此前地图见 [dsh-chrome-bridge](../dsh-chrome-bridge/map.md)。
 - 每会话最多解决一张非 research 票；先 claim 再答。术语在 [指标与报告口径](issues/04-metrics-and-report.md) 定稿后再落 GLOSSARY。
 - 2026-12-26 本轮新增全局事项：插件版本评审 issue 规范已落入 [AGENTS.md](../../../AGENTS.md) §8、[docs/review-issues.md](../../../docs/review-issues.md) 与 GitHub issue 模板；见 [全局插件版本评审 issue 规范](issues/08-plugin-review-issue-protocol.md)。
+- 2026-12-26 review wave：当前 97c92da 上收到 GitHub #2–#7（全部 valid）。处理后的修正在 `feat/dsh-chrome-evaluation-2`：new branch from main 06b9de9；#3 成本主指标改为 paired positive 几何均值；#4 正式矩阵加 2 条权限边界；#2/#5/#6 代码与守卫；#7 根 README 单一事实源。详见各 GitHub issue 的 resolution 评论。
 
 ## Decisions so far
 
@@ -23,8 +24,8 @@
 - [评估对象与运行单元](issues/02-evaluation-unit.md)：三层评测——L1 契约/回放零 token 门禁、L2 轨迹级主口径、L3 结果与 paired A/B；run = 单干净 Session → 单 prompt → turn/end；当前登录态 Chrome profile，按 case 显式复位，普通 case 预置 grant/capability，授权流程另列人工 case。
 - [评估案例集与数据格式](issues/03-case-catalog-schema.md)：`evals/cases/<id>/case.json`（`kind: script|agent`，可带 `assert.mjs`）；`evals/casesets/v1.json` 版本+hash；pilot 约 20 条（8 L1 + 8 agent + 4 负样本）；结构化 assertion 为主，infra_error 与功能失败分开。
 - [全局插件版本评审 issue 规范](issues/08-plugin-review-issue-protocol.md)：AGENTS §8 + docs/review-issues.md + GitHub Issue 模板/label `review`；标题 `review(<plugin>@<version>): [<dimension>] <问题>`；reviewer 只提 issue，插件主 dsh 会话负责修/验证/关。
-- [指标与报告口径](issues/04-metrics-and-report.md)：hard gate + 多指标并排（无加权综合分）；token 含所有子会话，主指标 totalTokens per successful task；E2E 含人工等待；permission 四类 hard gate=0；pass@1 + pass@k/pass^k；指标详见 `dsh-chrome/evals/METRICS.md`。
-- [基线协议与优化目标](issues/05-baseline-and-optimization-target.md)：main 4de0d52 baseline；20 条 pilot；L1×1、agent×3（先 smoke 1 轮）；agent timeout 300s、infra 重试 1；主目标 totalTokens per successful task 降 ≥20%，guardrails 全过才验收；见 `dsh-chrome/evals/BASELINE.md`。
+- [指标与报告口径](issues/04-metrics-and-report.md)：hard gate + 多指标并排（无加权综合分）；token 含所有子会话；主指标 `paired_positive_token_ratio`（review #3 修订）；E2E 含人工等待；permission 四类 hard gate=0；pass@1 + pass@k/pass^k；指标详见 `dsh-chrome/evals/METRICS.md`。
+- [基线协议与优化目标](issues/05-baseline-and-optimization-target.md)：main 06b9de9（代码同 4de0d52）baseline；20 条 pilot；L1×1、agent×3（先 smoke 1 轮）；agent timeout 300s、infra 重试 1；主目标 paired positive token ratio ≤0.80，guardrails 全过才验收；见 `dsh-chrome/evals/BASELINE.md`。
 
 ## Not yet specified
 
