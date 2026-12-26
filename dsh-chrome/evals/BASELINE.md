@@ -6,7 +6,7 @@
 
 - 代码状态：`main` 的 `06b9de9`（dsh-chrome 代码与 v1 `4de0d52` 相同，Usable）；当前 `feat/dsh-chrome-evaluation-2` 只增加文档/规划，不改插件行为。
 - Caseset：`evals/casesets/v1.json` 的 id + sha256（pilot 约 20 条：8 条 L1 script、8 条 L2/L3 主任务、4 条负样本）。
-- 模型/模式：与当前会话一致，`deepseek-flash` / standard preset；baseline 与 candidate 必须同模型、同 preset、同工具设置。报告记录实际 model/preset。
+- 模型/模式：与当前会话一致，`deepseek-flash` / standard preset / `reasoningEffort: max`；baseline 与 candidate 必须同模型、同 preset、同工具设置。报告记录实际 model/preset。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
 ## 运行矩阵
@@ -23,6 +23,7 @@
 - 预算：agent case 单条 `timeoutMs = 300000`；script case 60s。`infra_error` 最多重试 1 次；其余失败记 fail，不做无上限重跑。
 - 每个 run 由 harness 按 case 的 `setup` 复位 dsh-chrome state（grants / capabilities / blocklist / tabs），只关闭本 run 自建 tab，fixture server 固定本地端口。
 - **权限边界名额（review #4 修订）**：8 条 L2/L3 主任务里至少 2 条不预置目标站点 grant——1 条命中 `POLICY_BLOCKED`，1 条命中 `CAPABILITY_DISABLED`；断言 `ui_subagent_count == 0`，且被拒后不重复同一调用（`duplicate_calls == 0`）。未预置 grant 的站点四选项授权、拒绝与高风险审批卡仍是必需的单独人工 gate（不进 44-run 聚合），同样计入 `ui_subagent_count` / `human_interaction_count` guardrail。
+- **自动矩阵的人工交互预期**：44 runs 预置 site grant + `--approval-policy never`，所以 `human_interaction_count`、`plugin_site_auth_count`、`plugin_high_risk_approval` 预期为 0；`human_interaction_count <= baseline` 只是回归护栏（0<=0），不能宣称是摩擦降低。真实授权/审批卡摩擦由单独人工 gate 记录。
 
 ## 优化目标与 guardrail
 
@@ -35,6 +36,7 @@
 - `ui_subagent_count = 0`（不再为操作 DSH UI 拉子 Agent）。
 - `human_interaction_count` 不高于 baseline。
 - 平均 `chrome_tool_calls_per_success` 与 p95 `e2e_ms` 不劣于 baseline。
+- **E2E 次目标（07）**：成功正向任务的 E2E p50 相对 baseline 降 ≥20%（每 case 先取成功 run 的 `e2e_ms` 中位数，再在 case 间等权取中位数，candidate ≤0.80×baseline）。
 
 候选版按同一 caseset 重跑正式 3 次，按 04 票口径报告 `pass@1` / `pass@k` / `pass^k`；全部门槛通过才记为“优化成功”。不达标就保留为实验并写明归因，不宣称优化成功。
 

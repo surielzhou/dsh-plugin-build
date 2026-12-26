@@ -1,6 +1,6 @@
 # 地图：dsh-chrome 评估与优化（下一阶段）
 
-> 状态：找路中（2026-12-26）；先做决策与规格，不做实现。
+> 状态：**找路完成（2026-12-26）**；8 张票全部 resolved，可进入实现（eval runner / caseset / baseline）。
 
 ## Destination
 
@@ -26,6 +26,8 @@
 - [全局插件版本评审 issue 规范](issues/08-plugin-review-issue-protocol.md)：AGENTS §8 + docs/review-issues.md + GitHub Issue 模板/label `review`；标题 `review(<plugin>@<version>): [<dimension>] <问题>`；reviewer 只提 issue，插件主 dsh 会话负责修/验证/关。
 - [指标与报告口径](issues/04-metrics-and-report.md)：hard gate + 多指标并排（无加权综合分）；token 含所有子会话；主指标 `paired_positive_token_ratio`（review #3 修订）；E2E 含人工等待；permission 四类 hard gate=0；pass@1 + pass@k/pass^k；指标详见 `dsh-chrome/evals/METRICS.md`。
 - [基线协议与优化目标](issues/05-baseline-and-optimization-target.md)：main 06b9de9（代码同 4de0d52）baseline；20 条 pilot；L1×1、agent×3（先 smoke 1 轮）；agent timeout 300s、infra 重试 1；主目标 paired positive token ratio ≤0.80，guardrails 全过才验收；见 `dsh-chrome/evals/BASELINE.md`。
+- [评估运行器与 trace 采集契约](issues/06-eval-runner-and-trace-capture.md)：headless `--json` + 专用本地 eval profile（加载 dsh-chrome，overlay 启用已保存登录）；桌面 dsh-chrome 临时停用解决单桥；44 runs 用 approval-policy never + 预置 grant；run 产物/审计 join/timeout/锁 定义见 `evals/RUNNER.md`。
+- [E2E 使用摩擦的优化目标](issues/07-e2e-friction-optimization.md)：四类归因（plugin site auth / plugin 高风险审批 / DSH auto-review / UI subagent workflow）；`ui_subagent_count=0`；E2E p50 降 ≥20% 次目标 + p95 不劣化；44-run 自动矩阵人工交互预期 0；见 `evals/FRICTION.md`。
 
 ## Not yet specified
 

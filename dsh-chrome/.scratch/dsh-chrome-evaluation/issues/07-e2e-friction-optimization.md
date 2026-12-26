@@ -1,7 +1,7 @@
 # E2E 使用摩擦的优化目标
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 02, 04
 
 ## Question
@@ -25,3 +25,12 @@ Blocked by: 02, 04
 - 哪些进目标：per-task 人工确认次数、等待/交互时长、UI 子 Agent 数、端到端耗时、steps、tool calls、tokens？是否把「为操作 DSH UI 而拉起子 Agent」定为反模式并设 target=0？
 - 哪些不能动：站点授权/高风险审批的安全语义不能弱化；只减少不必要的摩擦（例如避免为授权再起 UI 子 Agent、避免重复提示、优化交互提示），不能绕过权限。
 - baseline 之后，这三点各自怎样算「已优化」。
+
+## Answer
+
+用户 2026-12-26 确认，完整归因与目标写入 [dsh-chrome/evals/FRICTION.md](../../../evals/FRICTION.md)：
+
+- **四类归因**：`plugin_site_auth`、`plugin_high_risk_approval`、`dsh_auto_review`（非 chrome_* 工具的 approval/asked）、`agent_workflow`（为操作 DSH UI 拉起、调用 cua* 的子 Agent）；只有前两类中可归到 dsh-chrome 的计入插件优化目标，四类都必须分别报告。seed trace：2 次 approval 是 DSH auto-review，1 次 site auth 是插件，1 个 UI 子 Agent 是 workflow。
+- **E2E 次目标**：成功正向任务的 `e2e_ms` p50 相对 baseline 降 ≥20%（每 case 先取成功 run 的中位数，再跨 case 等权取中位数；candidate ≤0.80×baseline）；p95 仍必须不劣于 baseline。主要 `paired_positive_token_ratio ≤0.80` 不变。
+- **自动矩阵**：44-run 预置 grant + `--approval-policy never`，所以普通/边界 case 的 `human_interaction_count`、plugin site-auth prompts、plugin 高风险 approval 预期为 0；`human_interaction_count <= baseline` 只是防回归（0<=0），不冒充降低摩擦。真实授权/审批卡摩擦只看单独人工 gate。
+- **不改安全语义**：不能靠弱化站点授权/blocklist/capability/高风险审批来达标；`ui_subagent_count=0` 继续是 hard guardrail。baseline 之后再选具体优化杠杆。
