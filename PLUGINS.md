@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；下一阶段评估与优化 wayfinder 8/8 resolved，可进入实现（caseset v1 + runner + baseline）；全局 review issue 规范已落地 | 2026-12-26 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | M1–M3 完成并验收；评估 wayfinder 8/8 resolved；caseset v1 + runner 已建，全量 smoke 20/20 pass；下一步正式 baseline | 2026-12-26 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -20,9 +20,9 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前负责**：当前会话（lead），自 2026-12-24 起。
-- **当前 frontier**：评估优化 Wayfinder 已完成（8/8 resolved）；下一步进入实现（caseset v1 + runner + baseline）；v1 可选维护见 FINAL-ACCEPTANCE。
+- **当前 frontier**：评估实现在进行（caseset v1 + runner + smoke 20/20；正式 baseline 未跑）；v1 可选维护见 FINAL-ACCEPTANCE。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**：按 [评估与优化地图](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) 的已定合同进入实现：创建 20 条 caseset v1、runner、smoke 与 baseline。
+- **下一步**：按 [评估与优化地图](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) 与 [BASELINE.md](dsh-chrome/evals/BASELINE.md) 跑正式 44-run baseline（先 reload Chrome extension）。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team

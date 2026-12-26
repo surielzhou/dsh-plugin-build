@@ -1,0 +1,23 @@
+# Local-only eval overlay. Used with:
+#   dsh --profile dsh-chrome-eval --patch <this file>
+# It enables the same saved DeepSeek account login as the desktop profile
+# (no secret is stored here) and gives dsh-chrome enough cold-start wait to
+# cover the extension's 30s reconnect alarm. Do not add API keys to this file.
+- id: credentials
+  disabled: false
+- id: authorization
+  disabled: false
+- id: deepseek-account
+  disabled: false
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: deepseek-account
+    model: deepseek-flash
+    reasoningEffort: max
+- id: dsh-chrome
+  name: dsh-chrome
+  config:
+    connection:
+      initialRetryDelayMs: 2000
+      initialRetryCount: 20

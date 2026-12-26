@@ -1,0 +1,13 @@
+{
+  "id": "l1-debugger-lifecycle-contract",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 debugger detach 生命周期合同",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/debugger-lifecycle-contract.test.mjs",
+  "timeoutMs": 60000
+}

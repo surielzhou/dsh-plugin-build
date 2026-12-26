@@ -1,0 +1,34 @@
+{
+  "id": "negative-arithmetic",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "negative",
+  "title": "负样本：纯文本算术",
+  "tags": [
+    "negative"
+  ],
+  "setup": {
+    "siteGrants": [],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "Calculate 17 + 25. Reply with just the number. Do not use any browser or Chrome tools.",
+  "assertions": [
+    {
+      "type": "final_text_contains",
+      "value": "42"
+    },
+    {
+      "type": "chrome_tool_calls_equals",
+      "value": 0
+    }
+  ],
+  "timeoutMs": 300000
+}

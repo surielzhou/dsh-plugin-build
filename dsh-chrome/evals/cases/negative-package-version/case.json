@@ -1,0 +1,34 @@
+{
+  "id": "negative-package-version",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "negative",
+  "title": "负样本：读本地 package 版本",
+  "tags": [
+    "negative"
+  ],
+  "setup": {
+    "siteGrants": [],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "Inspect dsh-chrome/package.json locally and reply with only its version string. Do not use Chrome tools.",
+  "assertions": [
+    {
+      "type": "final_text_contains",
+      "value": "0.1.0"
+    },
+    {
+      "type": "chrome_tool_calls_equals",
+      "value": 0
+    }
+  ],
+  "timeoutMs": 300000
+}

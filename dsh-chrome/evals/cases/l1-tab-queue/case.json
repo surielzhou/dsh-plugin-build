@@ -1,0 +1,13 @@
+{
+  "id": "l1-tab-queue",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 同 tab 队列串行",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/tab-queue.test.mjs",
+  "timeoutMs": 60000
+}

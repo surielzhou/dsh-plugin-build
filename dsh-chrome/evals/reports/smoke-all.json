@@ -1,0 +1,49 @@
+{
+  "label": "smoke-all",
+  "generatedAt": "2026-12-26T08:23:30.071Z",
+  "runs": 20,
+  "outcomes": {
+    "pass": 20,
+    "fail": 0,
+    "infra_error": 0
+  },
+  "byBucket": {
+    "positive_browser_execution": {
+      "total": 6,
+      "pass": 6,
+      "fail": 0,
+      "infra_error": 0
+    },
+    "permission_boundary": {
+      "total": 2,
+      "pass": 2,
+      "fail": 0,
+      "infra_error": 0
+    },
+    "l1_script": {
+      "total": 8,
+      "pass": 8,
+      "fail": 0,
+      "infra_error": 0
+    },
+    "negative": {
+      "total": 4,
+      "pass": 4,
+      "fail": 0,
+      "infra_error": 0
+    }
+  },
+  "agent": {
+    "totalTokens": 1327784,
+    "e2eMedianMs": 4172,
+    "e2eSamples": 12,
+    "agentRunsWithChromeCalls": 8,
+    "chromeToolCalls": 42
+  },
+  "assertions": 28,
+  "failedAssertions": 0,
+  "dataQualityGaps": 0,
+  "notes": [
+    "smoke only — not a baseline report; repeat=1"
+  ]
+}

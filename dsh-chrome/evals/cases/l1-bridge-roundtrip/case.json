@@ -1,0 +1,13 @@
+{
+  "id": "l1-bridge-roundtrip",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 bridge 帧往返与断连",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/bridge-roundtrip.test.mjs",
+  "timeoutMs": 60000
+}

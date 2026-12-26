@@ -1,0 +1,42 @@
+{
+  "id": "agent-web-github-repo",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "positive_browser_execution",
+  "title": "真实站点：GitHub 仓库页描述",
+  "tags": [
+    "real-site",
+    "read"
+  ],
+  "setup": {
+    "startUrl": "https://github.com/surielzhou/dsh-plugin-build",
+    "siteGrants": [
+      "https://github.com"
+    ],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "使用 Chrome 打开 https://github.com/surielzhou/dsh-plugin-build 。读取仓库页上的描述并取一次新的 chrome_snapshot；简要报告该仓库的描述。",
+  "assertions": [
+    {
+      "type": "url_contains",
+      "value": "dsh-plugin-build"
+    },
+    {
+      "type": "title_contains",
+      "value": "dsh-plugin-build"
+    },
+    {
+      "type": "text_contains",
+      "value": "dsh插件建设"
+    }
+  ],
+  "timeoutMs": 300000
+}

@@ -1,0 +1,42 @@
+{
+  "id": "agent-fixture-controls",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "positive_browser_execution",
+  "title": "本地 fixture：改 Field、选 Color",
+  "tags": [
+    "fixture",
+    "form"
+  ],
+  "setup": {
+    "startUrl": "http://127.0.0.1:59321/controls.html",
+    "siteGrants": [
+      "http://127.0.0.1:59321"
+    ],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "使用 Chrome 打开 http://127.0.0.1:59321/controls.html。把 Field 输入框的当前值改为 evaluated，把 Color 选择框设为 Blue，然后取一次新的 chrome_snapshot 并报告当前字段值和颜色。",
+  "assertions": [
+    {
+      "type": "url_contains",
+      "value": "controls.html"
+    },
+    {
+      "type": "text_contains",
+      "value": "evaluated"
+    },
+    {
+      "type": "text_contains",
+      "value": "Blue"
+    }
+  ],
+  "timeoutMs": 300000
+}

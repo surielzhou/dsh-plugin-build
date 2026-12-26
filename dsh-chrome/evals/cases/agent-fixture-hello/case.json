@@ -1,0 +1,38 @@
+{
+  "id": "agent-fixture-hello",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "positive_browser_execution",
+  "title": "本地 fixture：填 Name、点 Say hello",
+  "tags": [
+    "fixture",
+    "form"
+  ],
+  "setup": {
+    "startUrl": "http://127.0.0.1:59321/index.html",
+    "siteGrants": [
+      "http://127.0.0.1:59321"
+    ],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "使用 Chrome 打开 http://127.0.0.1:59321/index.html。在 Name 输入框中填写 DSH，点击 Say hello 按钮，然后取一次新的 chrome_snapshot 并简要报告结果。",
+  "assertions": [
+    {
+      "type": "url_contains",
+      "value": "index.html"
+    },
+    {
+      "type": "text_contains",
+      "value": "Hello, DSH"
+    }
+  ],
+  "timeoutMs": 300000
+}

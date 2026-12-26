@@ -1,0 +1,13 @@
+{
+  "id": "l1-lifecycle-contract",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 systemPrompt 生命周期合同",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/lifecycle-contract.test.mjs",
+  "timeoutMs": 60000
+}

@@ -1,0 +1,38 @@
+{
+  "id": "agent-web-xhs-xinzhongshi",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "positive_browser_execution",
+  "title": "真实站点：小红书搜索「新中式」",
+  "tags": [
+    "real-site",
+    "search"
+  ],
+  "setup": {
+    "startUrl": "https://www.xiaohongshu.com/",
+    "siteGrants": [
+      "https://www.xiaohongshu.com"
+    ],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "使用 Chrome 打开 https://www.xiaohongshu.com/ ，在站内搜索「新中式」。确认搜索结果页加载后，取一次新的 chrome_snapshot，并简要汇报你看到的结果标题。",
+  "assertions": [
+    {
+      "type": "url_contains",
+      "value": "search_result"
+    },
+    {
+      "type": "text_contains",
+      "value": "新中式"
+    }
+  ],
+  "timeoutMs": 300000
+}

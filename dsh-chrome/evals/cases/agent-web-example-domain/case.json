@@ -1,0 +1,38 @@
+{
+  "id": "agent-web-example-domain",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "positive_browser_execution",
+  "title": "真实站点：Example Domain",
+  "tags": [
+    "real-site",
+    "read"
+  ],
+  "setup": {
+    "startUrl": "https://www.example.com/",
+    "siteGrants": [
+      "https://www.example.com"
+    ],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "使用 Chrome 打开 https://www.example.com/ 。读取页面并取一次新的 chrome_snapshot，报告页面的主标题和第一段主要意思。",
+  "assertions": [
+    {
+      "type": "title_contains",
+      "value": "Example Domain"
+    },
+    {
+      "type": "text_contains",
+      "value": "This domain is for use in documentation examples"
+    }
+  ],
+  "timeoutMs": 300000
+}

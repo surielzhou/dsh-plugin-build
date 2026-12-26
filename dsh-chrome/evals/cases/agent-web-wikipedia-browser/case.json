@@ -1,0 +1,38 @@
+{
+  "id": "agent-web-wikipedia-browser",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "positive_browser_execution",
+  "title": "真实站点：Wikipedia Web browser 页面",
+  "tags": [
+    "real-site",
+    "read"
+  ],
+  "setup": {
+    "startUrl": "https://en.wikipedia.org/wiki/Web_browser",
+    "siteGrants": [
+      "https://en.wikipedia.org"
+    ],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "使用 Chrome 打开 https://en.wikipedia.org/wiki/Web_browser 。阅读页面开头，取一次新的 chrome_snapshot，并用一句话说明这篇文章讲什么。",
+  "assertions": [
+    {
+      "type": "title_contains",
+      "value": "Web browser"
+    },
+    {
+      "type": "text_contains",
+      "value": "web browser"
+    }
+  ],
+  "timeoutMs": 300000
+}

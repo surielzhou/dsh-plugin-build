@@ -8,7 +8,8 @@
 
 ## Current
 
-- **下一阶段 Wayfinder（2026-12-26，找路完成）**：在干净分支 `feat/dsh-chrome-evaluation-2` 上完成评估与优化地图（从 main `06b9de9` 新建；旧 `feat/dsh-chrome-evaluation` 保留含 dsh-team/dsh-rsi 调研，不再续用）；**8 张票全部 resolved**，frontier 为空，可进入实现：`dsh-chrome/evals/` 下的 [METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)、[BASELINE.md](evals/BASELINE.md)、[RUNNER.md](evals/RUNNER.md)、[FRICTION.md](evals/FRICTION.md)。仍未实现 eval harness / 20 条 cases / baseline run。
+- **下一阶段 Wayfinder（2026-12-26，找路完成）**：在干净分支 `feat/dsh-chrome-evaluation-2` 上完成评估与优化地图（从 main `06b9de9` 新建；旧 `feat/dsh-chrome-evaluation` 保留含 dsh-team/dsh-rsi 调研，不再续用）；**8 张票全部 resolved**，frontier 为空，可进入实现：`dsh-chrome/evals/` 下的 [METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)、[BASELINE.md](evals/BASELINE.md)、[RUNNER.md](evals/RUNNER.md)、[FRICTION.md](evals/FRICTION.md)。**已实现 caseset v1（20 条）+ runner；baseline run 尚未开始。**
+- **评估实现第一轮（2026-12-26）**：`evals/cases/` 20 条 + `evals/casesets/v1.json`（8 L1 / 6 `positive_browser_execution` / 2 `permission_boundary` / 4 negative），`evals/runner/` 的 `run.mjs` / `trace.mjs` / `report.mjs` / `eval-profile.patch.yml`；本机 `$DSH_HOME/profiles/dsh-chrome-eval` 已建（headless + dsh-chrome + 本地凭据 overlay）。**全量 smoke：20/20 pass**（[smoke-all.md](evals/reports/smoke-all.md)，repeat=1，不是 baseline），28 assertions 全过、0 dataQualityGaps、12 条 agent trace 中 0 NOT_CONNECTED。
 - **全局评审 issue 规范已落地（2026-12-26）**：新增 [AGENTS.md §8](../AGENTS.md)、[docs/review-issues.md](../docs/review-issues.md)、[docs/plugin-playbook.md §8](../docs/plugin-playbook.md) 与 `.github/ISSUE_TEMPLATE/plugin-review.md`；GitHub label `review` 已创建。见 [全局插件版本评审 issue 规范](.scratch/dsh-chrome-evaluation/issues/08-plugin-review-issue-protocol.md)。
 - **最终验收通过（2026-12-25）**：S1–S6 主路径均通过；完整清单与已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)，证据见本文件 Verification。阶段从 `Testing` 推进到 `Usable`（仅限已验收范围）。
 - 本轮补齐：跳过 + 120s 超时 fail-closed、第二个 DSH Session 对 first-session tab 的 `TAB_NOT_OWNED`、`chrome_download list`、`chrome_eval` awaitPromise→7、`chrome_cdp DOM.getDocument`、同 tab 队列并发单测（`TAB_QUEUE_SERIAL_OK`）。
@@ -58,17 +59,17 @@
 
 ## Next
 
-1. **进入评估实现（wayfinder 已完成）**：读 [评估与优化地图](.scratch/dsh-chrome-evaluation/map.md) 与 `evals/` 下的 RUNNER/BASELINE/METRICS；下一步创建 20 条 caseset v1、实现 runner、跑 smoke 和 44-run baseline。
+1. **完成 caseset v1 + runner 后，下一步跑正式 44-run baseline**（3 repeats；按 BASELINE.md）。先 reload Chrome 扩展以加载 quick-retry / detach 改动，再按 RUNNER 的流程临时禁用桌面 `include:dsh-chrome`。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - `chrome_download` 的默认下载目录中转与 Chrome 下载记录临时路径边界；可选加固：JS 触发的跨 origin 跳转预解析
-3. 后续只做 Maintenance 迭代；改代码后需重新跑 5 个测试脚本并 reload 验证。
+3. 后续只做 Maintenance 迭代；改代码后需重新跑 9 个测试脚本并 reload 验证。
 
 ## Blockers / Decisions needed
 
 - v1 已达 `Usable`，无阻塞；剩余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。
-- Wayfinder 设计票 8/8 resolved；下一步是评估实现（初版 20 条 caseset + runner + smoke/baseline）。
+- Wayfinder 设计票 8/8 resolved；caseset v1 + runner + smoke 已完成；下一步是正式 baseline。
 
 ## Verification
 
@@ -172,6 +173,14 @@
   - #15：RUNNER/storage 规格修正：磁盘封套 `{unit:{name,version}, global:<state>, tables:{}}`；state 内 siteGrants 是 `{origin:{createdAt,lastUsedAt}}` map，allowAllSites 是 boolean；不允许把裸 state 写为 JSON 根节点。§9.1 同步修正。
   - #16：`site_auth_decisions` 的 deny 仅限 `reasonCode === 'SITE_NOT_AUTHORIZED'` 且 `autoDenied !== true`（排除 POLICY_BLOCKED/STALE_REF 等）；`userQuestions.ask` catch 中 `NO_PROVIDER / DELEGATED_CALLER / CALLER_NOT_LIVE` 写 `autoDenied:true`；新增 `test/site-auth-auto-denied.test.mjs` → `SITE_AUTH_AUTO_DENIED_OK`。
   - 验证：`test/*.test.mjs` 全 9 个文件通过；`--check` 通过；`plugin_manager set_plugin include:dsh-chrome false→true` → applied, warnings=[]。Chrome 扩展 reload 仍未做（待 smoke）。
+
+- **评估实现第一轮 smoke（2026-12-26）**：
+  - 新建 20 条 cases + `casesets/v1.json`（8 L1 / 6 positive / 2 boundary / 4 negative）和 `evals/runner/{run,trace,report}.mjs`；`run.mjs --validate` → 20 条、四桶数量正确。
+  - 本机建立 `$DSH_HOME/profiles/dsh-chrome-eval`（headless 模板 + `dsh plugin --profile ... add link:...dsh-chrome`），配 `.dsh/profiles/dsh-chrome-eval` 的本地 eval overlay（runner 传 `--patch evals/runner/eval-profile.patch.yml`，启用保存登录；无 secret in repo）。
+  - `run.mjs --caseset v1 --label smoke-all` → **20/20 pass**（8 L1、6 positive、2 boundary、4 negative），28 条 assertion 全过，0 dataQualityGaps；12 条 agent trace 中 `NOT_CONNECTED` 命中 0。报告：[smoke-all.md](evals/reports/smoke-all.md)。
+  - 全量 smoke 首次运行结束后发现 Node 进程被 fixture 的 keep-alive 连接挂住（20 个 run 结果已写入）；`run.mjs` finally 加 `fixture.closeAllConnections()` / close 等待后，单 case 复跑 11s 正常退出。修改断言（example.com 已本地化文本）后重跑该 case pass，再整轮 smoke-all 20/20。
+  - 运行期间 desktop `include:dsh-chrome` 临时禁用，结束后已恢复；state file/lock 已清理，stateExisted=false 时删除临时 eval state。
+  - 仍需在做正式 baseline 前在 `chrome://extensions` reload 扩展（wave2/3 的 quick retry / detach 代码尚未实际 reload）；本次 smoke 成功说明 host 有界等待 + 30s alarm 已足以覆盖 cold start。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 

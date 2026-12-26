@@ -1,0 +1,13 @@
+{
+  "id": "l1-act-helpers",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 act helper 纯函数",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/act-helpers.test.mjs",
+  "timeoutMs": 60000
+}

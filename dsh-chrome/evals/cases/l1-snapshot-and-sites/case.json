@@ -1,0 +1,13 @@
+{
+  "id": "l1-snapshot-and-sites",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 snapshot压缩与站点归一化",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/snapshot-and-sites.test.mjs",
+  "timeoutMs": 60000
+}

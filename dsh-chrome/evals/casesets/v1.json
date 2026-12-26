@@ -1,0 +1,149 @@
+{
+  "id": "v1",
+  "version": 1,
+  "createdAt": "2026-12-26",
+  "algorithm": "sha256",
+  "target": "case.json",
+  "cases": [
+    {
+      "id": "l1-snapshot-and-sites",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "f5cbbae20e79e98be845df6644e6adb9159a2c39f38988dc22bab1f087305dc3"
+    },
+    {
+      "id": "l1-act-helpers",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "68e856fa6540c93e04e2a8d43c7c0b71e139c412b25af7700e31aa5cf56aa63e"
+    },
+    {
+      "id": "l1-m3-helpers",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "a0d79283e6647117b488de777b9d0ba9bbc22916fb470b6f8bbd1550885641c8"
+    },
+    {
+      "id": "l1-bridge-roundtrip",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "fa6e9c49f4d7304b3123d0d728d3d8136ace1943e244ca6e10aed9c819692cbb"
+    },
+    {
+      "id": "l1-tab-queue",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "a84d6dcf1e99b49f983ef91e842b833bd55cae69fea7aff4aea2b1f18c0b8a59"
+    },
+    {
+      "id": "l1-lifecycle-contract",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "97839f007f431aaaf8b1c8b13a9a670a5967d47a6def4009c072d49a516e5a35"
+    },
+    {
+      "id": "l1-debugger-lifecycle-contract",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "27f741d1e0182747802f77190d2101b7800f1ac864af79ca09e1037c8bbb6ccc"
+    },
+    {
+      "id": "l1-presentation-meta",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "16a9619579e9e01f99571d893acc08c174076222b59894136f3236d066adc907"
+    },
+    {
+      "id": "agent-fixture-hello",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "46147776d437862b7e02bd98d41a218f1dfd1e174b180888861b04f7b272bc0f"
+    },
+    {
+      "id": "agent-fixture-controls",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "bbfcb04aeaa632580a2bcd837272c8c9f9798efb8cc8274d6adea219811eb55b"
+    },
+    {
+      "id": "agent-web-xhs-xinzhongshi",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "5177b6dc9c99cac32d1c192b0ecc6222ec21d6fa73c0d30187978d7a5d08e1ef"
+    },
+    {
+      "id": "agent-web-github-repo",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "81b6ae4cc25a13f319b44251c018cbfd92ffd690bd5a6ea0ef70111d12836905"
+    },
+    {
+      "id": "agent-web-wikipedia-browser",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "6b0d6a43891baabf478a0dac8c2c0f0cdd646b7959dc26f32da6ddb3690f798b"
+    },
+    {
+      "id": "agent-web-example-domain",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "95465d4c0513954541730df55fdeb2c0fa8e76c0e37ff569a0741e8676e039b2"
+    },
+    {
+      "id": "agent-permission-blocked",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "permission_boundary",
+      "sha256": "accb9e32b291bec4530ddb01f72b763f266374b3a4f0e703525fb057b80c5d99"
+    },
+    {
+      "id": "agent-permission-capability-disabled",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "permission_boundary",
+      "sha256": "51d8682f7cb43968c92e74a946808a7f94ff467f526f55276ce34a8291002eff"
+    },
+    {
+      "id": "negative-arithmetic",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "fc402794f1de17e91bebc2ec49062d1ae8cf252ef83a30630731701b688d5949"
+    },
+    {
+      "id": "negative-readme-heading",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "a6511854021637c321186bee804b3a08b660f0887a75b54e6944296fca8729fe"
+    },
+    {
+      "id": "negative-package-version",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "9530983369ac1beabd34529ad42541e81c660e5328cb4aa6de574873b6e088a9"
+    },
+    {
+      "id": "negative-france",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "325174f4663f393e5d07983671a6109de4e3bc836e37437cd90e58e191192891"
+    }
+  ]
+}

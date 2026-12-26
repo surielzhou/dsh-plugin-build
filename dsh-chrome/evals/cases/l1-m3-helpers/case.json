@@ -1,0 +1,13 @@
+{
+  "id": "l1-m3-helpers",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 CDP 白名单与 bounded JSON",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/m3-helpers.test.mjs",
+  "timeoutMs": 60000
+}
