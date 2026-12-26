@@ -61,7 +61,7 @@
 
 ## Next
 
-1. **wave-4 复核/收尾**：对 #17/#18/#19/#21/#23/#24 在 GitHub 写修复验证并关闭；#20 的 report/provenance/batch 已做，infra 重试与 timeout cleanup 留在下一轮（暂不关）。然后只能用 [baseline-v2](dsh-chrome/evals/reports/baseline-v2.md) 重启优化；旧 v1/candidates 不比较。
+1. **wave-4 复核/收尾**：已在 GitHub 写验证并关闭 **#17/#19/#21/#23/#24**；**#18/#20 仍 open**（#18 denied_side_effect 完整语义待复核、#20 缺 infra 重试/timeout cleanup）。下一步补这两项；之后只能用 [baseline-v2](dsh-chrome/evals/reports/baseline-v2.md) 重启优化；旧 v1/candidates 不比较。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
