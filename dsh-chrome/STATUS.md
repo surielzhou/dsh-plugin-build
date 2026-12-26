@@ -10,6 +10,7 @@
 
 - **下一阶段 Wayfinder（2026-12-26，找路完成）**：在干净分支 `feat/dsh-chrome-evaluation-2` 上完成评估与优化地图（从 main `06b9de9` 新建；旧 `feat/dsh-chrome-evaluation` 保留含 dsh-team/dsh-rsi 调研，不再续用）；**8 张票全部 resolved**，frontier 为空，可进入实现：`dsh-chrome/evals/` 下的 [METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)、[BASELINE.md](evals/BASELINE.md)、[RUNNER.md](evals/RUNNER.md)、[FRICTION.md](evals/FRICTION.md)。**caseset v1 + runner 已建；正式 baseline 44/44 pass 已采集（commit db04073）。**
 - **Context-tax optimization attempts（2026-12-26，未接受）**：在 `feat/dsh-chrome-opt-context` 上试了 5 个候选（压缩 chrome 工具描述/提示、snapshot 默认 cap 降到 4000/250、小页面 `chrome_act` 后 auto-snapshot、避免重复 snapshot/screenshot 提示），每个均 44/44 pass。token geomean ratio 分别为 0.8547 / 0.8303 / 0.9316 / 0.8448 / 0.8171，均未到 ≤0.80；各候选 E2E p95 为 35,794 / 38,725 / 63,350 / 25,299 / 29,195 ms（baseline 25,282）。**无候选被接受，未合并回 `feat/dsh-chrome-evaluation-2`。** 明细见 [optimization-attempts.md](evals/reports/optimization-attempts.md)。
+- **Review wave 4 triage（2026-12-26，GitHub #17–#31，15 条 open，尚未修复）**：已读全部 issue 和 #18/#20/#22 的补充评论；离线复现 #18/#23/#24，代码核对 #17/#19/#21/#22，核实 candidate-5 的 5 次 `chrome_eval` CAPABILITY_DISABLED。#17 的 `chrome_tabs create {url}` 权限绕过为 P0 插件缺陷；#18/#19/#20/#21/#23/#24 使现有 baseline / 候选结论**降级为 provisional raw evidence，不能作验收**。**暂停优化候选验收，先修 #17 + 评测有效性，再升 caseset v2 并重跑 baseline；11b3d69 的 auto-snapshot 分支不作候选。** 全表见 [REVIEW-TRIAGE.md](evals/REVIEW-TRIAGE.md)。
 - **评估实现第一轮（2026-12-26）**：`evals/cases/` 20 条 + `evals/casesets/v1.json`（8 L1 / 6 `positive_browser_execution` / 2 `permission_boundary` / 4 negative），`evals/runner/` 的 `run.mjs` / `trace.mjs` / `report.mjs` / `eval-profile.patch.yml`；本机 `$DSH_HOME/profiles/dsh-chrome-eval` 已建（headless + dsh-chrome + 本地凭据 overlay）。**全量 smoke：20/20 pass**（[smoke-all.md](evals/reports/smoke-all.md)，repeat=1，不是 baseline），28 assertions 全过、0 dataQualityGaps、12 条 agent trace 中 0 NOT_CONNECTED。
 - **全局评审 issue 规范已落地（2026-12-26）**：新增 [AGENTS.md §8](../AGENTS.md)、[docs/review-issues.md](../docs/review-issues.md)、[docs/plugin-playbook.md §8](../docs/plugin-playbook.md) 与 `.github/ISSUE_TEMPLATE/plugin-review.md`；GitHub label `review` 已创建。见 [全局插件版本评审 issue 规范](.scratch/dsh-chrome-evaluation/issues/08-plugin-review-issue-protocol.md)。
 - **最终验收通过（2026-12-25）**：S1–S6 主路径均通过；完整清单与已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)，证据见本文件 Verification。阶段从 `Testing` 推进到 `Usable`（仅限已验收范围）。
@@ -60,17 +61,19 @@
 
 ## Next
 
-1. **继续 context-tax 优化**：5 个候选未达 token ≤0.80 / E2E p95 护栏（[optimization-attempts.md](evals/reports/optimization-attempts.md)）；先减少 XHS 高方差与 auto-snapshot 副作用，再试更小的上下文/工具描述。候选分支 `feat/dsh-chrome-opt-context` 未接受，未合并。
-2. **Usable 后可选维护项**（不阻塞当前使用）：
+1. **先修 P0 #17**：`chrome_tabs create {http(s) url}` 对齐 `chrome_act navigate` 的 classify + authorizeOrigin；补 blocked/unauthorized/about:blank 回归，重跑 baseline。详 [REVIEW-TRIAGE.md](evals/REVIEW-TRIAGE.md)。
+2. **修复评测有效性**：#18 hard gate/pass 条件/audit join、#19 子会话 trace、#20 报告与版本溯源、#21 negative prompt + 第 9 个 L1、#23 XHS 结果断言、#24 chromeToolErrors 过滤；升 caseset v2 并重建 baseline。
+3. **再恢复 context-tax 优化**：5 个候选均未达 token ≤0.80 / E2E p95 护栏（[optimization-attempts.md](evals/reports/optimization-attempts.md)），且 11b3d69 的 auto-snapshot 有 #22 缺陷；候选分支未接受、未合并。新 baseline 前不开新候选。
+4. **Usable 后可选维护项**（不阻塞当前使用）：
    - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - `chrome_download` 的默认下载目录中转与 Chrome 下载记录临时路径边界；可选加固：JS 触发的跨 origin 跳转预解析
-3. 后续只做 Maintenance 迭代；改代码后需重新跑 9 个测试脚本并 reload 验证。
+5. 后续只做 Maintenance 迭代；改代码后需重新跑 9 个测试脚本并 reload 验证。
 
 ## Blockers / Decisions needed
 
 - v1 已达 `Usable`，无阻塞；剩余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。
-- Wayfinder 设计票 8/8 resolved；caseset v1 + runner + smoke + baseline 已完成（44/44 pass）；5 个 context-tax 候选未通过接受门槛，待下一轮优化。
+- Wayfinder 设计票 8/8 resolved；caseset v1 + runner + smoke + baseline 已完成（44/44 pass）；5 个 context-tax 候选未通过接受门槛。**新 review #17–#31 使 baseline/候选仅作 provisional raw evidence；当前阻塞在 #17 权限修复和评测有效性修复。**
 
 ## Verification
 

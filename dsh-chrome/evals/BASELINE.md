@@ -1,5 +1,7 @@
 # dsh-chrome Baseline 协议与优化目标
 
+> **Provisional（2026-12-26 review wave 4）**：新开 GitHub #17–#31 暴露 #17 权限绕过、#18 hard-gate/判定、#19 子会话、#20 报告溯源、#21 negative prompt、#23 XHS 断言、#24 错误计数等问题；本页数字与 44/44 pass **仅作原始观察，不是验收级 baseline**。修完评测与用例后升 caseset v2 并重跑。见 [REVIEW-TRIAGE.md](REVIEW-TRIAGE.md)。
+>
 > 2026-12-26 定稿，对应 wayfinder 票「基线协议与优化目标」。指标公式见 [METRICS.md](METRICS.md)。
 
 ## Baseline 状态

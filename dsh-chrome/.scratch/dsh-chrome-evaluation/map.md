@@ -21,6 +21,7 @@
 - 2026-12-26 review wave 3：d601c90 上 #8 follow-up 与 #14–#16（有效）。补上 40s 配置上限/首连等待仅一次/high-risk 等待；presentationMeta 落盘 `tool/result.data.meta`；state 落盘封套修正；site_auth deny 加 reasonCode 过滤 + NO_PROVIDER autoDenied。
 - 2026-12-26 实现与 baseline：caseset v1 20 条 + `evals/runner/{run,trace,report}.mjs` 已建；smoke 20/20 pass；**baseline 44/44 pass**（commit db04073 / caseset sha e4670ad0…；positive 18 runs 3,109,033 tokens；E2E case-equal p50 8,926ms）。baseline 细节见 BASELINE.md 与 reports/baseline.md；permission hard-gate 摘要（trace+audit join）已补齐，baseline 四项 0。
 - 2026-12-26 context-tax 候选 5 轮均 44/44 pass 但未过接受门槛：geomean ratio 0.8547 / 0.8303 / 0.9316 / 0.8448 / 0.8171（目标 ≤0.80）；E2E p95 均未优/不等 baseline 25,282ms（最佳 candidate-4 为 25,299）。明细见 `evals/reports/optimization-attempts.md`；候选分支 `feat/dsh-chrome-opt-context` 未接受、未合并。
+- 2026-12-26 review wave 4（#17–#31，15 条 open）triaged：[REVIEW-TRIAGE.md](../../evals/REVIEW-TRIAGE.md)。**暂停优化验收**：#17 `chrome_tabs create {url}` 绕过 blocklist/授权（P0）；#18/#19/#20/#21/#23/#24 使 v1 baseline+5 候选仅为 provisional raw evidence；#22 auto-snapshot 缺陷；#25 candidate-5 5 次 `chrome_eval` 无效探测；#27–#31 人工验收/覆盖缺口。先修安全+评测有效性 → caseset v2 → 重跑 baseline。
 
 ## Decisions so far
 

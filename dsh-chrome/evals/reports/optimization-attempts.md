@@ -1,5 +1,7 @@
 # dsh-chrome context-tax optimization attempts (2026-12-26)
 
+> **Post-review note（2026-12-26）**：新 review #17–#31（[REVIEW-TRIAGE.md](../REVIEW-TRIAGE.md)）指出该轮 baseline 与候选的评测本身有 #18/#19/#20/#21/#23/#24 等缺陷，#17 还有权限绕过，#22 指出 auto-snapshot 的状态/开销问题。以下结果只保留为 **provisional raw evidence**，不能作接受依据；11b3d69 实验分支不作候选。
+
 Status: **not accepted**. Branch: `feat/dsh-chrome-opt-context`. All candidates were run with `--caseset v1 --repeats 3` against the locked baseline (`db04073` / caseset sha256 `e4670ad0…`). Every candidate passed 44/44 runs and had 0 dataQualityGaps.
 
 Baseline reference: positive-case geometric mean of per-case mean totalTokens = 157,758; case-equal E2E p50 = 8,926 ms; pooled positive E2E p95 (nearest-rank) = 25,282 ms; chrome_tool_calls_per_success = 6.22.
