@@ -82,6 +82,8 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/bridge-roundtrip.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tab-queue.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/lifecycle-contract.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/debugger-lifecycle-contract.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/presentation-meta.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/site-auth-auto-denied.test.mjs
 ```
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。

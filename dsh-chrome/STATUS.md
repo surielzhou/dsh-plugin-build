@@ -166,6 +166,13 @@
   - #13：`releaseTab` 集中 best-effort `debugger.detach`，`onAgentDisposed` 走同一路径；extension `onPortDisconnect` / 用户 Cancel 调用 `detachAllAttachedTabs()`；新增 `test/debugger-lifecycle-contract.test.mjs` → `DEBUGGER_LIFECYCLE_CONTRACT_OK`。
   - 验证：`test/*.test.mjs` 全 7 个文件通过（新增 debugger lifecycle）；上述 7 个 test 文件 + `--check index.js lib/bridge.js lib/store.js extension/background.js`。`plugin_manager set_plugin include:dsh-chrome false→true` → applied、warnings=[]（本轮之后）；**Chrome 扩展代码尚未在 chrome://extensions 重新加载**，quick retry / onPortDisconnect detach 需在下一轮真实 smoke 前 reload 扩展验证。
 
+- **Review wave 3 修复（2026-12-26，GitHub #8 follow-up / #14–#16）**：
+  - #8 follow-up：`initialRetryCount` schema 上限 10→60，允许 eval profile 2000×20=40s；`checkHighRiskCapability` 冷启动先等待 hello；`request()` 只在**本进程从未连过**时套用 40s 等待（`bridgeConnectedOnce`），`releaseTab` detach 显式 `waitForConnectionMs:0`，轮询 timer `.unref?.()`。
+  - #14：新增 `lib/presentation.js`；`chrome_snapshot / chrome_act / chrome_tabs / chrome_download / chrome_screenshot` 增加 `output.presentationMeta`，让 `tool/result.data.meta` 持久化 url/title/mode/truncated/tabs/download 等字段（不发给模型、不增 token）；`test/presentation-meta.test.mjs` → `PRESENTATION_META_OK`；RUNNER 的对齐到 `data.meta`。
+  - #15：RUNNER/storage 规格修正：磁盘封套 `{unit:{name,version}, global:<state>, tables:{}}`；state 内 siteGrants 是 `{origin:{createdAt,lastUsedAt}}` map，allowAllSites 是 boolean；不允许把裸 state 写为 JSON 根节点。§9.1 同步修正。
+  - #16：`site_auth_decisions` 的 deny 仅限 `reasonCode === 'SITE_NOT_AUTHORIZED'` 且 `autoDenied !== true`（排除 POLICY_BLOCKED/STALE_REF 等）；`userQuestions.ask` catch 中 `NO_PROVIDER / DELEGATED_CALLER / CALLER_NOT_LIVE` 写 `autoDenied:true`；新增 `test/site-auth-auto-denied.test.mjs` → `SITE_AUTH_AUTO_DENIED_OK`。
+  - 验证：`test/*.test.mjs` 全 9 个文件通过；`--check` 通过；`plugin_manager set_plugin include:dsh-chrome false→true` → applied, warnings=[]。Chrome 扩展 reload 仍未做（待 smoke）。
+
 ### 未验证 / 限制（写入 STATUS 以免误报）
 
 - **四选项正常路径、跳过、120s 超时已实测**（见上）；无 answerer 与 `custom` 回答未实测；`/chrome-sites` 的命令解析与输出已在真实 DSH 输入框逐条执行。guard 是同步 `ctx.tools.guard()`（DSH 文档：guard 只能拒绝且与监听顺序无关），未做对抗性插件注入。

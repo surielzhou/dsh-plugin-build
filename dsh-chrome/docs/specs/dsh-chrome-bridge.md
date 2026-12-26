@@ -315,11 +315,12 @@ chrome_* tool call
 
 ### 9.1 Profile 级状态（`ctx.storageDomain`，`version: 1`）
 
-- `siteGrants`: `[{ origin, createdAt, lastUsedAt }]`
-- `allowAllSites`: `{ createdAt } | null`（Elevated Risk）
+- `siteGrants`: `{ [origin]: { createdAt, lastUsedAt } }`（对象 map；不是数组）
+- `allowAllSites`: `boolean`（Elevated Risk 当前是否开启）
 - `blockedOrigins`: `[origin]`
 - `audit`: 环形缓冲 `[{ at, sessionId, callId?, tool, origin?, actionClass, decision, reasonCode?, autoDenied? }]`，最多 1000 条或 30 天先到先删；不记录页面正文/截图/cookie/密码/token。`autoDenied: true` 仅用于没有 userQuestions UI 时的自动拒绝（评估中不算人工交互）。
 - 写路径用 `withFileLock`；`domain.close()` 在插件卸载时调用；profile 缺失时退化为内存模式并明确告警。
+- 落盘文件是`storageDomain` 封套：`$DSH_HOME/storages/dsh_chrome_bridge_<sha256(profileContext.dir).slice(0,16)>.json`，内容 `{ unit: { name: "dsh_chrome_bridge_<suffix>", version: 1 }, global: <state>, tables: {} }`。直接写裸 state 会导致 `storageDomain` 解析失败并被 `SiteStore.load()` 降级为内存态；runner 必须写完整封套或通过同一 domain 写。
 
 ### 9.2 Session/Agent 内存状态（不持久化，fail-closed）
 

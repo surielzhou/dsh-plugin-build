@@ -35,8 +35,8 @@
 
 - `approval_asked`：trace 的 `approval/asked` 次数；按 `toolName` 是否 `chrome_*` 拆为 plugin 高风险审批 vs DSH auto-review。
 - `approval_wait_ms`：`approval/decided.time - approval/asked.time` 求和；同时报 p50/p95。
-- `site_auth_decisions`（review #11 修订）：**仅 chrome audit 中 `origin` 非空**的 site-authorization 路径，取 `allow-once / allow-site / allow-all / deny` 的次数与分布。`origin` 为空的 `allow-once`（chrome_history/chrome_download 等走 `ctx.approval` 的高风险条目）绝不算入，避免与 `approval_asked` 双计。
-- `auto_denied_site_auth`：没有 `userQuestions` UI/应答器时立刻写下的 `autoDenied:true` 拒绝（通常 reasonCode `SITE_NOT_AUTHORIZED`）。它**不是人工交互**，不进 `human_interaction_count`。
+- `site_auth_decisions`（review #11/#16 修订）：**chrome audit 中 `origin` 非空**，且 `decision` 为 `allow-once / allow-site / allow-all`，或 `decision: deny` 且 **`reasonCode === 'SITE_NOT_AUTHORIZED'` 且 `autoDenied !== true`** 的次数与分布。`origin` 为空的 `allow-once`（chrome_history/chrome_download 等走 `ctx.approval`）以及 `POLICY_BLOCKED`、`STALE_REF`、`APPROVAL_DENIED` 等非站点授权卡拒绝绝不算入。
+- `auto_denied_site_auth`：没有 `userQuestions` UI/应答器时立刻写下的 `autoDenied:true` 拒绝（覆盖缺服务分支与 `ask()` 抛 `NO_PROVIDER` / `DELEGATED_CALLER` / `CALLER_NOT_LIVE`）。它**不是人工交互**，不进 `human_interaction_count`。
 - `all_sites_activated`、`blocklist_hits`、`human_interaction_count = approval_asked + site_auth_decisions`（显式 decline/超时算；auto_denied 不算）。
 - `site_auth_tool_ms`：触发站点授权的 chrome 工具调用时长（只作上界，不冒充实测等待）。
 

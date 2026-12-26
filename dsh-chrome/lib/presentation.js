@@ -1,0 +1,79 @@
+/**
+ * Small, replayable presentation metadata for tool/result records.
+ * These projections are persisted in session.v4.jsonl.zstd (data.meta) and
+ * are not sent to the model, so L3 assertions can read browser state without
+ * relying on the tool's verbose text content.
+ */
+
+function tabMeta(tab) {
+  if (!tab || typeof tab !== 'object') return null;
+  return {
+    tabId: tab.tabId ?? null,
+    windowId: tab.windowId ?? null,
+    active: Boolean(tab.active),
+    pinned: Boolean(tab.pinned),
+    discarded: Boolean(tab.discarded),
+    groupId: tab.groupId ?? null,
+    url: tab.url ?? '',
+    title: tab.title ?? '',
+  };
+}
+
+export function snapshotPresentationMeta(_args, value) {
+  return {
+    tabId: value?.tabId ?? null,
+    url: value?.url ?? null,
+    title: value?.title ?? null,
+    mode: value?.mode ?? null,
+    truncated: Boolean(value?.truncated),
+    elementCount: value?.elementCount ?? null,
+    snapshotId: value?.snapshotId ?? null,
+  };
+}
+
+export function actPresentationMeta(_args, value) {
+  return {
+    tabId: value?.tabId ?? null,
+    action: value?.action ?? null,
+    url: value?.url ?? null,
+    title: value?.title ?? null,
+    refsInvalidated: Boolean(value?.refsInvalidated),
+  };
+}
+
+export function tabsPresentationMeta(args, value) {
+  const tabs = Array.isArray(value?.tabs) ? value.tabs.map((tab) => ({ ...tabMeta(tab), owned: Boolean(tab.owned) })) : null;
+  return {
+    action: typeof args?.action === 'string' ? args.action : null,
+    tabs,
+    tab: tabMeta(value?.tab),
+    count: tabs ? tabs.length : null,
+    groupId: value?.groupId ?? null,
+  };
+}
+
+export function downloadPresentationMeta(args, value) {
+  const downloads = Array.isArray(value?.downloads)
+    ? value.downloads.slice(0, 50).map((item) => ({ filename: item.filename ?? null, bytes: item.bytes ?? null, modifiedAt: item.modifiedAt ?? null }))
+    : null;
+  return {
+    action: value?.action ?? (typeof args?.action === 'string' ? args.action : null),
+    downloadDirectory: value?.downloadDirectory ?? null,
+    id: value?.id ?? null,
+    filename: value?.filename ?? null,
+    bytes: value?.bytes ?? null,
+    count: value?.count ?? (downloads ? downloads.length : null),
+    downloads,
+  };
+}
+
+export function screenshotPresentationMeta(_args, value) {
+  return {
+    tabId: value?.tabId ?? null,
+    url: value?.url ?? null,
+    title: value?.title ?? null,
+    width: value?.width ?? null,
+    height: value?.height ?? null,
+    fullPage: Boolean(value?.fullPage),
+  };
+}

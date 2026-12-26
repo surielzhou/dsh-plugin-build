@@ -8,7 +8,7 @@ const extension = fs.readFileSync(new URL('../extension/background.js', import.m
 
 const release = index.match(/function releaseTab\([\s\S]*?\n  \}/);
 assert.ok(release, 'releaseTab function not found');
-assert.match(release[0], /request\('debugger\.detach', \{ tabId \}\)\.catch\(\(\) => \{\}\)/, 'releaseTab must best-effort detach');
+assert.match(release[0], /request\('debugger\.detach', \{ tabId \}, \{ waitForConnectionMs: 0 \}\)\.catch\(\(\) => \{\}\)/, 'releaseTab must best-effort detach without a cold-start wait');
 
 const disposed = index.match(/function onAgentDisposed\([\s\S]*?\n  \}/);
 assert.ok(disposed, 'onAgentDisposed function not found');

@@ -437,6 +437,7 @@ export class BridgeServer {
           signal?.removeEventListener('abort', onAbort);
           resolve();
         }, Math.min(50, left));
+        timer.unref?.();
         signal?.addEventListener('abort', onAbort, { once: true });
       });
     }

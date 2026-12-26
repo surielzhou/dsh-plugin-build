@@ -16,6 +16,14 @@ import { checkCdpMethod } from './lib/cdp-policy.js';
 import { boundJsonValue } from './lib/bound.js';
 import { createTabActionQueue } from './lib/queue.js';
 import { registerSystemPromptSection } from './lib/lifecycle.js';
+import { isAutoDeniedSiteAuthError } from './lib/site-auth.js';
+import {
+  snapshotPresentationMeta,
+  actPresentationMeta,
+  tabsPresentationMeta,
+  downloadPresentationMeta,
+  screenshotPresentationMeta,
+} from './lib/presentation.js';
 
 export const name = 'dsh-chrome';
 export const inject = ['tools', 'agents', 'systemPrompt'];
@@ -39,7 +47,7 @@ export const Config = z.object({
   }),
   connection: z.object({
     initialRetryDelayMs: z.number().step(1).min(100).max(60000).default(2000),
-    initialRetryCount: z.number().step(1).min(0).max(10).default(1),
+    initialRetryCount: z.number().step(1).min(0).max(60).default(1),
   }),
 });
 
@@ -231,6 +239,7 @@ export function apply(ctx, config) {
   // A headless one-shot starts a fresh bridge before the extension's next
   // reconnect. Wait up to initialRetryCount * initialRetryDelayMs for hello.
   const connectionWaitMs = DEFAULTS.initialRetryDelayMs * DEFAULTS.initialRetryCount;
+  let bridgeConnectedOnce = false;
 
   async function ensureBridge() {
     await bridgeReady;
@@ -241,7 +250,12 @@ export function apply(ctx, config) {
 
   async function request(method, params, options = {}) {
     await ensureBridge();
-    return bridge.request(method, params, { ...options, waitForConnectionMs: connectionWaitMs });
+    if (bridge.hasConnection()) bridgeConnectedOnce = true;
+    const waitForConnectionMs = options.waitForConnectionMs
+      ?? (bridgeConnectedOnce ? 0 : connectionWaitMs);
+    const result = await bridge.request(method, params, { ...options, waitForConnectionMs });
+    if (bridge.hasConnection()) bridgeConnectedOnce = true;
+    return result;
   }
 
   function stateOf(agent) {
@@ -307,7 +321,7 @@ export function apply(ctx, config) {
     if (existed) {
       // Release/close/turn-end all end this Session's debugger use of the tab.
       // Best-effort: the bridge may already be gone (headless exit / disable).
-      void request('debugger.detach', { tabId }).catch(() => {});
+      void request('debugger.detach', { tabId }, { waitForConnectionMs: 0 }).catch(() => {});
     }
     return existed;
   }
@@ -483,7 +497,17 @@ export function apply(ctx, config) {
       });
     } catch (error) {
       const code = error?.code === 'ASK_ABORTED' ? 'CANCELLED' : 'SITE_NOT_AUTHORIZED';
-      await auditDeny(exec, origin, actionClass, code);
+      if (isAutoDeniedSiteAuthError(error)) {
+        await audit(exec, {
+          origin,
+          actionClass,
+          decision: 'deny',
+          reasonCode: code,
+          autoDenied: true,
+        });
+      } else {
+        await auditDeny(exec, origin, actionClass, code);
+      }
       return policyDeny(`Chrome site authorization was not given: ${errorMessage(error)}`, code);
     }
 
@@ -518,6 +542,10 @@ export function apply(ctx, config) {
     let capabilities;
     try {
       await ensureBridge();
+      if (!bridge.getCapabilities() && !bridgeConnectedOnce) {
+        await bridge.waitForConnection(connectionWaitMs, { signal: exec.signal });
+      }
+      if (bridge.hasConnection()) bridgeConnectedOnce = true;
       capabilities = bridge.getCapabilities();
     } catch (error) {
       const code = typeof error?.code === 'string' ? error.code : 'BRIDGE_UNAVAILABLE';
@@ -869,6 +897,7 @@ export function apply(ctx, config) {
     output: {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => textBlock(value?.summary ?? JSON.stringify(value, null, 2)),
+      presentationMeta: tabsPresentationMeta,
     },
     async execute(args, exec) {
       const agent = exec.agent;
@@ -962,6 +991,7 @@ export function apply(ctx, config) {
         if (typeof value?.text === 'string') return textBlock(value.text);
         return textBlock(JSON.stringify(value, null, 2));
       },
+      presentationMeta: snapshotPresentationMeta,
     },
     async execute(args, exec) {
       const agent = exec.agent;
@@ -1087,6 +1117,7 @@ export function apply(ctx, config) {
         if (value?.error) lines.push(`error: ${value.error}`);
         return textBlock(lines.join('\n'));
       },
+      presentationMeta: actPresentationMeta,
     },
     async execute(args, exec) {
       const agent = exec.agent;
@@ -1156,6 +1187,7 @@ export function apply(ctx, config) {
         if (value.attachment) blocks.push({ type: 'image', attachment: value.attachment });
         return blocks;
       },
+      presentationMeta: screenshotPresentationMeta,
     },
     async execute(args, exec) {
       const agent = exec.agent;
@@ -1430,6 +1462,7 @@ export function apply(ctx, config) {
         const lines = (value?.downloads ?? []).map((item) => `${item.filename || '(unknown path)'}  (${item.bytes ?? '?'} bytes)`);
         return textBlock(lines.length === 0 ? `No managed downloads in ${value?.downloadDirectory || 'the managed directory'}.` : `${lines.join('\n')}\nDirectory: ${value.downloadDirectory}`);
       },
+      presentationMeta: downloadPresentationMeta,
     },
     async execute(args, exec) {
       const agent = exec.agent;

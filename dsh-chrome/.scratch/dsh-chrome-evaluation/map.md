@@ -18,6 +18,7 @@
 - 2026-12-26 本轮新增全局事项：插件版本评审 issue 规范已落入 [AGENTS.md](../../../AGENTS.md) §8、[docs/review-issues.md](../../../docs/review-issues.md) 与 GitHub issue 模板；见 [全局插件版本评审 issue 规范](issues/08-plugin-review-issue-protocol.md)。
 - 2026-12-26 review wave：当前 97c92da 上收到 GitHub #2–#7（全部 valid）。处理后的修正在 `feat/dsh-chrome-evaluation-2`：new branch from main 06b9de9；#3 成本主指标改为 paired positive 几何均值；#4 正式矩阵加 2 条权限边界；#2/#5/#6 代码与守卫；#7 根 README 单一事实源。详见各 GitHub issue 的 resolution 评论。
 - 2026-12-26 review wave 2：0eb15c1 上收到 GitHub #8–#13（全部 valid）。处理：冷启动 waiter + 扩展 quick retry 15 次；eval profile state hash 精确计算；L3 冻结 trace evidence、startUrl 注入 prompt、L1 script 走 Node test；site_auth 过滤 origin 非空并单列 auto_denied_site_auth；`permission_boundary` 从 -20% 分母拆出；debugger detach 生命周期补齐。
+- 2026-12-26 review wave 3：d601c90 上 #8 follow-up 与 #14–#16（有效）。补上 40s 配置上限/首连等待仅一次/high-risk 等待；presentationMeta 落盘 `tool/result.data.meta`；state 落盘封套修正；site_auth deny 加 reasonCode 过滤 + NO_PROVIDER autoDenied。
 
 ## Decisions so far
 

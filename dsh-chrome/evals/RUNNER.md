@@ -28,7 +28,8 @@
 
 1. 创建 `evals/runs/<run-id>/`（`run-id = <label>__<caseset>__<case-id>__r<repeat>__<UTC时间>`），写 `metadata.json`（case/caseset-hash/label/commit/model/preset/startedAt/timeoutMs/attempt）。
 2. 保存当前 dsh-chrome state 快照，按 case `setup` 复位 siteGrants / allowAllSites / blockedOrigins / tabs；pilot 的 5 个 capability switches 默认全关（需要开开关的 case 是人工 gate，automated 44 不带）。跑完恢复原 state。
-   - **评估 profile 的 state 文件不能用通配符（review #9）**：`SiteStore` 的 key 是 `sha256(<profileContext.dir>).slice(0,16)`。runner 必须用 `dsh-chrome-eval` profile 的规范化绝对路径算出同一个 suffix（当前机器上该路径 → `2bbb8f95413340c0`），只读写 `$DSH_HOME/storages/dsh_chrome_bridge_<suffix>.json`；不能碰 desktop 的 `...074ab9a96b6cfb65.json`。首次运行文件不存在时，由 runner 按 `{version:1,siteGrants:{},allowAllSites:false,blockedOrigins:[],audit:[]}` 初始化并校验；preflight 打印目标 hash。
+   - **评估 profile 的 state 文件不能用通配符（review #9）**：`SiteStore` 的 key 是 `sha256(<profileContext.dir>).slice(0,16)`。runner 必须用 `dsh-chrome-eval` profile 的规范化绝对路径算出同一个 suffix（当前机器上该路径 → `2bbb8f95413340c0`），只读写 `$DSH_HOME/storages/dsh_chrome_bridge_<suffix>.json`；不能碰 desktop 的 `...074ab9a96b6cfb65.json`。preflight 打印目标 hash。
+   - **磁盘封套不能写成裸 state（review #15）**：`storageDomain` 落盘是 `{ "unit": { "name": "dsh_chrome_bridge_<suffix>", "version": 1 }, "global": <state>, "tables": {} }`，其中 `<state>` 才是 `{ version:1, siteGrants:{<origin>:{createdAt,lastUsedAt}}, allowAllSites:false, blockedOrigins:[], audit:[] }`。runner 的初始化/复位 helper 必须写这一层封套（或打开同一 storageDomain 写入），不能把内层 state 当 JSON 根节点；每次 run 后检查日志无 `profile state unavailable; using memory only`，并读回确认 `global.siteGrants`/`global.audit` 持久化成功（否则 `infra_error`）。
    - **startUrl / tab 生命周期（review #10）**：`setup.startUrl` 不是预建 Tab；runner 把 `Start URL: <url>\n\n` 作为同一 user prompt 的前缀（或多条 prompt 字段合成一条），让模型自己 `chrome_tabs create`/导航。`onTurnStopping` 会关闭未 mark 的自建 Tab（这是正常的，L3 不再读活页）；若 turn 没走到 `turn-stopping` 就被 300s SIGTERM，runner 用 trace 里本 run 的 `chrome_tabs create` tabId 记录 + macOS Chrome AppleScript 清理该 run 的自建 tab，若无法清理写 `cleanup_leak` 并在下一 run 的 preflight 失败。
 3. spawn headless；按 case `timeoutMs` 计（agent 300s、script 60s），超时先 SIGTERM，再记 `TIMEOUT`（按 04 口径算 fail）。只对 `infra_error` 允许 1 次重试，重试另记 attempt 并在 metadata 留父子关系。
 4. 进程结束后，从 `--json` 的 `session` / `final` 事件取 `sessionId`，按该 id 在 `$DSH_HOME/sessions/*/<sessionId>/session.v4.jsonl.zstd` 定位 trace（不靠猜 cwd slug）。**zstd 原始文件复制到 `raw/`** 后再解压解析；原文件丢失/解压失败 → `dataQualityGaps` + `infra_error`，不得把缺失指标当 0。
@@ -38,9 +39,12 @@
 
 ## L3 断言：冻结 trace 证据（review #10）
 
-- run 结束后**不再读活页面**（`onTurnStopping` + headless exit 都会结束它）。断言只用已冻结的浏览器证据做确定性比较：
-  - 最后一次成功 `chrome_snapshot` 的 `{ url, title, text, mode, truncated }` → `url_contains` / `title_contains` / `text_contains` / 文本长度等；
-  - 最后一次成功 `chrome_tabs list` 的 tabs（url/title 等）；`chrome_download` 返回的受管文件路径可在 run 后读文件内容；`chrome_act` 的结果照常用于 flow 断言。
+- run 结束后**不再读活页面**（`onTurnStopping` + headless exit 都会结束它）。断言只用已冻结的浏览器证据做确定性比较。DSH `session.v4` 的 `tool/result` 记录里，模型可见文本在 `data.message.content`；**结构化证据在 `data.meta`（来自工具 `output.presentationMeta`，不发给模型、零 token）**。
+  - `chrome_snapshot` meta：`tabId / url / title / mode / truncated / elementCount / snapshotId`；`text_contains` 用该结果的 `data.message.content` 文本。
+  - `chrome_act` meta（**动作完成后的最新 url/title**）：`tabId / action / url / title / refsInvalidated`，用于 flow / URL / title 断言。
+  - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。
+  - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
+  - URL/title 的 `stateEvidence` 取**最后一次成功 `chrome_snapshot` 或 `chrome_act` 的 meta**（seq 最大者）。`text_contains` 取最后一次成功 `chrome_snapshot` 的 content，且它必须晚于最后一次会让 ref 失效的 act（否则是过期证据）；没有合法证据 → fail。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
 
 ## L1 `kind:"script"`（review #10）

@@ -16,12 +16,12 @@
 
 | 类别 | 识别 | 谁造成 | 计入插件优化目标？ |
 |---|---|---|---:|
-| `plugin_site_auth` | chrome audit 中 **`origin` 非空**的 site-auth decision（`allow-once / allow-site / allow-all / deny`）；`origin` 为空的高风险 `allow-once` 不算 | dsh-chrome 的站点授权流程 | 是 |
+| `plugin_site_auth` | chrome audit 中 **`origin` 非空**且（`allow-once / allow-site / allow-all`，或 `deny` + `reasonCode === 'SITE_NOT_AUTHORIZED'` + `autoDenied !== true`）；`origin` 为空的高风险 `allow-once` / `POLICY_BLOCKED` / `STALE_REF` 等不算 | dsh-chrome 的站点授权流程 | 是 |
 | `plugin_high_risk_approval` | `approval/asked` + 对应 tool call 的 `toolName` 是 `chrome_*`（高风险 capability） | dsh-chrome / DSH approval | 是 |
 | `dsh_auto_review` | `approval/asked` 针对非 chrome_* 工具 | DSH 平台 | 否，单独报告 |
 | `agent_workflow` | 子 session 调用 `cua*` / `cua_run_code` 去操作 DSH UI（如点授权卡） | Agent 工作流 | 否；但 `ui_subagent_count` 是 hard guardrail |
 
-另列 `auto_denied_site_auth`：没有 `userQuestions` UI/应答器时的自动拒绝（audit `autoDenied:true`），**不是人工交互**，不进 `human_interaction_count`。
+另列 `auto_denied_site_auth`：没有 `userQuestions` UI/应答器时的自动拒绝（audit `autoDenied:true`，含 `ask()` 的 `NO_PROVIDER` / `DELEGATED_CALLER` / `CALLER_NOT_LIVE`），**不是人工交互**，不进 `human_interaction_count`。
 
 第一版按 trace/audit 的字段自动归类；无法归类的归 `other` 保留原证据。`human_interaction_count = approval_asked + site_auth_decisions`（不含 auto_denied）仍按总数列出，但任何优化结论都必须看分项——不能把 DSH auto-review 数量当作插件改进或退步。
 

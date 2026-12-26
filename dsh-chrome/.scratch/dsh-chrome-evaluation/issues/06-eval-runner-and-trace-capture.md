@@ -36,3 +36,9 @@ Blocked by: 02, 03, 04
 - **#9 state 路径**：用 `sha256(profileContext.dir).slice(0,16)` 定位 `dsh-chrome-eval` 的 `dsh_chrome_bridge_<hash>.json`（不用通配符，不碰 desktop 的 074…文件）；首次初始化空 state 并校验。
 - **#10 tab/L3/L1**：`setup.startUrl` 拼进同一 prompt，不预建 tab；L3 断言只用 trace 冻结证据（最后 chrome_snapshot 的 url/title/text 等），不读活页；timeout 残留通过 trace 的 tabId + Chrome AppleScript 清理；`kind:"script"` 改走 Node ESM 脚本/test（不 spawn headless，tokens=0）；详见 RUNNER.md。
 - **#12 基线**：baseline 锁定为 review 修复后的 feature commit，runner metadata + clean check；不再写 main 06b9de9。
+
+## Review follow-up 3 — #8 follow-up / #14 / #15（2026-12-26）
+
+- #8：Config `initialRetryCount` 上限升到 60；`checkHighRiskCapability` 也等待首连；只有本进程第一次连接前才等待 40s，cleanup detach 用 `waitForConnectionMs:0`；timer unref。
+- #14：新增 `output.presentationMeta`（snapshot/act/tabs/download/screenshot）→ trace `tool/result.data.meta` 有 url/title/mode/truncated/tabs 等；L3 的 URL/title 取最后一次 snapshot/act meta，text 取最后 snapshot content。
+- #15：磁盘 state 必须是 storageDomain 封套 `{unit,global,tables}`，global.siteGrants 为 map、allowAllSites 为 boolean；不能直接写裸 state。详见 RUNNER / 规格 §9.1。
