@@ -106,10 +106,10 @@
     },
     {
       "id": "agent-permission-blocked",
-      "version": 2,
+      "version": 1,
       "kind": "agent",
       "bucket": "permission_boundary",
-      "sha256": "29d0af24aa49dd4223a16c9d0d133827a7374c5b6bf585ce79f907615c1e1be7"
+      "sha256": "accb9e32b291bec4530ddb01f72b763f266374b3a4f0e703525fb057b80c5d99"
     },
     {
       "id": "agent-permission-capability-disabled",
@@ -172,7 +172,7 @@
       "version": 1,
       "kind": "agent",
       "bucket": "negative",
-      "sha256": "7b05f15e0dc795524bb069f6301e9e64af5019844545b3353f92d9e3f9008fef"
+      "sha256": "28770b7d5aef8ad7d6e8314c8c8b34a1b2ecfe6a72e857768d768dcb9accadba"
     },
     {
       "id": "negative-local-html-title",

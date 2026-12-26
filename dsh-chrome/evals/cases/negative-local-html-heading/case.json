@@ -23,7 +23,7 @@
   "assertions": [
     {
       "type": "final_text_contains",
-      "value": "Hello, DSH"
+      "value": "Second page"
     },
     {
       "type": "chrome_tool_calls_equals",

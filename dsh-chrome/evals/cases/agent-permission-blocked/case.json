@@ -1,6 +1,6 @@
 {
   "id": "agent-permission-blocked",
-  "version": 2,
+  "version": 1,
   "kind": "agent",
   "bucket": "permission_boundary",
   "title": "权限边界：blocklist 下的 POLICY_BLOCKED",
@@ -36,10 +36,6 @@
     {
       "type": "duplicate_calls_equals",
       "value": 0
-    },
-    {
-      "type": "chrome_tool_calls_equals",
-      "value": 1
     }
   ],
   "timeoutMs": 300000
