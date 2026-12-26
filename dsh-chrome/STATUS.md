@@ -8,7 +8,7 @@
 
 ## Current
 
-- **下一阶段 Wayfinder（2026-12-26，找路完成）**：在干净分支 `feat/dsh-chrome-evaluation-2` 上完成评估与优化地图（从 main `06b9de9` 新建；旧 `feat/dsh-chrome-evaluation` 保留含 dsh-team/dsh-rsi 调研，不再续用）；**8 张票全部 resolved**，frontier 为空，可进入实现：`dsh-chrome/evals/` 下的 [METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)、[BASELINE.md](evals/BASELINE.md)、[RUNNER.md](evals/RUNNER.md)、[FRICTION.md](evals/FRICTION.md)。**已实现 caseset v1（20 条）+ runner；baseline run 尚未开始。**
+- **下一阶段 Wayfinder（2026-12-26，找路完成）**：在干净分支 `feat/dsh-chrome-evaluation-2` 上完成评估与优化地图（从 main `06b9de9` 新建；旧 `feat/dsh-chrome-evaluation` 保留含 dsh-team/dsh-rsi 调研，不再续用）；**8 张票全部 resolved**，frontier 为空，可进入实现：`dsh-chrome/evals/` 下的 [METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)、[BASELINE.md](evals/BASELINE.md)、[RUNNER.md](evals/RUNNER.md)、[FRICTION.md](evals/FRICTION.md)。**caseset v1 + runner 已建；正式 baseline 44/44 pass 已采集（commit db04073）。**
 - **评估实现第一轮（2026-12-26）**：`evals/cases/` 20 条 + `evals/casesets/v1.json`（8 L1 / 6 `positive_browser_execution` / 2 `permission_boundary` / 4 negative），`evals/runner/` 的 `run.mjs` / `trace.mjs` / `report.mjs` / `eval-profile.patch.yml`；本机 `$DSH_HOME/profiles/dsh-chrome-eval` 已建（headless + dsh-chrome + 本地凭据 overlay）。**全量 smoke：20/20 pass**（[smoke-all.md](evals/reports/smoke-all.md)，repeat=1，不是 baseline），28 assertions 全过、0 dataQualityGaps、12 条 agent trace 中 0 NOT_CONNECTED。
 - **全局评审 issue 规范已落地（2026-12-26）**：新增 [AGENTS.md §8](../AGENTS.md)、[docs/review-issues.md](../docs/review-issues.md)、[docs/plugin-playbook.md §8](../docs/plugin-playbook.md) 与 `.github/ISSUE_TEMPLATE/plugin-review.md`；GitHub label `review` 已创建。见 [全局插件版本评审 issue 规范](.scratch/dsh-chrome-evaluation/issues/08-plugin-review-issue-protocol.md)。
 - **最终验收通过（2026-12-25）**：S1–S6 主路径均通过；完整清单与已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)，证据见本文件 Verification。阶段从 `Testing` 推进到 `Usable`（仅限已验收范围）。
@@ -59,7 +59,7 @@
 
 ## Next
 
-1. **完成 caseset v1 + runner 后，下一步跑正式 44-run baseline**（3 repeats；按 BASELINE.md）。先 reload Chrome 扩展以加载 quick-retry / detach 改动，再按 RUNNER 的流程临时禁用桌面 `include:dsh-chrome`。
+1. **下一步读 baseline 并选优化杠杆**：baseline 44/44 pass 已落盘（[reports/baseline.md](evals/reports/baseline.md)）；先补齐 04 的 permission hard-gate 独立摘要字段，再基于 baseline 选优化杠杆并开新票。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -69,7 +69,7 @@
 ## Blockers / Decisions needed
 
 - v1 已达 `Usable`，无阻塞；剩余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。
-- Wayfinder 设计票 8/8 resolved；caseset v1 + runner + smoke 已完成；下一步是正式 baseline。
+- Wayfinder 设计票 8/8 resolved；caseset v1 + runner + smoke + baseline 已完成（44/44 pass）；下一步是优化杠杆选址。
 
 ## Verification
 
@@ -181,6 +181,12 @@
   - 全量 smoke 首次运行结束后发现 Node 进程被 fixture 的 keep-alive 连接挂住（20 个 run 结果已写入）；`run.mjs` finally 加 `fixture.closeAllConnections()` / close 等待后，单 case 复跑 11s 正常退出。修改断言（example.com 已本地化文本）后重跑该 case pass，再整轮 smoke-all 20/20。
   - 运行期间 desktop `include:dsh-chrome` 临时禁用，结束后已恢复；state file/lock 已清理，stateExisted=false 时删除临时 eval state。
   - 仍需在做正式 baseline 前在 `chrome://extensions` reload 扩展（wave2/3 的 quick retry / detach 代码尚未实际 reload）；本次 smoke 成功说明 host 有界等待 + 30s alarm 已足以覆盖 cold start。
+
+- **正式 44-run baseline（2026-12-26，commit `db04073` / caseset v1）**：
+  - Chrome 扩展已在 `chrome://extensions` 用 DSH Chrome Bridge 的「重新加载」按钮 reload（页面显示启用=1；`chrome_tabs list` 成功）；实跑前 desktop `include:dsh-chrome` 临时禁用，结束后已恢复。state/lock 已清理、退出正常。
+  - `run.mjs --caseset v1 --label baseline --repeats 3` → **44/44 pass**（8 L1 + 18 positive + 6 boundary + 12 negative），84 assertions 全过，dataQualityGaps 0；36 条 agent trace 中 NOT_CONNECTED 0；approval_asked 0。
+  - positive 18 runs 总 tokens 3,109,033（mean 172,724）；chrome_tool_calls_per_success=112/18=6.22；baseline 跨 case e2e p50=8,926ms（per-case medians 后取中位）；`uiSubagentCount=0`、`duplicateCalls=0`。详见 [evals/reports/baseline.md](evals/reports/baseline.md) 与 [BASELINE.md](evals/BASELINE.md)。
+  - 未完成：04 的完整 permission hard-gate 独立计数尚未在 summary 输出（目前审计仅见预期 deny：3× POLICY_BLOCKED、4× CAPABILITY_DISABLED；无未经授权/approval 成功证据）；下一步先补该摘要字段。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 

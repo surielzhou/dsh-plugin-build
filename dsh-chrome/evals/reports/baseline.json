@@ -1,0 +1,47 @@
+{
+  "label": "baseline",
+  "generatedAt": "2026-12-26T12:13:09.067Z",
+  "runs": 44,
+  "outcomes": {
+    "pass": 44,
+    "fail": 0,
+    "infra_error": 0
+  },
+  "byBucket": {
+    "positive_browser_execution": {
+      "total": 18,
+      "pass": 18,
+      "fail": 0,
+      "infra_error": 0
+    },
+    "permission_boundary": {
+      "total": 6,
+      "pass": 6,
+      "fail": 0,
+      "infra_error": 0
+    },
+    "l1_script": {
+      "total": 8,
+      "pass": 8,
+      "fail": 0,
+      "infra_error": 0
+    },
+    "negative": {
+      "total": 12,
+      "pass": 12,
+      "fail": 0,
+      "infra_error": 0
+    }
+  },
+  "agent": {
+    "totalTokens": 3860148,
+    "e2eMedianMs": 3962,
+    "e2eSamples": 36,
+    "agentRunsWithChromeCalls": 24,
+    "chromeToolCalls": 122
+  },
+  "assertions": 84,
+  "failedAssertions": 0,
+  "dataQualityGaps": 0,
+  "notes": []
+}

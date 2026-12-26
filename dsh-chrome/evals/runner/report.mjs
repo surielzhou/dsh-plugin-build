@@ -71,7 +71,7 @@ const lines = [
   '',
   ...Object.entries(report.byBucket).map(([b, v]) => `- ${b}: ${v.pass}/${v.total} pass`),
   '',
-  '## Agent-only smoke signals',
+  '## Agent-only aggregate (all buckets)',
   '',
   `- totalTokens: ${report.agent.totalTokens}`,
   `- e2e median: ${report.agent.e2eMedianMs} ms (n=${report.agent.e2eSamples})`,

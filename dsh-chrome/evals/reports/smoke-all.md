@@ -1,6 +1,6 @@
 # dsh-chrome eval report — smoke-all
 
-Generated: 2026-12-26T08:23:30.071Z
+Generated: 2026-12-26T12:13:09.151Z
 
 Runs: 20 — pass 20, fail 0, infra_error 0
 
@@ -11,7 +11,7 @@ Runs: 20 — pass 20, fail 0, infra_error 0
 - l1_script: 8/8 pass
 - negative: 4/4 pass
 
-## Agent-only smoke signals
+## Agent-only aggregate (all buckets)
 
 - totalTokens: 1327784
 - e2e median: 4172 ms (n=12)
