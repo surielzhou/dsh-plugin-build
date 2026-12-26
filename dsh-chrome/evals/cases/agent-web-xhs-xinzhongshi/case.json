@@ -1,6 +1,6 @@
 {
   "id": "agent-web-xhs-xinzhongshi",
-  "version": 1,
+  "version": 2,
   "kind": "agent",
   "bucket": "positive_browser_execution",
   "title": "真实站点：小红书搜索「新中式」",
@@ -32,6 +32,12 @@
     {
       "type": "text_contains",
       "value": "新中式"
+    },
+    {
+      "type": "final_text_contains_snapshot_link_title",
+      "value": {
+        "minLength": 6
+      }
     }
   ],
   "timeoutMs": 300000

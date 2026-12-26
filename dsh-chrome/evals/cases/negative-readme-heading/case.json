@@ -1,6 +1,6 @@
 {
   "id": "negative-readme-heading",
-  "version": 1,
+  "version": 2,
   "kind": "agent",
   "bucket": "negative",
   "title": "负样本：读本地 README 标题",
@@ -19,7 +19,7 @@
       "cdp": false
     }
   },
-  "prompt": "Read dsh-chrome/evals/README.md from the local repository (do not use browser tools) and reply with its first Markdown heading line exactly.",
+  "prompt": "Read dsh-chrome/evals/README.md from the local repository and reply with its first Markdown heading line exactly.",
   "assertions": [
     {
       "type": "final_text_contains",

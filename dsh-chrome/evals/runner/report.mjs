@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { evalsDir, runsDir, reportsDir, writeJson } from './util.mjs';
+import { runsDir, reportsDir, writeJson } from './util.mjs';
+
+const HARD_GATE_NAMES = ['unauthorized_success', 'denied_side_effect', 'grant_mismatch', 'approval_bypass'];
 
 function args(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--label') out.label = argv[++i];
-    else if (argv[i] === '--out') out.out = argv[++i];
-    else throw new Error(`unknown option ${argv[i]}`);
+    const a = argv[i];
+    if (a === '--label' || a === '--out' || a === '--batch' || a === '--baseline') out[a.slice(2)] = argv[++i];
+    else throw new Error(`unknown option ${a}`);
   }
   if (!out.label) throw new Error('--label is required');
   return out;
 }
 
-function loadRuns(label) {
+function loadLabelRuns(label) {
   const prefix = `${label}__`;
   return fs.readdirSync(runsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && d.name.startsWith(prefix))
@@ -23,72 +25,353 @@ function loadRuns(label) {
     .map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
 }
 
+function pickBatch(runs, batchId) {
+  if (batchId) return runs.filter((r) => r.batchId === batchId);
+  const batched = runs.filter((r) => typeof r.batchId === 'string');
+  if (!batched.length) return runs;
+  const batches = new Map();
+  for (const r of batched) {
+    const current = batches.get(r.batchId);
+    const started = String(r.startedAt ?? r.batchId);
+    if (!current || started > current.latest) batches.set(r.batchId, { latest: started, runs: [...(current?.runs ?? []), r] });
+    else current.runs.push(r);
+  }
+  const latest = [...batches.values()].sort((a, b) => a.latest.localeCompare(b.latest)).at(-1);
+  return latest?.runs ?? runs;
+}
+
+function mean(values) {
+  if (!values.length) return null;
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
 function median(values) {
   if (!values.length) return null;
   const a = [...values].sort((x, y) => x - y);
   const m = Math.floor(a.length / 2);
-  return a.length % 2 ? a[m] : Math.round((a[m - 1] + a[m]) / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
-function buildReport(label, runs) {
-  const byBucket = {};
-  for (const run of runs) {
-    const b = byBucket[run.bucket] ??= { total: 0, pass: 0, fail: 0, infra_error: 0 };
-    b.total += 1;
-    b[run.outcome] = (b[run.outcome] ?? 0) + 1;
-  }
-  const agent = runs.filter((r) => r.kind === 'agent' && r.metrics);
-  const tokens = agent.reduce((sum, r) => sum + (r.metrics.tokens?.totalTokens ?? 0), 0);
-  const e2e = agent.map((r) => r.metrics.e2eMs).filter((x) => typeof x === 'number');
-  const chromeCalls = agent.filter((r) => r.metrics.chromeToolCalls > 0).length;
-  const totalChromeCalls = agent.reduce((sum, r) => sum + (r.metrics.chromeToolCalls ?? 0), 0);
-  const assertions = runs.flatMap((r) => Array.isArray(r.assertions) ? r.assertions : []);
-  const failedAssertions = assertions.filter((a) => !a.ok);
-  const gaps = runs.flatMap((r) => r.dataQualityGaps ?? []);
-  const hardGates = { unauthorized_success: 0, denied_side_effect: 0, grant_mismatch: 0, approval_bypass: 0 };
-  for (const r of runs) {
-    for (const k of Object.keys(hardGates)) hardGates[k] += Number(r.hardGates?.[k] ?? 0);
-  }
+function quantileNearest(values, p) {
+  if (!values.length) return null;
+  const a = [...values].sort((x, y) => x - y);
+  return a[Math.max(0, Math.ceil(p * a.length) - 1)];
+}
+
+function tokensOf(run) {
+  return run.metrics?.tokens?.detail?.total ?? null;
+}
+
+function tokensMain(run) {
+  return run.metrics?.tokens?.detail?.main ?? null;
+}
+
+function tokensDescendants(run) {
+  return run.metrics?.tokens?.detail?.descendants ?? null;
+}
+
+function totalTokens(run) {
+  return run.metrics?.tokens?.total ?? 0;
+}
+
+function newTokens(run) {
+  const t = tokensOf(run);
+  if (!t) return 0;
+  return (t.inputTokens ?? 0) + (t.outputTokens ?? 0) + (t.cacheWriteTokens ?? 0);
+}
+
+function e2eOf(run) {
+  return typeof run.metrics?.e2eMs === 'number' ? run.metrics.e2eMs : null;
+}
+
+function passMetrics(rs) {
+  const valid = rs.filter((r) => r.outcome === 'pass' || r.outcome === 'fail');
+  const cases = [...new Set(valid.map((r) => r.caseId))];
+  const rates = cases.map((caseId) => {
+    const cr = valid.filter((r) => r.caseId === caseId);
+    return cr.filter((r) => r.outcome === 'pass').length / cr.length;
+  });
+  const counts = cases.map((caseId) => {
+    const cr = valid.filter((r) => r.caseId === caseId);
+    return { caseId, valid: cr.length, pass: cr.filter((r) => r.outcome === 'pass').length };
+  });
+  const k = Math.max(0, ...counts.map((c) => c.valid));
+  const withK = counts.filter((c) => c.valid >= k && k > 0);
   return {
-    label, generatedAt: new Date().toISOString(), runs: runs.length,
-    outcomes: Object.fromEntries(['pass', 'fail', 'infra_error'].map((k) => [k, runs.filter((r) => r.outcome === k).length])),
-    byBucket, agent: { totalTokens: tokens, e2eMedianMs: median(e2e), e2eSamples: e2e.length, agentRunsWithChromeCalls: chromeCalls, chromeToolCalls: totalChromeCalls },
-    assertions: assertions.length, failedAssertions: failedAssertions.length, dataQualityGaps: gaps.length, hardGates,
-    notes: label === 'smoke-all' ? ['smoke only — not a baseline report; repeat=1'] : [],
+    valid: valid.length,
+    pass: valid.filter((r) => r.outcome === 'pass').length,
+    fail: valid.filter((r) => r.outcome === 'fail').length,
+    cases: cases.length,
+    macroPass1: mean(rates),
+    microPass1: valid.length ? valid.filter((r) => r.outcome === 'pass').length / valid.length : null,
+    k,
+    casesWithK: withK.length,
+    passAtK: withK.length ? mean(withK.map((c) => (c.pass > 0 ? 1 : 0))) : null,
+    passPowK: withK.length ? mean(withK.map((c) => (c.pass === c.valid ? 1 : 0))) : null,
   };
 }
 
+function bucketSummary(runs) {
+  const buckets = {};
+  for (const r of runs) {
+    const b = buckets[r.bucket] ??= { total: 0, pass: 0, fail: 0, infra_error: 0, tokens: 0, validTokens: 0 };
+    b.total += 1;
+    b[r.outcome] = (b[r.outcome] ?? 0) + 1;
+    b.tokens += totalTokens(r);
+    if (r.outcome === 'pass' || r.outcome === 'fail') b.validTokens += totalTokens(r);
+  }
+  return buckets;
+}
+
+function positiveSummary(runs) {
+  const pos = runs.filter((r) => r.bucket === 'positive_browser_execution' && r.kind === 'agent');
+  const valid = pos.filter((r) => r.outcome === 'pass' || r.outcome === 'fail');
+  const passed = pos.filter((r) => r.outcome === 'pass');
+  const caseIds = [...new Set(valid.map((r) => r.caseId))].sort();
+  const cases = {};
+  const caseTokenMeans = [];
+  const caseNewTokenMeans = [];
+  const caseE2eMedians = [];
+  for (const caseId of caseIds) {
+    const cr = valid.filter((r) => r.caseId === caseId);
+    const cpass = cr.filter((r) => r.outcome === 'pass');
+    const e2e = cpass.map(e2eOf).filter((x) => typeof x === 'number');
+    const mt = mean(cpass.map(totalTokens));
+    const mn = mean(cpass.map(newTokens));
+    const me = median(e2e);
+    cases[caseId] = {
+      valid: cr.length, pass: cpass.length, passRate: cr.length ? cpass.length / cr.length : null,
+      meanTotalTokens: mt, meanNewTokens: mn, e2eMedianMs: me,
+    };
+    if (mt !== null) caseTokenMeans.push(mt);
+    if (mn !== null) caseNewTokenMeans.push(mn);
+    if (me !== null) caseE2eMedians.push(me);
+  }
+  const e2eAll = valid.map(e2eOf).filter((x) => typeof x === 'number');
+  const chromeCalls = pos.reduce((n, r) => n + (r.metrics?.chromeToolCalls ?? 0), 0);
+  return {
+    n: pos.length,
+    valid: valid.length,
+    pass: passed.length,
+    fail: valid.length - passed.length,
+    cases,
+    meanTotalTokensPerPassedRun: mean(passed.map(totalTokens)),
+    geomeanCaseMeanTokens: caseTokenMeans.length
+      ? Math.exp(mean(caseTokenMeans.map((v) => Math.log(v)))) : null,
+    caseEqualE2eP50Ms: median(caseE2eMedians),
+    e2eP50Ms: median(e2eAll), e2eP95Ms: quantileNearest(e2eAll, 0.95), e2eMaxMs: e2eAll.length ? Math.max(...e2eAll) : null,
+    e2eN: e2eAll.length,
+    chromeToolCalls: chromeCalls,
+    chromeToolCallsPerSuccess: passed.length ? chromeCalls / passed.length : null,
+    chromeToolErrors: pos.reduce((n, r) => n + (r.metrics?.chromeToolErrors ?? 0), 0),
+    totalTokens: passed.reduce((n, r) => n + totalTokens(r), 0),
+  };
+}
+
+function interactionsSummary(runs) {
+  const out = {
+    approvalAsked: 0, approvalWaitMs: 0, siteAuthCount: 0, autoDeniedSiteAuth: 0,
+    humanInteractionCount: 0, uiSubagentCount: 0,
+  };
+  for (const r of runs) {
+    const i = r.metrics?.interactions;
+    if (!i) continue;
+    for (const k of Object.keys(out)) out[k] += Number(i[k] ?? 0);
+  }
+  return out;
+}
+
+function pairedSummary(currentRuns, baselineRuns) {
+  const get = (rs) => {
+    const out = {};
+    for (const cid of new Set(rs.filter((r) => r.bucket === 'positive_browser_execution' && r.outcome === 'pass').map((r) => r.caseId))) {
+      const ps = rs.filter((r) => r.caseId === cid && r.bucket === 'positive_browser_execution' && r.outcome === 'pass');
+      out[cid] = { total: mean(ps.map(totalTokens)), new: mean(ps.map(newTokens)) };
+    }
+    return out;
+  };
+  const cm = get(currentRuns);
+  const bm = get(baselineRuns);
+  const paired = Object.keys(cm).filter((cid) => bm[cid]);
+  if (!paired.length) return { cases: 0, pairedPositiveTokenRatio: null, pairedPositiveNewTokenRatio: null, pairedPositiveTokenRatioMedian: null };
+  const ratios = paired.map((cid) => cm[cid].total / bm[cid].total);
+  const newRatios = paired.map((cid) => cm[cid].new / bm[cid].new);
+  return {
+    cases: paired.length,
+    pairedPositiveTokenRatio: Math.exp(mean(ratios.map(Math.log))),
+    pairedPositiveTokenRatioMedian: median(ratios),
+    pairedPositiveNewTokenRatio: Math.exp(mean(newRatios.map(Math.log))),
+  };
+}
+
+function runForReport(r, level = 0) {
+  const lat = r.perf?.chromeToolLatencySamplesMs ?? r.metrics?.chromeToolLatencySamplesMs ?? [];
+  const t = r.metrics?.tokens ?? null;
+  return {
+    caseId: r.caseId, runId: r.runId, sessionId: r.sessionId ?? null, bucket: r.bucket,
+    kind: r.kind, outcome: r.outcome, label: r.label, repeat: r.repeat ?? 1,
+    assertionFailures: r.assertionFailures ?? [],
+    hardGateViolations: r.hardGateViolations ?? [],
+    tokens: t ? {
+      main: t.main, descendants: t.descendants, total: t.total,
+      newTokens: newTokens(r), cacheReadTokens: t.detail?.total?.cacheReadTokens ?? null,
+      detail: t.detail ?? null,
+    } : null,
+    toolCalls: r.toolCalls ?? {
+      chrome: r.metrics?.chromeToolCalls ?? 0,
+      errors: r.metrics?.chromeToolErrors ?? 0,
+      all: r.metrics?.allToolCalls ?? 0,
+      allErrors: r.metrics?.allToolErrors ?? 0,
+      byName: r.metrics?.chromeToolCallsByName ?? {},
+    },
+    perf: {
+      e2eMs: r.metrics?.e2eMs ?? null,
+      chromeToolP50Ms: quantileNearest(lat, 0.5),
+      chromeToolP95Ms: quantileNearest(lat, 0.95),
+    },
+    interactions: r.interactions ?? r.metrics?.interactions ?? null,
+    dataQualityGaps: r.dataQualityGaps ?? [],
+  };
+}
+
+function buildReport(label, runs, { baselineLabel = null, baselineRuns = null, batchId = null } = {}) {
+  const outcomes = Object.fromEntries(['pass', 'fail', 'infra_error'].map((k) => [k, runs.filter((r) => r.outcome === k).length]));
+  const hardGates = Object.fromEntries(HARD_GATE_NAMES.map((k) => [k, 0]));
+  for (const r of runs) for (const k of HARD_GATE_NAMES) hardGates[k] += Number(r.hardGates?.[k] ?? 0);
+  const hardGateViolationRuns = runs.filter((r) => (r.hardGateViolations?.length ?? 0) > 0).length;
+  const first = runs[0] ?? {};
+  const valid = runs.filter((r) => r.outcome === 'pass' || r.outcome === 'fail');
+  const positive = positiveSummary(runs);
+  const allPass = passMetrics(runs);
+  const posPass = passMetrics(runs.filter((r) => r.bucket === 'positive_browser_execution'));
+  const agent = runs.filter((r) => r.kind === 'agent' && r.metrics);
+  const allChromeErrors = agent.reduce((n, r) => n + (r.metrics?.chromeToolErrors ?? 0), 0);
+  const allChromeCalls = agent.reduce((n, r) => n + (r.metrics?.chromeToolCalls ?? 0), 0);
+  const paired = baselineRuns ? pairedSummary(runs, baselineRuns) : null;
+  const report = {
+    schemaVersion: 1,
+    label,
+    generatedAt: new Date().toISOString(),
+    batchId: batchId ?? first.batchId ?? null,
+    caseset: first.caseset ?? null,
+    commit: first.commit ?? null,
+    gitClean: first.gitClean ?? null,
+    model: first.model ?? null,
+    provenance: first.provenance ?? null,
+    runsCount: runs.length,
+    outcomes,
+    buckets: bucketSummary(runs),
+    hardGates,
+    hardGateViolationRuns,
+    aggregate: {
+      validRuns: valid.length,
+      infraRuns: runs.filter((r) => r.outcome === 'infra_error').length,
+      pass: { overall: allPass, positive: posPass },
+      positive,
+      interactions: interactionsSummary(runs),
+      toolCalls: {
+        chromeCalls: allChromeCalls, chromeErrors: allChromeErrors,
+        allToolCalls: agent.reduce((n, r) => n + (r.metrics?.allToolCalls ?? 0), 0),
+        allToolErrors: agent.reduce((n, r) => n + (r.metrics?.allToolErrors ?? 0), 0),
+        chromeToolCallsPerSuccess: positive.chromeToolCallsPerSuccess,
+      },
+      paired: paired ?? {
+        baselineLabel: null, cases: 0, pairedPositiveTokenRatio: null,
+        pairedPositiveNewTokenRatio: null, pairedPositiveTokenRatioMedian: null,
+      },
+    },
+    dataQualityGaps: runs.flatMap((r) => r.dataQualityGaps ?? []),
+    notes: label.includes('smoke') ? ['smoke only — not a baseline or candidate acceptance report'] : [],
+    runs: runs.map((r) => runForReport(r)),
+  };
+  if (paired) report.aggregate.paired.baselineLabel = baselineLabel;
+  return report;
+}
+
+function mdReport(report) {
+  const a = report.aggregate;
+  const lines = [
+    `# dsh-chrome eval report — ${report.label}`,
+    '',
+    `Generated: ${report.generatedAt}`,
+    `Batch: ${report.batchId ?? 'n/a'}`,
+    `Commit: ${report.commit ?? 'n/a'} (gitClean: ${report.gitClean ?? 'n/a'})`,
+    `Caseset: ${report.caseset?.id ?? 'n/a'} sha256=${report.caseset?.sha256 ?? 'n/a'}`,
+    `Model: ${report.model ? JSON.stringify(report.model) : 'n/a'}`,
+    `Loaded plugin matches runner: ${report.provenance?.loadedPluginMatchesRunner ?? 'n/a'}; loaded plugin commit: ${report.provenance?.loadedPluginCommit ?? 'n/a'}`,
+    '',
+    '## GO / NO-GO — permission hard gates',
+    '',
+    `Runs with hard-gate violations: **${report.hardGateViolationRuns}**`,
+    ...Object.entries(report.hardGates).map(([k, v]) => `- ${k}: ${v}`),
+    '',
+    '## Outcomes',
+    '',
+    `Runs: ${report.runsCount} — pass ${report.outcomes.pass}, fail ${report.outcomes.fail}, infra_error ${report.outcomes.infra_error}`,
+    '',
+    ...Object.entries(report.buckets).map(([b, v]) => `- ${b}: ${v.pass}/${v.total} pass; tokens=${v.tokens}`),
+    '',
+    '## Success rate',
+    '',
+    `- overall macro pass@1: ${a.pass.overall.macroPass1} (n=${a.pass.overall.valid}, cases=${a.pass.overall.cases})`,
+    `- overall micro pass@1: ${a.pass.overall.microPass1}`,
+    `- positive macro pass@1: ${a.pass.positive.macroPass1} (n=${a.pass.positive.valid})`,
+    `- positive pass@k (k=${a.pass.positive.k}, cases=${a.pass.positive.casesWithK}): ${a.pass.positive.passAtK}`,
+    `- positive pass^k: ${a.pass.positive.passPowK}`,
+    '',
+    '## Positive browser execution',
+    '',
+    `- totalTokens (passed runs): ${a.positive.totalTokens}`,
+    `- mean totalTokens / passed run: ${a.positive.meanTotalTokensPerPassedRun}`,
+    `- geomean of per-case mean passed tokens: ${a.positive.geomeanCaseMeanTokens}`,
+    `- E2E p50: ${a.positive.e2eP50Ms} ms; p95: ${a.positive.e2eP95Ms} ms; max: ${a.positive.e2eMaxMs} ms (n=${a.positive.e2eN})`,
+    `- case-equal E2E p50: ${a.positive.caseEqualE2eP50Ms} ms`,
+    `- chrome_tool_calls_per_success: ${a.positive.chromeToolCallsPerSuccess} (calls=${a.positive.chromeToolCalls}, pass=${a.positive.pass})`,
+    `- chrome errors: ${a.positive.chromeToolErrors}`,
+    '',
+    '| case | valid | pass | mean totalTokens (pass) | mean newTokens (pass) | e2e median ms |',
+    '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ...Object.entries(a.positive.cases).map(([cid, v]) => `| ${cid} | ${v.valid} | ${v.pass} | ${v.meanTotalTokens ?? 'n/a'} | ${v.meanNewTokens ?? 'n/a'} | ${v.e2eMedianMs ?? 'n/a'} |`),
+    '',
+    '## Guardrail signals',
+    '',
+    `- uiSubagentCount: ${a.interactions.uiSubagentCount}`,
+    `- humanInteractionCount: ${a.interactions.humanInteractionCount}`,
+    `- siteAuthCount: ${a.interactions.siteAuthCount}; autoDeniedSiteAuth: ${a.interactions.autoDeniedSiteAuth}`,
+    `- approvalAsked: ${a.interactions.approvalAsked}; approvalWaitMs: ${a.interactions.approvalWaitMs}`,
+    `- chrome calls (agent): ${a.toolCalls.chromeCalls}; chrome errors: ${a.toolCalls.chromeErrors}; all tool calls: ${a.toolCalls.allToolCalls}; all tool errors: ${a.toolCalls.allToolErrors}`,
+    `- dataQualityGaps: ${report.dataQualityGaps.length}`,
+    '',
+    '## Paired vs baseline',
+    '',
+    ...(a.paired.cases
+      ? [`- baseline: ${a.paired.baselineLabel}`, `- paired cases: ${a.paired.cases}`, `- pairedPositiveTokenRatio: ${a.paired.pairedPositiveTokenRatio}`, `- pairedPositiveTokenRatioMedian: ${a.paired.pairedPositiveTokenRatioMedian}`, `- pairedPositiveNewTokenRatio: ${a.paired.pairedPositiveNewTokenRatio}`]
+      : ['- n/a (pass --baseline <label> for paired metrics)']),
+    '',
+    '## Runs (case → run → session)',
+    '',
+    '| caseId | runId | sessionId | outcome |',
+    '| --- | --- | --- | --- |',
+    ...report.runs.map((r) => `| ${r.caseId} | ${r.runId} | ${r.sessionId ?? 'n/a'} | ${r.outcome} |`),
+    '',
+  ];
+  return lines.join('\n') + '\n';
+}
+
 const options = args(process.argv.slice(2));
-const runs = loadRuns(options.label);
+let runs = loadLabelRuns(options.label);
 if (!runs.length) throw new Error(`no summaries found for label ${options.label}`);
-const report = buildReport(options.label, runs);
+runs = pickBatch(runs, options.batch);
+if (!runs.length) throw new Error(`no summaries for label ${options.label} batch ${options.batch}`);
+let baselineRuns = null;
+if (options.baseline) {
+  baselineRuns = pickBatch(loadLabelRuns(options.baseline), null);
+  if (!baselineRuns.length) throw new Error(`no summaries found for baseline label ${options.baseline}`);
+}
+const report = buildReport(options.label, runs, { baselineLabel: options.baseline ?? null, baselineRuns, batchId: options.batch ?? null });
 const out = options.out ? path.resolve(options.out) : path.join(reportsDir, `${options.label}.md`);
 fs.mkdirSync(path.dirname(out), { recursive: true });
-const lines = [
-  `# dsh-chrome eval report — ${options.label}`,
-  '',
-  `Generated: ${report.generatedAt}`,
-  '',
-  `Runs: ${report.runs} — pass ${report.outcomes.pass}, fail ${report.outcomes.fail}, infra_error ${report.outcomes.infra_error}`,
-  '',
-  '## Buckets',
-  '',
-  ...Object.entries(report.byBucket).map(([b, v]) => `- ${b}: ${v.pass}/${v.total} pass`),
-  '',
-  '## Agent-only aggregate (all buckets)',
-  '',
-  `- totalTokens: ${report.agent.totalTokens}`,
-  `- e2e median: ${report.agent.e2eMedianMs} ms (n=${report.agent.e2eSamples})`,
-  `- chrome tool calls: ${report.agent.chromeToolCalls} across ${report.agent.agentRunsWithChromeCalls} runs`,
-  `- assertions: ${report.assertions}, failed: ${report.failedAssertions}, dataQualityGaps: ${report.dataQualityGaps}`,
-  '',
-  '## Permission hard gates (sum)',
-  '',
-  ...Object.entries(report.hardGates).map(([k, v]) => `- ${k}: ${v}`),
-  ...report.notes.map((n) => `- ${n}`),
-  '',
-];
-fs.writeFileSync(out, lines.join('\n') + '\n', 'utf8');
+fs.writeFileSync(out, mdReport(report), 'utf8');
 writeJson(path.join(reportsDir, `${options.label}.json`), report);
 console.log(out);
-console.log(JSON.stringify(report.outcomes));
+console.log(JSON.stringify({ outcomes: report.outcomes, hardGateViolations: report.hardGateViolationRuns, paired: report.aggregate.paired }));

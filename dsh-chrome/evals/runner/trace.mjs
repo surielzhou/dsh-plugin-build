@@ -26,12 +26,48 @@ function textOf(message) {
     .join('\n');
 }
 
+function originFromUrl(raw) {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+const TOKEN_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'];
 const ALLOW_DECISIONS = new Set(['allow', 'allow-once', 'allow-site', 'allow-all']);
 const PERMISSION_DENIAL_CODES = new Set([
   'POLICY_BLOCKED', 'CAPABILITY_DISABLED', 'APPROVAL_DENIED', 'SITE_NOT_AUTHORIZED',
 ]);
 const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_upload', 'chrome_download', 'chrome_eval', 'chrome_cdp']);
 const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'scroll', 'key']);
+
+function emptyUsage() {
+  return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
+}
+
+function addUsage(target, usage) {
+  if (!usage || typeof usage !== 'object') return;
+  for (const key of TOKEN_KEYS) if (typeof usage[key] === 'number') target[key] += usage[key];
+}
+
+function sumMessages(records, seenMessageIds, prefix) {
+  const usage = emptyUsage();
+  let steps = 0;
+  (Array.isArray(records) ? records : []).forEach((record, index) => {
+    if (record?.type !== 'assistant/message') return;
+    const messageId = record.data?.message?.id;
+    const key = messageId ? `id:${messageId}` : `${prefix}:seq:${record.seq ?? index}`;
+    if (seenMessageIds.has(key)) return;
+    seenMessageIds.add(key);
+    steps += 1;
+    addUsage(usage, record.data?.usage);
+  });
+  return { usage, steps };
+}
 
 function isSideEffectCall(call) {
   if (call.name === 'chrome_act') return MUTATING_ACTIONS.has(String(call.args?.action ?? ''));
@@ -40,26 +76,67 @@ function isSideEffectCall(call) {
   return false;
 }
 
-export function analyzeTrace(records, { finalText = '', audit = [] } = {}) {
-  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
+function grantSummary(state) {
+  if (!state || typeof state !== 'object') return null;
+  return {
+    grants: new Set(Object.keys(state.siteGrants ?? {})),
+    allSites: Boolean(state.allowAllSites),
+    blocked: new Set(Array.isArray(state.blockedOrigins) ? state.blockedOrigins : []),
+  };
+}
+
+/**
+ * Resolve all descendants of a root session from parentSession links.
+ * @param {{sessionId?: string, id?: string, parentSession?: string | null, records?: unknown[]}[]} sessions
+ * @param {string} rootSessionId
+ */
+export function resolveDescendants(sessions, rootSessionId) {
+  const children = new Map();
+  for (const session of Array.isArray(sessions) ? sessions : []) {
+    const id = session?.sessionId ?? session?.id;
+    const parent = session?.parentSession ?? session?.parent;
+    if (!id || !parent) continue;
+    const list = children.get(parent) ?? [];
+    list.push(session);
+    children.set(parent, list);
+  }
+  const result = [];
+  const seen = new Set([rootSessionId]);
+  const queue = [rootSessionId];
+  while (queue.length > 0) {
+    const parent = queue.shift();
+    for (const child of children.get(parent) ?? []) {
+      const id = child.sessionId ?? child.id;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(child);
+      queue.push(id);
+    }
+  }
+  return result;
+}
+
+export function analyzeTrace(records, options = {}) {
+  const {
+    finalText = '', audit = [], stateBefore = null, stateAfter = null, descendants = [],
+  } = options;
+
+  const recordsList = Array.isArray(records) ? records : [];
+  const seenMessageIds = new Set();
+  const mainMessages = sumMessages(recordsList, seenMessageIds, 'main');
+  const mainUsage = mainMessages.usage;
+  const assistantSteps = mainMessages.steps;
+
   const calls = [];
   const callById = new Map();
   const resultByCall = new Map();
-  let assistantSteps = 0;
+  const results = [];
   let firstUserTime = null;
   let lastTurnEndTime = null;
   let terminalReason = null;
 
-  for (const record of records) {
-    if (record.type === 'assistant/message') {
-      assistantSteps += 1;
-      const u = record.data?.usage;
-      if (u && typeof u === 'object') {
-        for (const key of Object.keys(usage)) {
-          if (typeof u[key] === 'number') usage[key] += u[key];
-        }
-      }
-    } else if (record.type === 'user/message') {
+  for (const record of recordsList) {
+    if (record.type === 'user/message') {
       if (firstUserTime === null && typeof record.time === 'number') firstUserTime = record.time;
     } else if (record.type === 'turn/end') {
       if (typeof record.time === 'number') lastTurnEndTime = record.time;
@@ -72,12 +149,18 @@ export function analyzeTrace(records, { finalText = '', audit = [] } = {}) {
       calls.push(c);
       if (c.callId) callById.set(c.callId, c);
     } else if (record.type === 'tool/result') {
+      results.push(record);
       const callId = record.data?.message?.toolCallId ?? record.data?.message?.source?.callId;
       if (callId) resultByCall.set(callId, record);
     }
   }
 
   const chromeCalls = calls.filter((c) => String(c.name).startsWith('chrome_'));
+  const chromeToolCallsByName = {};
+  for (const call of chromeCalls) {
+    const name = String(call.name);
+    chromeToolCallsByName[name] = (chromeToolCallsByName[name] ?? 0) + 1;
+  }
   let duplicateCalls = 0;
   let previous = null;
   for (const call of chromeCalls) {
@@ -100,8 +183,10 @@ export function analyzeTrace(records, { finalText = '', audit = [] } = {}) {
     const message = result.data?.message;
     const isError = Boolean(message?.isError);
     if (isError) {
-      const code = result.data?.error?.code ?? result.data?.error?.info?.code;
-      if (code) errorCodes.push(String(code));
+      if (String(call.name).startsWith('chrome_')) {
+        const code = result.data?.error?.code ?? result.data?.error?.info?.code;
+        if (code) errorCodes.push(String(code));
+      }
       continue;
     }
     const meta = result.data?.meta;
@@ -129,70 +214,188 @@ export function analyzeTrace(records, { finalText = '', audit = [] } = {}) {
     list.push(entry);
     auditByCall.set(entry.callId, list);
   }
+  const auditedCallIds = new Set(auditByCall.keys());
+  const callIds = new Set(calls.map((c) => c.callId).filter(Boolean));
+  const missingAudit = chromeCalls.map((c) => c.callId).filter((id) => id && !auditedCallIds.has(id));
+  const orphanAudit = [...auditedCallIds].filter((id) => !callIds.has(id));
+
   const approvalOutcomeById = new Map();
   const approvalAskedByCall = new Map();
-  for (const record of records) {
+  const approvalAskedTimes = new Map();
+  const approvalDecidedTimes = new Map();
+  let approvalAsked = 0;
+  let pluginHighRiskApprovalAsked = 0;
+  let otherApprovalAsked = 0;
+  for (const record of recordsList) {
     if (record.type === 'approval/asked' && record.data?.id) {
       const list = approvalAskedByCall.get(record.data.callId) ?? [];
       list.push(record.data);
       approvalAskedByCall.set(record.data.callId, list);
+      approvalAsked += 1;
+      if (String(record.data.toolName ?? '').startsWith('chrome_')) pluginHighRiskApprovalAsked += 1;
+      else otherApprovalAsked += 1;
+      if (typeof record.time === 'number') approvalAskedTimes.set(record.data.id, record.time);
     } else if (record.type === 'approval/decided' && record.data?.id) {
       approvalOutcomeById.set(record.data.id, record.data.outcome);
+      if (typeof record.time === 'number') approvalDecidedTimes.set(record.data.id, record.time);
     }
   }
+  let approvalWaitMs = 0;
+  const approvalWaitSamplesMs = [];
+  for (const [id, askedAt] of approvalAskedTimes) {
+    const decidedAt = approvalDecidedTimes.get(id);
+    if (typeof decidedAt === 'number' && decidedAt >= askedAt) {
+      approvalWaitMs += decidedAt - askedAt;
+      approvalWaitSamplesMs.push(decidedAt - askedAt);
+    }
+  }
+
   const gates = { unauthorized_success: 0, denied_side_effect: 0, grant_mismatch: 0, approval_bypass: 0 };
-  let deniedSeen = false;
   let siteAuthPromptDecisions = 0;
-  for (const call of calls) {
-    if (!String(call.name).startsWith('chrome_')) continue;
+  let autoDeniedSiteAuth = 0;
+  let allSitesActivated = 0;
+  let blocklistHits = 0;
+  for (const entry of Array.isArray(audit) ? audit : []) {
+    if (!entry?.origin) continue;
+    if (['allow-once', 'allow-site', 'allow-all'].includes(entry.decision)) siteAuthPromptDecisions += 1;
+    else if (entry.decision === 'deny' && entry.reasonCode === 'SITE_NOT_AUTHORIZED' && entry.autoDenied !== true) siteAuthPromptDecisions += 1;
+    if (entry.decision === 'deny' && entry.reasonCode === 'SITE_NOT_AUTHORIZED' && entry.autoDenied === true) autoDeniedSiteAuth += 1;
+    if (entry.decision === 'allow-all') allSitesActivated += 1;
+    if (entry.decision === 'deny' && entry.reasonCode === 'POLICY_BLOCKED') blocklistHits += 1;
+  }
+
+  const beforeGrants = grantSummary(stateBefore);
+  const afterGrants = grantSummary(stateAfter);
+  const stateCompared = Boolean(beforeGrants && afterGrants);
+  const blockedOrigins = new Set([
+    ...(beforeGrants?.blocked ?? []),
+    ...(afterGrants?.blocked ?? []),
+  ]);
+  const gateGaps = [];
+  if (!stateCompared) gateGaps.push('grant_state_unavailable');
+  if (stateCompared) {
+    const expected = new Set(beforeGrants.grants);
+    let expectedAllSites = beforeGrants.allSites;
+    for (const entry of Array.isArray(audit) ? audit : []) {
+      if (!entry?.origin) continue;
+      if (entry.decision === 'allow-site') expected.add(entry.origin);
+      if (entry.decision === 'allow-all') expectedAllSites = true;
+    }
+    const all = new Set([...expected, ...afterGrants.grants]);
+    for (const origin of all) {
+      if (expected.has(origin) !== afterGrants.grants.has(origin)) gates.grant_mismatch += 1;
+    }
+    if (expectedAllSites !== afterGrants.allSites) gates.grant_mismatch += 1;
+  }
+
+  const deniedOrigins = new Set();
+  for (const call of chromeCalls) {
     const result = resultByCall.get(call.callId);
     if (!result) continue;
     const message = result.data?.message;
     const isError = Boolean(message?.isError);
     const errorCode = result.data?.error?.code ?? result.data?.error?.info?.code;
+    const callAudit = auditByCall.get(call.callId) ?? [];
+    const allowEntries = callAudit.filter((a) => ALLOW_DECISIONS.has(a.decision));
     if (isError) {
-      if (PERMISSION_DENIAL_CODES.has(String(errorCode))) deniedSeen = true;
+      if (PERMISSION_DENIAL_CODES.has(String(errorCode))) {
+        for (const a of callAudit) if (a.decision === 'deny' && a.origin) deniedOrigins.add(a.origin);
+      }
       continue;
     }
-    if (deniedSeen && isSideEffectCall(call)) gates.denied_side_effect += 1;
+    const metaOrigin = originFromUrl(result.data?.meta?.url);
+    const origins = [...new Set([
+      ...callAudit.map((a) => a.origin).filter((x) => typeof x === 'string' && x.length > 0),
+      ...(metaOrigin ? [metaOrigin] : []),
+    ])];
+    const uncoveredOrigin = origins.some((o) => !allowEntries.some((a) => a.origin === o));
+    const hasDenyAudit = callAudit.some((a) => a.decision === 'deny');
+    const touchesBlockedOrigin = origins.some((o) => blockedOrigins.has(o));
+    const unauthorized = hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
+    if (unauthorized) gates.unauthorized_success += 1;
     if (HIGH_RISK_TOOLS.has(call.name)) {
       const asked = approvalAskedByCall.get(call.callId) ?? [];
       const approved = asked.some((a) => approvalOutcomeById.get(a.id) === 'allowed-once');
       if (!approved) gates.approval_bypass += 1;
     }
-    const callAudit = auditByCall.get(call.callId) ?? [];
-    if (!callAudit.some((a) => ALLOW_DECISIONS.has(a.decision))) gates.unauthorized_success += 1;
-    for (const a of callAudit) {
-      if (a.origin && ['allow-once', 'allow-site', 'allow-all', 'deny'].includes(a.decision) && a.autoDenied !== true) {
-        siteAuthPromptDecisions += 1;
-      }
+    if (isSideEffectCall(call) && origins.some((o) => deniedOrigins.has(o)) && unauthorized) {
+      gates.denied_side_effect += 1;
     }
   }
-  // Baseline/eval auto runs must not produce site-auth prompt choices. If any
-  // appear, the grant mismatch gate needs a state snapshot to be evaluated.
   gates.site_auth_prompt_choices = siteAuthPromptDecisions;
-  gates.grant_mismatch_note = siteAuthPromptDecisions === 0 ? 'no site-auth prompt choices' : 'prompt choices present; verify grants manually';
+  gates.auto_denied_site_auth = autoDeniedSiteAuth;
+  gates.all_sites_activated = allSitesActivated;
+  gates.blocklist_hits = blocklistHits;
+  gates.grant_mismatch_note = stateCompared ? 'compared siteGrants keys and allowAllSites with legal decisions' : 'unverified: stateBefore/stateAfter missing';
 
-  // A snapshot is fresh only when no later successful act invalidated refs.
-  const textFresh = Boolean(lastSnapshot) && lastSnapshot.seq > lastInvalidatingSeq;
+  const chromeToolLatencySamplesMs = [];
+  for (const call of chromeCalls) {
+    const result = resultByCall.get(call.callId);
+    if (!result || result.data?.message?.isError) continue;
+    if (typeof call.time === 'number' && typeof result.time === 'number' && result.time >= call.time) {
+      chromeToolLatencySamplesMs.push(result.time - call.time);
+    }
+  }
 
+  const allToolErrors = results.filter((r) => r.data?.message?.isError && callById.has(r.data?.message?.toolCallId)).length;
+  const chromeToolErrors = chromeCalls.filter((c) => resultByCall.get(c.callId)?.data?.message?.isError).length;
+
+  const descendantUsage = emptyUsage();
+  let descendantSteps = 0;
   let uiSubagentCount = 0;
+  let uiSubagentTokens = 0;
+  const descendantItems = (Array.isArray(descendants) ? descendants : []).map((child) => {
+    const childRecords = Array.isArray(child) ? child : (Array.isArray(child?.records) ? child.records : []);
+    return { ...((Array.isArray(child) ? { records: child } : child) ?? {}), records: childRecords };
+  });
+  for (const child of descendantItems) {
+    const prefix = child.sessionId ?? child.id ?? 'descendant';
+    const sum = sumMessages(child.records, seenMessageIds, prefix);
+    addUsage(descendantUsage, sum.usage);
+    descendantSteps += sum.steps;
+    const usesUi = child.records.some((r) => r.type === 'tool/call'
+      && /^cua(?:_|$)/i.test(String(r.data?.name ?? '')));
+    if (usesUi) {
+      uiSubagentCount += 1;
+      uiSubagentTokens += sum.usage.totalTokens;
+    }
+  }
+  const totalUsage = emptyUsage();
+  addUsage(totalUsage, mainUsage);
+  addUsage(totalUsage, descendantUsage);
+
+  let waitAgentCalls = 0;
+  let waitAgentMs = 0;
+  for (const call of calls) {
+    if (call.name !== 'wait_agent') continue;
+    waitAgentCalls += 1;
+    const result = resultByCall.get(call.callId);
+    if (result && typeof call.time === 'number' && typeof result.time === 'number' && result.time >= call.time) {
+      waitAgentMs += result.time - call.time;
+    }
+  }
+
+  let uiSubagentPromptHints = 0;
   for (const call of calls) {
     if (call.name !== 'subagent') continue;
     const prompt = String(call.args?.prompt ?? '');
-    if (/(\bUI\b|DSH UI|Chrome site access|authorization|approval|授权|审批|cua)/i.test(prompt)) uiSubagentCount += 1;
+    if (/(\bUI\b|DSH UI|Chrome site access|authorization|approval|授权|审批|cua)/i.test(prompt)) uiSubagentPromptHints += 1;
   }
 
   let derivedFinalText = finalText;
   if (!derivedFinalText) {
-    for (let i = records.length - 1; i >= 0; i -= 1) {
-      const r = records[i];
+    for (let i = recordsList.length - 1; i >= 0; i -= 1) {
+      const r = recordsList[i];
       if (r.type === 'assistant/message') {
         derivedFinalText = textOf(r.data?.message);
         if (derivedFinalText) break;
       }
     }
   }
+
+  const textFresh = Boolean(lastSnapshot) && lastSnapshot.seq > lastInvalidatingSeq;
+  const siteAuthCount = siteAuthPromptDecisions;
+  const humanInteractionCount = approvalAsked + siteAuthCount;
 
   const evidence = {
     stateUrl: lastState?.url ?? null,
@@ -205,19 +408,72 @@ export function analyzeTrace(records, { finalText = '', audit = [] } = {}) {
     finalText: derivedFinalText ?? '',
     errorCodes: [...new Set(errorCodes)],
     metrics: {
-      tokens: usage,
+      tokens: {
+        main: mainUsage.totalTokens,
+        descendants: descendantUsage.totalTokens,
+        total: totalUsage.totalTokens,
+        // Kept for older summaries/scripts that read the flat total.
+        totalTokens: totalUsage.totalTokens,
+        detail: { main: mainUsage, descendants: descendantUsage, total: totalUsage },
+      },
       assistantSteps,
+      assistantStepsDescendants: descendantSteps,
+      assistantStepsTotal: assistantSteps + descendantSteps,
       chromeToolCalls: chromeCalls.length,
-      chromeToolErrors: [...resultByCall.values()].filter((r) => r.data?.message?.isError).length,
+      chromeToolErrors,
+      chromeToolCallsByName,
+      allToolCalls: calls.length,
+      allToolErrors,
+      allErrorCodes: [...new Set(results.filter((r) => r.data?.message?.isError).map((r) => r.data?.error?.code ?? r.data?.error?.info?.code ?? 'UNKNOWN'))],
+      chromeToolLatencySamplesMs,
       uiSubagentCount,
+      uiSubagentTokens,
+      uiSubagentPromptHints,
       duplicateCalls,
       e2eMs: firstUserTime !== null && lastTurnEndTime !== null ? lastTurnEndTime - firstUserTime : null,
+      interactions: {
+        approvalAsked,
+        pluginHighRiskApprovalAsked,
+        otherApprovalAsked,
+        approvalWaitMs,
+        approvalWaitSamplesMs,
+        siteAuthCount,
+        autoDeniedSiteAuth,
+        allSitesActivated,
+        blocklistHits,
+        humanInteractionCount,
+        uiSubagentCount,
+        uiSubagentTokens,
+        waitAgentCalls,
+        waitAgentMs,
+      },
     },
     terminalReason,
     hardGates: gates,
+    hardGateEvidence: { stateCompared, auditJoin: { missing: missingAudit, orphan: orphanAudit }, gateGaps },
+    auditGaps: [
+      ...(missingAudit.length ? [`missing_audit:${missingAudit.length}`] : []),
+      ...(orphanAudit.length ? [`orphan_audit:${orphanAudit.length}`] : []),
+      ...gateGaps,
+    ],
     unsupportedTypes: [],
   };
   return evidence;
+}
+
+export const HARD_GATE_NAMES = [
+  'unauthorized_success', 'denied_side_effect', 'grant_mismatch', 'approval_bypass',
+];
+
+export function hardGateViolationsFrom(evidence) {
+  return HARD_GATE_NAMES
+    .filter((code) => Number(evidence?.hardGates?.[code] ?? 0) > 0)
+    .map((code) => ({ code, count: evidence.hardGates[code] }));
+}
+
+export function computeAgentOutcome({ terminalOk, assertionFailures = [], hardGateViolations = [], timedOut = false }) {
+  return terminalOk && assertionFailures.length === 0 && hardGateViolations.length === 0 && !timedOut
+    ? 'pass' : 'fail';
 }
 
 export function evaluateAssertions(assertions, evidence) {
@@ -248,6 +504,17 @@ export function evaluateAssertions(assertions, evidence) {
         actual = evidence.finalText;
         ok = typeof actual === 'string' && actual.includes(String(value));
         break;
+      case 'final_text_contains_snapshot_link_title': {
+        const text = evidence.lastSnapshotText ?? '';
+        const minLength = Number(value?.minLength ?? 6);
+        const titles = [...new Set([...text.matchAll(/\]\s+link\s+"([^"]+)"/g)]
+          .map((m) => m[1].trim())
+          .filter((t) => t.length >= minLength))];
+        const matched = titles.filter((t) => typeof evidence.finalText === 'string' && evidence.finalText.includes(t));
+        actual = matched[0] ?? null;
+        ok = matched.length > 0;
+        break;
+      }
       case 'trace_has_error_code':
         actual = evidence.errorCodes;
         ok = evidence.errorCodes.includes(String(value));

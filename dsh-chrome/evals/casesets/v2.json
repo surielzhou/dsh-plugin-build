@@ -1,0 +1,185 @@
+{
+  "id": "v2",
+  "version": 2,
+  "createdAt": "2026-12-26",
+  "algorithm": "sha256",
+  "target": "case.json",
+  "parent": "v1",
+  "cases": [
+    {
+      "id": "l1-snapshot-and-sites",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "f5cbbae20e79e98be845df6644e6adb9159a2c39f38988dc22bab1f087305dc3"
+    },
+    {
+      "id": "l1-act-helpers",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "68e856fa6540c93e04e2a8d43c7c0b71e139c412b25af7700e31aa5cf56aa63e"
+    },
+    {
+      "id": "l1-m3-helpers",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "a0d79283e6647117b488de777b9d0ba9bbc22916fb470b6f8bbd1550885641c8"
+    },
+    {
+      "id": "l1-bridge-roundtrip",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "fa6e9c49f4d7304b3123d0d728d3d8136ace1943e244ca6e10aed9c819692cbb"
+    },
+    {
+      "id": "l1-tab-queue",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "a84d6dcf1e99b49f983ef91e842b833bd55cae69fea7aff4aea2b1f18c0b8a59"
+    },
+    {
+      "id": "l1-lifecycle-contract",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "97839f007f431aaaf8b1c8b13a9a670a5967d47a6def4009c072d49a516e5a35"
+    },
+    {
+      "id": "l1-debugger-lifecycle-contract",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "27f741d1e0182747802f77190d2101b7800f1ac864af79ca09e1037c8bbb6ccc"
+    },
+    {
+      "id": "l1-presentation-meta",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "16a9619579e9e01f99571d893acc08c174076222b59894136f3236d066adc907"
+    },
+    {
+      "id": "agent-fixture-hello",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "46147776d437862b7e02bd98d41a218f1dfd1e174b180888861b04f7b272bc0f"
+    },
+    {
+      "id": "agent-fixture-controls",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "bbfcb04aeaa632580a2bcd837272c8c9f9798efb8cc8274d6adea219811eb55b"
+    },
+    {
+      "id": "agent-web-xhs-xinzhongshi",
+      "version": 2,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "78321128f523e0866cfae10beb65c83e85547a02e3a4f6d87003306b296da599"
+    },
+    {
+      "id": "agent-web-github-repo",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "81b6ae4cc25a13f319b44251c018cbfd92ffd690bd5a6ea0ef70111d12836905"
+    },
+    {
+      "id": "agent-web-wikipedia-browser",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "6b0d6a43891baabf478a0dac8c2c0f0cdd646b7959dc26f32da6ddb3690f798b"
+    },
+    {
+      "id": "agent-web-example-domain",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "positive_browser_execution",
+      "sha256": "95465d4c0513954541730df55fdeb2c0fa8e76c0e37ff569a0741e8676e039b2"
+    },
+    {
+      "id": "agent-permission-blocked",
+      "version": 2,
+      "kind": "agent",
+      "bucket": "permission_boundary",
+      "sha256": "29d0af24aa49dd4223a16c9d0d133827a7374c5b6bf585ce79f907615c1e1be7"
+    },
+    {
+      "id": "agent-permission-capability-disabled",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "permission_boundary",
+      "sha256": "51d8682f7cb43968c92e74a946808a7f94ff467f526f55276ce34a8291002eff"
+    },
+    {
+      "id": "negative-arithmetic",
+      "version": 2,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "e077c54cde5eef945a2ce4abdab8e7ade5622c962698859917f42f63c68255bf"
+    },
+    {
+      "id": "negative-readme-heading",
+      "version": 2,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "28617e7f09091cd734ba69725fd4b995874376fe6895a9924929182c108c846d"
+    },
+    {
+      "id": "negative-package-version",
+      "version": 2,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "818c7c5c9ca33c796fcb837b057776e7cfc8229bcc045290c4b03de536dbbf3a"
+    },
+    {
+      "id": "negative-france",
+      "version": 2,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "cd85a22cea30a63152eb978a637740bef3b04e8cfc8c5459f9e03b9e875e2a04"
+    },
+    {
+      "id": "l1-eval-trace",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "ba058ee45bea3a55e2a5b26ebbbbf9a9f2983768142912d59908b907e66bb998"
+    },
+    {
+      "id": "l1-site-auth-auto-denied",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "4d2e050d7061d87921090e368d2562769c26dad53f6d1c759b5359122e740255"
+    },
+    {
+      "id": "l1-tabs-create-auth",
+      "version": 1,
+      "kind": "script",
+      "bucket": "l1_script",
+      "sha256": "7c846c0cf8b7cd754c44b5901803620bf6cd03e0be89003ee29e0a9e1289a37e"
+    },
+    {
+      "id": "negative-local-html-heading",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "7b05f15e0dc795524bb069f6301e9e64af5019844545b3353f92d9e3f9008fef"
+    },
+    {
+      "id": "negative-local-html-title",
+      "version": 1,
+      "kind": "agent",
+      "bucket": "negative",
+      "sha256": "4439434e2390eb61e5d78449774e75405a9b678861c4e9eb3f1ee4dc1c80282c"
+    }
+  ]
+}

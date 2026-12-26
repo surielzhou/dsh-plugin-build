@@ -1,0 +1,13 @@
+{
+  "id": "l1-tabs-create-auth",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 chrome_tabs create 导航授权契约",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/tabs-create-auth.test.mjs",
+  "timeoutMs": 60000
+}

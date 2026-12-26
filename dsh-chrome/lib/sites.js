@@ -19,6 +19,18 @@ export function siteOriginOf(raw) {
 }
 
 /**
+ * Classify a navigation target before it is sent to Chrome. Only http(s)
+ * URLs and about:blank are allowed; http(s) targets must be authorized.
+ * @param {unknown} raw
+ * @returns {{ allowed: boolean, origin: string | null }}
+ */
+export function classifyNavigationTarget(raw) {
+  if (raw === 'about:blank') return { allowed: true, origin: null };
+  const origin = siteOriginOf(raw);
+  return origin ? { allowed: true, origin } : { allowed: false, origin: null };
+}
+
+/**
  * Parse a user-supplied origin (must include scheme) for `/chrome-sites`.
  * @param {string} raw
  * @returns {string}

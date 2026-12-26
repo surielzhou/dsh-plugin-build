@@ -1,0 +1,13 @@
+{
+  "id": "l1-site-auth-auto-denied",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 无 UI 自动拒绝契约",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/site-auth-auto-denied.test.mjs",
+  "timeoutMs": 60000
+}

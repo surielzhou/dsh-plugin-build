@@ -66,10 +66,9 @@ export function listCaseIds() {
     .sort();
 }
 
-export function validateAll() {
-  const { manifest, manifestSha } = loadCaseset('v1');
+export function validateAll(casesetName = 'v2') {
+  const { manifest, manifestSha } = loadCaseset(casesetName);
   const ids = manifest.cases.map((c) => c.id);
-  if (ids.length !== 20) throw new Error(`expected 20 cases, got ${ids.length}`);
   const byBucket = {};
   for (const id of ids) {
     const c = loadCase(id);
@@ -78,8 +77,25 @@ export function validateAll() {
       throw new Error(`scriptFile missing for ${id}: ${c.scriptFile}`);
     }
   }
-  for (const [bucket, want] of Object.entries({ l1_script: 8, positive_browser_execution: 6, permission_boundary: 2, negative: 4 })) {
-    if (byBucket[bucket] !== want) throw new Error(`bucket ${bucket}: expected ${want}, got ${byBucket[bucket] ?? 0}`);
+  for (const bucket of ['l1_script', 'positive_browser_execution', 'permission_boundary', 'negative']) {
+    if (!byBucket[bucket]) throw new Error(`bucket ${bucket} is empty in ${casesetName}`);
+  }
+  const testDir = path.join(pluginRoot, 'test');
+  const testFiles = fs.readdirSync(testDir).filter((f) => f.endsWith('.test.mjs')).sort();
+  const scriptFiles = manifest.cases
+    .filter((c) => c.kind === 'script')
+    .map((entry) => {
+      const c = loadCase(entry.id);
+      const cwd = path.resolve(pluginRoot, c.scriptFile);
+      if (!cwd.startsWith(testDir + path.sep)) throw new Error(`L1 script must live under test/: ${c.id}`);
+      return path.relative(testDir, cwd);
+    })
+    .sort();
+  for (const file of testFiles) {
+    if (!scriptFiles.includes(file)) throw new Error(`L1 caseset ${casesetName} is missing test/${file}`);
+  }
+  for (const file of scriptFiles) {
+    if (!testFiles.includes(file)) throw new Error(`L1 caseset ${casesetName} references a non-test script: ${file}`);
   }
   return { manifest, manifestSha, byBucket };
 }

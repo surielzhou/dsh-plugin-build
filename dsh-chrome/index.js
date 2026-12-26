@@ -9,7 +9,7 @@ import z from '@deepseek-ai/schemastery';
 import { BridgeServer } from './lib/bridge.js';
 import { SiteStore } from './lib/store.js';
 import { ChromeBridgeError, errorMessage } from './lib/errors.js';
-import { parseCommandOrigin, siteOriginOf } from './lib/sites.js';
+import { classifyNavigationTarget, parseCommandOrigin, siteOriginOf } from './lib/sites.js';
 import { compressAxTree, compressPageText } from './lib/snapshot.js';
 import { runChromeAct, actionInvalidatesRefs, inspectClickDestination } from './lib/act.js';
 import { checkCdpMethod } from './lib/cdp-policy.js';
@@ -427,12 +427,6 @@ export function apply(ctx, config) {
     return { actionClass: 'unknown' };
   }
 
-  function classifyNavigationTarget(raw) {
-    if (raw === 'about:blank') return { allowed: true, origin: null };
-    const origin = siteOriginOf(raw);
-    return origin ? { allowed: true, origin } : { allowed: false, origin: null };
-  }
-
   async function historyDestination(tabId, action, signal) {
     await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal });
     const response = await request('cdp', {
@@ -615,8 +609,24 @@ export function apply(ctx, config) {
     const args = exec.arguments && typeof exec.arguments === 'object' ? exec.arguments : {};
     const actionClass = auditFieldsFor(exec).actionClass;
 
-    // chrome_tabs manages tab ownership only; no page content is read.
+    // chrome_tabs manages tab ownership; create with a non-blank URL is also
+    // a navigation, so it follows the same target classification and site
+    // authorization choke point as chrome_act navigate.
     if (exec.name === 'chrome_tabs') {
+      if (args.action === 'create') {
+        const rawUrl = typeof args.url === 'string' ? args.url.trim() : '';
+        if (rawUrl && rawUrl !== 'about:blank') {
+          const target = classifyNavigationTarget(rawUrl);
+          if (!target.allowed) {
+            await auditDeny(exec, undefined, actionClass, 'TAB_RESTRICTED');
+            return policyDeny('chrome_tabs create only supports http(s) URLs or about:blank.', 'TAB_RESTRICTED');
+          }
+          policyContext.set(exec, { actionClass, origin: target.origin ?? undefined, origins: [target.origin] });
+          const denied = await authorizeOrigin(exec, target.origin, actionClass);
+          if (denied) return denied;
+          return next();
+        }
+      }
       policyContext.set(exec, { actionClass, origin: undefined });
       await audit(exec, { actionClass, decision: 'allow' });
       return next();

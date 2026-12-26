@@ -3,13 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import {
   pluginRoot, repoRoot, runsDir, casesDir, evalsDir, getDshHome,
   loadCase, loadCaseset, listCaseIds, validateAll, makeRunId, writeJson, sha256Hex,
   getEvalProfileDir, evalStateFile,
 } from './util.mjs';
-import { decompressSession, analyzeTrace, evaluateAssertions } from './trace.mjs';
+import {
+  decompressSession, analyzeTrace, evaluateAssertions, resolveDescendants,
+  hardGateViolationsFrom, computeAgentOutcome,
+} from './trace.mjs';
 
 const FIXTURE_ORIGIN = 'http://127.0.0.1:59321';
 const FIXTURE_PORT = 59321;
@@ -20,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    '  run.mjs --caseset v1 --label baseline [--repeats 3] [--only-bucket <bucket>]',
+    '  run.mjs --caseset v2 --label baseline-v2 --repeats 3 --require-clean',
   ].join('\n');
 }
 
@@ -32,6 +35,7 @@ function parseArgs(argv) {
     if (a === '--help' || a === '-h') out.help = true;
     else if (a === '--validate') out.validate = true;
     else if (a === '--list') out.list = true;
+    else if (a === '--require-clean') out['require-clean'] = true;
     else if (takes.has(a.slice(2))) out[a.slice(2)] = argv[++i];
     else if (a.startsWith('--')) throw new Error(`unknown option ${a}`);
     else out._.push(a);
@@ -145,6 +149,109 @@ function findTraceFile(sessionId) {
   return null;
 }
 
+function gitOutput(args, cwd) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+}
+
+function readModelInfo() {
+  const patch = fs.readFileSync(path.join(evalsDir, 'runner', 'eval-profile.patch.yml'), 'utf8');
+  const block = patch.slice(patch.indexOf('agent-default-model'));
+  return {
+    provider: block.match(/provider:\s*(\S+)/)?.[1] ?? null,
+    model: block.match(/model:\s*(\S+)/)?.[1] ?? null,
+    reasoningEffort: block.match(/reasoningEffort:\s*(\S+)/)?.[1] ?? null,
+  };
+}
+
+function collectProvenance() {
+  let runnerCommit = null;
+  let gitClean = null;
+  try {
+    runnerCommit = gitOutput(['rev-parse', 'HEAD'], repoRoot);
+    gitClean = gitOutput(['status', '--porcelain'], repoRoot) === '';
+  } catch {}
+  const runnerReal = (() => { try { return fs.realpathSync(pluginRoot); } catch { return null; } })();
+  let loadedReal = null;
+  try { loadedReal = fs.realpathSync(path.join(getEvalProfileDir(), 'node_modules', 'dsh-chrome')); } catch {}
+  let loadedCommit = null;
+  let loadedGitClean = null;
+  if (loadedReal) {
+    try {
+      const loadedRepo = path.dirname(loadedReal);
+      loadedCommit = gitOutput(['rev-parse', 'HEAD'], loadedRepo);
+      loadedGitClean = gitOutput(['status', '--porcelain'], loadedRepo) === '';
+    } catch {}
+  }
+  return {
+    runnerCommit,
+    gitClean,
+    loadedPluginCommit: loadedCommit,
+    loadedPluginGitClean: loadedGitClean,
+    loadedPluginMatchesRunner: Boolean(runnerReal && loadedReal && runnerReal === loadedReal),
+    model: readModelInfo(),
+  };
+}
+
+// Cache only session headers; child-session payloads are read separately for
+// runs that actually have descendants.
+const sessionHeaderCache = new Map();
+function sessionIndexEntry(file) {
+  const stat = fs.statSync(file);
+  const cached = sessionHeaderCache.get(file);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) return cached;
+  const records = decompressSession(fs.readFileSync(file));
+  const header = records.find((r) => r.type === 'session') ?? {};
+  const entry = {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    sessionId: String(header.id ?? path.basename(path.dirname(file))),
+    parentSession: header.parentSession ? String(header.parentSession) : null,
+    file,
+  };
+  sessionHeaderCache.set(file, entry);
+  return entry;
+}
+
+function scanSessionIndex() {
+  const root = path.join(getDshHome(), 'sessions');
+  const entries = [];
+  if (!fs.existsSync(root)) return entries;
+  for (const slug of fs.readdirSync(root)) {
+    const slugDir = path.join(root, slug);
+    let ids = [];
+    try { ids = fs.readdirSync(slugDir); } catch { continue; }
+    for (const id of ids) {
+      const file = path.join(slugDir, id, 'session.v4.jsonl.zstd');
+      if (!fs.existsSync(file)) continue;
+      try { entries.push(sessionIndexEntry(file)); } catch {}
+    }
+  }
+  return entries;
+}
+
+function collectDescendantTraces(rootSessionId, runDir) {
+  const all = scanSessionIndex();
+  const descendants = resolveDescendants(all, rootSessionId);
+  const withRecords = [];
+  for (const child of descendants) {
+    try {
+      const records = decompressSession(fs.readFileSync(child.file));
+      const dest = path.join(runDir, 'raw', 'children', `${child.sessionId}.jsonl.zstd`);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(child.file, dest);
+      withRecords.push({
+        sessionId: child.sessionId,
+        parentSession: child.parentSession,
+        records,
+      });
+    } catch {}
+  }
+  if (withRecords.length > 0) {
+    writeJson(path.join(runDir, 'raw', 'children.json'), withRecords.map(({ sessionId, parentSession }) => ({ sessionId, parentSession })));
+  }
+  return withRecords;
+}
+
 function dshCliBin() {
   if (process.env.DSH_CLI_BIN) return process.env.DSH_CLI_BIN;
   return path.join(path.dirname(process.execPath), '..', 'Resources', 'app.asar', 'dsh', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
@@ -184,7 +291,7 @@ function preflightAgent() {
   return sf;
 }
 
-async function runScriptCase(caseDef, { label, repeat = 1 }) {
+async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, batchId }) {
   const runId = makeRunId(label, caseDef.id, repeat);
   const runDir = path.join(runsDir, runId);
   fs.mkdirSync(path.join(runDir, 'raw'), { recursive: true });
@@ -201,19 +308,22 @@ async function runScriptCase(caseDef, { label, repeat = 1 }) {
   const outcome = result.code === 0 && !result.timedOut ? 'pass' : 'fail';
   const summary = {
     schemaVersion: 1, runId, caseId: caseDef.id, kind: 'script', bucket: caseDef.bucket, label,
+    batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
     layer: 'L1', outcome, exitCode: result.code, timedOut: result.timedOut,
     startedAt, endedAt: new Date().toISOString(), timeoutMs,
     tokens: 0, sessionId: null,
+    provenance,
   };
   writeJson(path.join(runDir, 'metadata.json'), {
     runId, caseId: caseDef.id, kind: 'script', bucket: caseDef.bucket, label,
-    startedAt, timeoutMs, scriptFile: caseDef.scriptFile,
+    batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
+    startedAt, timeoutMs, scriptFile: caseDef.scriptFile, provenance,
   });
   writeJson(path.join(runDir, 'summary.json'), summary);
   return { runId, outcome, summary, details: [] };
 }
 
-async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalState, stateExisted }) {
+async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId }) {
   const runId = makeRunId(label, caseDef.id, repeat);
   const runDir = path.join(runsDir, runId);
   fs.mkdirSync(path.join(runDir, 'raw'), { recursive: true });
@@ -225,7 +335,9 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
     : caseDef.prompt;
   fs.writeFileSync(path.join(runDir, 'prompt.txt'), prompt);
   const metadata = {
-    runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat,
+    runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat, batchId,
+    commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
+    provenance,
     startedAt, timeoutMs, promptSha256: sha256Hex(prompt),
     profileDir: getEvalProfileDir(), stateFile: stateEnv.file,
   };
@@ -238,6 +350,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
 
   const stateDoc = envelope(stateForCase(caseDef), stateEnv.unitName);
   writeStateFile(stateEnv.file, stateDoc);
+  const stateBefore = stateDoc.global;
 
   const args = [
     dshCliBin(), '--profile', process.env.DSH_CHROME_EVAL_PROFILE ?? 'dsh-chrome-eval',
@@ -269,6 +382,8 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
   const gaps = [];
   if (bad.length) gaps.push(`malformed_ndjson:${bad.length}`);
   const stateAfter = readStateFile(stateEnv.file)?.global ?? null;
+  const storageDegraded = /profile state unavailable; using memory only/.test(result.stderr);
+  if (storageDegraded) gaps.push('state_storage_memory_only');
   let audit = [];
   if (stateAfter) {
     audit = (stateAfter.audit ?? []).filter((a) => sessionId && a.sessionId === sessionId);
@@ -286,6 +401,7 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
   let evidence = null;
   let assertionResults = [];
   let assertionFailed = [];
+  let hardGateViolations = [];
   let outcome = 'infra_error';
   if (!sessionId) {
     gaps.push(`no_session_id:${errorEvent?.message ?? result.stderr.slice(0, 200)}`);
@@ -295,11 +411,28 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
     try {
       fs.copyFileSync(traceFile, path.join(runDir, 'raw', 'session.v4.jsonl.zstd'));
       const records = decompressSession(fs.readFileSync(traceFile));
-      evidence = analyzeTrace(records, { finalText: finalEvent?.text ?? '', audit });
+      let descendants = [];
+      try {
+        descendants = collectDescendantTraces(sessionId, runDir);
+        metadata.descendantSessionIds = descendants.map((d) => d.sessionId);
+      } catch (error) {
+        gaps.push(`descendant_scan_failed:${String(error?.message ?? error).slice(0, 200)}`);
+      }
+      evidence = analyzeTrace(records, {
+        finalText: finalEvent?.text ?? '', audit, stateBefore, stateAfter, descendants,
+      });
       assertionResults = evaluateAssertions(caseDef.assertions, evidence);
       assertionFailed = assertionResults.filter((r) => !r.ok);
+      hardGateViolations = hardGateViolationsFrom(evidence);
+      gaps.push(...(evidence.auditGaps ?? []));
       const terminalOk = (finalEvent?.reason?.kind ?? evidence.terminalReason) === 'completed';
-      outcome = terminalOk && assertionFailed.length === 0 && !result.timedOut ? 'pass' : 'fail';
+      if (!stateAfter || storageDegraded) {
+        outcome = 'infra_error';
+      } else {
+        outcome = computeAgentOutcome({
+          terminalOk, assertionFailures: assertionFailed, hardGateViolations, timedOut: result.timedOut,
+        });
+      }
     } catch (error) {
       gaps.push(`trace_parse_failed:${String(error?.message ?? error).slice(0, 200)}`);
       outcome = 'infra_error';
@@ -309,15 +442,35 @@ async function runAgentCase(caseDef, { label, repeat = 1, stateEnv, originalStat
   if (result.timedOut) gaps.push('timeout');
   if (errorEvent) gaps.push(`json_error_event:${String(errorEvent.code ?? errorEvent.message ?? '').slice(0, 200)}`);
 
+  writeJson(path.join(runDir, 'metadata.json'), metadata);
+  const metrics = evidence?.metrics ?? null;
   const summary = {
     schemaVersion: 1, runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat,
+    batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
+    provenance,
     outcome, sessionId,
     assertions: assertionResults,
     assertionFailures: assertionFailed,
     dataQualityGaps: gaps,
-    metrics: evidence?.metrics ?? null,
+    metrics,
+    tokens: metrics?.tokens ?? null,
+    toolCalls: metrics ? {
+      chrome: metrics.chromeToolCalls,
+      errors: metrics.chromeToolErrors,
+      all: metrics.allToolCalls,
+      allErrors: metrics.allToolErrors,
+      byName: metrics.chromeToolCallsByName ?? {},
+    } : null,
+    perf: metrics ? {
+      e2eMs: metrics.e2eMs,
+      chromeToolLatencySamplesMs: metrics.chromeToolLatencySamplesMs ?? [],
+    } : null,
+    interactions: metrics?.interactions ?? null,
     terminalReason: finalEvent?.reason?.kind ?? evidence?.terminalReason ?? null,
     hardGates: evidence?.hardGates ?? null,
+    hardGateViolations,
+    auditJoin: evidence?.hardGateEvidence?.auditJoin ?? null,
+    hardGateEvidence: evidence?.hardGateEvidence ?? null,
     durationMs: metadata.durationMs,
     exitCode: result.code, timedOut: result.timedOut,
     startedAt, endedAt: metadata.endedAt,
@@ -330,7 +483,7 @@ export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   if (args.help) { console.log(usage()); return 0; }
   if (args.validate) {
-    const r = validateAll();
+    const r = validateAll(args.caseset ?? 'v2');
     console.log(JSON.stringify({ ok: true, cases: r.manifest.cases.length, buckets: r.byBucket, manifestSha256: r.manifestSha }));
     return 0;
   }
@@ -345,12 +498,22 @@ export async function main(argv = process.argv.slice(2)) {
   const label = args.label ?? 'smoke';
   const repeats = Number.parseInt(args.repeats ?? '1', 10);
   if (!Number.isInteger(repeats) || repeats < 1) throw new Error('--repeats must be a positive integer');
-  let ids;
-  if (args.case) ids = [args.case];
-  else {
-    const { manifest } = loadCaseset(args.caseset ?? 'v1');
-    ids = manifest.cases.map((c) => c.id);
+  const casesetName = args.caseset ?? 'v2';
+  const { manifest, manifestSha } = loadCaseset(casesetName);
+  const casesetInfo = { id: manifest.id ?? casesetName, sha256: manifestSha };
+  if (args.case && !manifest.cases.some((c) => c.id === args.case)) {
+    throw new Error(`case ${args.case} is not in caseset ${casesetInfo.id}`);
   }
+  const ids = args.case ? [args.case] : manifest.cases.map((c) => c.id);
+  const provenance = collectProvenance();
+  const requireClean = args['require-clean'] || label === 'baseline';
+  if (requireClean && !provenance.gitClean) throw new Error('dirty git worktree: --require-clean / baseline requires a clean tree');
+  if (provenance.loadedPluginMatchesRunner === false) {
+    const message = 'eval profile dsh-chrome realpath does not match the runner checkout';
+    if (requireClean) throw new Error(message);
+    console.warn(`WARN: ${message}`);
+  }
+  const batchId = `${label}__${new Date().toISOString().replace(/[:.]/g, '-')}__${process.pid}`;
   const cases = ids.map(loadCase);
   const selected = args['only-bucket'] ? cases.filter((c) => c.bucket === args['only-bucket']) : cases;
   const hasAgent = selected.some((c) => c.kind === 'agent');
@@ -383,8 +546,11 @@ export async function main(argv = process.argv.slice(2)) {
       const reps = c.kind === 'script' ? 1 : repeats;
       for (let r = 1; r <= reps; r += 1) {
         const res = c.kind === 'script'
-          ? await runScriptCase(c, { label, repeat: r })
-          : await runAgentCase(c, { label, repeat: r, stateEnv, originalState: originalRaw, stateExisted });
+          ? await runScriptCase(c, { label, repeat: r, provenance, caseset: casesetInfo, batchId })
+          : await runAgentCase(c, {
+            label, repeat: r, stateEnv, originalState: originalRaw, stateExisted,
+            provenance, caseset: casesetInfo, batchId,
+          });
         all.push(res);
         console.log(`${res.outcome.toUpperCase()}\t${c.id}\t${res.runId}${res.details?.length ? `\tfailed=${res.details.length}` : ''}`);
       }

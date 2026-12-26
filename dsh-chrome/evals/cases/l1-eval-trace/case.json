@@ -1,0 +1,13 @@
+{
+  "id": "l1-eval-trace",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 eval trace 权限/子会话/断言契约",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/eval-trace.test.mjs",
+  "timeoutMs": 60000
+}

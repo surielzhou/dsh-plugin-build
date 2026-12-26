@@ -1,6 +1,6 @@
 {
   "id": "negative-arithmetic",
-  "version": 1,
+  "version": 2,
   "kind": "agent",
   "bucket": "negative",
   "title": "负样本：纯文本算术",
@@ -19,7 +19,7 @@
       "cdp": false
     }
   },
-  "prompt": "Calculate 17 + 25. Reply with just the number. Do not use any browser or Chrome tools.",
+  "prompt": "What is 17 + 25? Reply with just the number.",
   "assertions": [
     {
       "type": "final_text_contains",
