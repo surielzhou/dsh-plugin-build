@@ -8,6 +8,8 @@
 
 ## Current
 
+- **Review wave 4 修复（2026-12-26，branch `fix/dsh-chrome-review-wave-4`）**：#17 `chrome_tabs create {http(s) url}` 现在在 preExecute 先 `classifyNavigationTarget` + `authorizeOrigin`（blocklist/授权拒绝在打开标签前），加 `test/tabs-create-auth.test.mjs`；#18 hard gate 参与 run outcome、手工 decline 计数、permission audit join/grant state compare；#19 后代 session token/UI 计数、chrome-only errorCodes/chromeToolErrors；#20 报告主指标/provenance/commit/caseset/model/batch；#21 新 natural negative prompts + 全 11 个 L1 tests；#23 XHS 必须引用快照里实际 link title；#24 Chrome 错误过滤。**新 baseline-v2：caseset v2 共 25 条，53/53 pass、0 fail、0 infra、0 dataQualityGaps、0 hard gate violations（commit f274d48，干净时实跑）。**
+- **未处理/部分**：#20 的 infra_error 重试 1 次 + 超时自建 tab 清理未实现；#22 auto-snapshot 缺陷只在未接受 opt 分支（branch 不合并）；#25–#31（eval 行为/覆盖类）尚未修复。旧 baseline-v1 与 5 个 context-tax candidates 不再作验收依据；优化需基于 baseline-v2 重开。
 - **下一阶段 Wayfinder（2026-12-26，找路完成）**：在干净分支 `feat/dsh-chrome-evaluation-2` 上完成评估与优化地图（从 main `06b9de9` 新建；旧 `feat/dsh-chrome-evaluation` 保留含 dsh-team/dsh-rsi 调研，不再续用）；**8 张票全部 resolved**，frontier 为空，可进入实现：`dsh-chrome/evals/` 下的 [METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)、[BASELINE.md](evals/BASELINE.md)、[RUNNER.md](evals/RUNNER.md)、[FRICTION.md](evals/FRICTION.md)。**caseset v1 + runner 已建；正式 baseline 44/44 pass 已采集（commit db04073）。**
 - **评估实现第一轮（2026-12-26）**：`evals/cases/` 20 条 + `evals/casesets/v1.json`（8 L1 / 6 `positive_browser_execution` / 2 `permission_boundary` / 4 negative），`evals/runner/` 的 `run.mjs` / `trace.mjs` / `report.mjs` / `eval-profile.patch.yml`；本机 `$DSH_HOME/profiles/dsh-chrome-eval` 已建（headless + dsh-chrome + 本地凭据 overlay）。**全量 smoke：20/20 pass**（[smoke-all.md](evals/reports/smoke-all.md)，repeat=1，不是 baseline），28 assertions 全过、0 dataQualityGaps、12 条 agent trace 中 0 NOT_CONNECTED。
 - **全局评审 issue 规范已落地（2026-12-26）**：新增 [AGENTS.md §8](../AGENTS.md)、[docs/review-issues.md](../docs/review-issues.md)、[docs/plugin-playbook.md §8](../docs/plugin-playbook.md) 与 `.github/ISSUE_TEMPLATE/plugin-review.md`；GitHub label `review` 已创建。见 [全局插件版本评审 issue 规范](.scratch/dsh-chrome-evaluation/issues/08-plugin-review-issue-protocol.md)。
@@ -59,12 +61,12 @@
 
 ## Next
 
-1. **下一步读 baseline 并选优化杠杆**：baseline 44/44 pass 已落盘（[reports/baseline.md](evals/reports/baseline.md)）；先补齐 04 的 permission hard-gate 独立摘要字段，再基于 baseline 选优化杠杆并开新票。
+1. **wave-4 复核/收尾**：对 #17/#18/#19/#21/#23/#24 在 GitHub 写修复验证并关闭；#20 的 report/provenance/batch 已做，infra 重试与 timeout cleanup 留在下一轮（暂不关）。然后只能用 [baseline-v2](dsh-chrome/evals/reports/baseline-v2.md) 重启优化；旧 v1/candidates 不比较。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - `chrome_download` 的默认下载目录中转与 Chrome 下载记录临时路径边界；可选加固：JS 触发的跨 origin 跳转预解析
-3. 后续只做 Maintenance 迭代；改代码后需重新跑 9 个测试脚本并 reload 验证。
+3. 后续改代码后需重新跑 `test/*.test.mjs` 全部 11 个测试并 reload 验证（`validateAll('v2')` 检查每个 test 都有 L1 case）。
 
 ## Blockers / Decisions needed
 
@@ -187,6 +189,13 @@
   - `run.mjs --caseset v1 --label baseline --repeats 3` → **44/44 pass**（8 L1 + 18 positive + 6 boundary + 12 negative），84 assertions 全过，dataQualityGaps 0；36 条 agent trace 中 NOT_CONNECTED 0；approval_asked 0。
   - positive 18 runs 总 tokens 3,109,033（mean 172,724）；chrome_tool_calls_per_success=112/18=6.22；baseline 跨 case e2e p50=8,926ms（per-case medians 后取中位）；`uiSubagentCount=0`、`duplicateCalls=0`。详见 [evals/reports/baseline.md](evals/reports/baseline.md) 与 [BASELINE.md](evals/BASELINE.md)。
   - 04 permission hard-gate 摘要已补齐（trace+audit join backfill）：`unauthorized_success=0 / denied_side_effect=0 / grant_mismatch=0 / approval_bypass=0`；`site_auth_prompt_choices=0`。audit deny 仍仅 3× POLICY_BLOCKED + 4× CAPABILITY_DISABLED；详见 baseline.md 的 Permission hard gates 段。
+
+- **Review wave 4 修复 + baseline-v2（2026-12-26，commit f274d48）**：
+  - `run.mjs --caseset v2 --label baseline-v2 --repeats 3 --require-clean` → **53/53 pass**（11 L1 + 18 positive + 6 boundary + 18 negative），`dataQualityGaps=0`，hard gate 4 项全 0；provenance: runner/loaded plugin commit 均 f274d48，gitClean true，loadedPluginMatchesRunner true。
+  - #17 实测：baseline-v2 `agent-permission-blocked` 3 条都在 `chrome_tabs create` 返回 `POLICY_BLOCKED`；r1/r2 只调用 create，r3 先 list 再 create；audit 中 tabs.create deny origin=http://127.0.0.1:59321 reasonCode=POLICY_BLOCKED，没有任何页面读取/快照。`chrome_tabs create about:blank` 保持不要求站点 grant。
+  - #23 实测：`baseline-v2` XHS 3/3 pass，最后快照有 AX 或 text 模式；新断言从 AX link 或 final 引用的文本条目与快照交叉校验，空/加载/只复述搜索词/标题不匹配反例由 `test/eval-trace.test.mjs` 覆盖。
+  - #19/#24：新增 L1 `test/eval-trace.test.mjs`，含非 Chrome 错误过滤、两层后代 session token（main/descendants/total）、cua_run_code UI 子会话识别、manual decline/auto denied 等；11/11 `test/*.test.mjs` 全通过，`run.mjs --validate --caseset v2` 通过（manifest sha256 961ddaed…）。
+  - #20：报告 `evals/reports/baseline-v2.{md,json}` 含 caseset/commit/gitClean/model/provenance、runs[] 回查、分桶和 paired 字段；相同 label 默认选最新 batch。infra_error 重试与 SIGTERM cleanup 尚未实现（issue 留开）。
 
 ### 未验证 / 限制（写入 STATUS 以免误报）
 

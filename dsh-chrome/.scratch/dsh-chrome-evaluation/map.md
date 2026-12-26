@@ -20,6 +20,7 @@
 - 2026-12-26 review wave 2：0eb15c1 上收到 GitHub #8–#13（全部 valid）。处理：冷启动 waiter + 扩展 quick retry 15 次；eval profile state hash 精确计算；L3 冻结 trace evidence、startUrl 注入 prompt、L1 script 走 Node test；site_auth 过滤 origin 非空并单列 auto_denied_site_auth；`permission_boundary` 从 -20% 分母拆出；debugger detach 生命周期补齐。
 - 2026-12-26 review wave 3：d601c90 上 #8 follow-up 与 #14–#16（有效）。补上 40s 配置上限/首连等待仅一次/high-risk 等待；presentationMeta 落盘 `tool/result.data.meta`；state 落盘封套修正；site_auth deny 加 reasonCode 过滤 + NO_PROVIDER autoDenied。
 - 2026-12-26 实现与 baseline：caseset v1 20 条 + `evals/runner/{run,trace,report}.mjs` 已建；smoke 20/20 pass；**baseline 44/44 pass**（commit db04073 / caseset sha e4670ad0…；positive 18 runs 3,109,033 tokens；E2E case-equal p50 8,926ms）。baseline 细节见 BASELINE.md 与 reports/baseline.md；完整 permission hard-gate 独立摘要字段尚未输出。
+- 2026-12-26 review wave 4 修复（`fix/dsh-chrome-review-wave-4`）：#17 `chrome_tabs create` 先授权；#18 hard-gate pass 判定/decline/grant compare；#19 后代 token/UI；#20 report/provenance/batch；#21 caseset v2 natural negatives+11 L1；#23 XHS title 断言；#24 chrome errors。**baseline-v2 = caseset v2 / commit f274d48 / 53/53 pass, hard gates 0, dataQualityGaps 0**。旧 baseline-v1 与候选仅为历史；#20 残余与 #25–#31 未修。
 
 ## Decisions so far
 

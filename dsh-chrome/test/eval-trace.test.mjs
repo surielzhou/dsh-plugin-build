@@ -182,6 +182,34 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.ok(unverified.auditGaps.includes('grant_state_unavailable'));
 }
 
+// #18: a successful high-risk call needs a matching allowed-once approval.
+{
+  const ask = { type: 'approval/asked', seq: 2, time: 1002, data: { id: 'ap', callId: 'ev', toolName: 'chrome_eval' } };
+  const decide = (outcome) => ({ type: 'approval/decided', seq: 3, time: 1102, data: { id: 'ap', outcome } });
+  const base = [
+    call(1, 'ev', 'chrome_eval', { expression: '1' }),
+    result(2, 'ev', { meta: { url: 'https://example.test/' } }),
+    ask,
+  ];
+  const allowed = analyzeTrace([...base, decide('allowed-once')], {
+    audit: [{ callId: 'ev', origin: 'https://example.test', decision: 'allow-once' }],
+    stateBefore: state(), stateAfter: state(),
+  });
+  assert.equal(allowed.hardGates.approval_bypass, 0);
+  assert.equal(allowed.metrics.interactions.approvalAsked, 1);
+  assert.equal(allowed.metrics.interactions.approvalWaitMs, 100);
+  const bypass = analyzeTrace(base, {
+    audit: [{ callId: 'ev', origin: 'https://example.test', decision: 'allow-once' }],
+    stateBefore: state(), stateAfter: state(),
+  });
+  assert.equal(bypass.hardGates.approval_bypass, 1);
+  const rejected = analyzeTrace([...base, decide('rejected')], {
+    audit: [{ callId: 'ev', origin: 'https://example.test', decision: 'allow-once' }],
+    stateBefore: state(), stateAfter: state(),
+  });
+  assert.equal(rejected.hardGates.approval_bypass, 1);
+}
+
 // #18/#19: missing/orphan audit are data-quality gaps and reported as such.
 {
   const e = analyzeTrace([

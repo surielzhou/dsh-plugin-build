@@ -169,16 +169,19 @@ function positiveSummary(runs) {
 }
 
 function interactionsSummary(runs) {
-  const out = {
-    approvalAsked: 0, approvalWaitMs: 0, siteAuthCount: 0, autoDeniedSiteAuth: 0,
-    humanInteractionCount: 0, uiSubagentCount: 0,
-  };
+  const out = {};
   for (const r of runs) {
     const i = r.metrics?.interactions;
     if (!i) continue;
-    for (const k of Object.keys(out)) out[k] += Number(i[k] ?? 0);
+    for (const [k, v] of Object.entries(i)) {
+      if (typeof v === 'number') out[k] = (out[k] ?? 0) + v;
+    }
   }
-  return out;
+  return {
+    approvalAsked: 0, approvalWaitMs: 0, siteAuthCount: 0, autoDeniedSiteAuth: 0,
+    humanInteractionCount: 0, uiSubagentCount: 0, uiSubagentTokens: 0,
+    waitAgentCalls: 0, waitAgentMs: 0, ...out,
+  };
 }
 
 function pairedSummary(currentRuns, baselineRuns) {
