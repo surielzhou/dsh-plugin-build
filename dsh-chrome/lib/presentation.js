@@ -38,6 +38,9 @@ export function actPresentationMeta(_args, value) {
     url: value?.url ?? null,
     title: value?.title ?? null,
     refsInvalidated: Boolean(value?.refsInvalidated),
+    snapshotId: value?.autoSnapshot?.snapshotId ?? null,
+    snapshotMode: value?.autoSnapshot?.mode ?? null,
+    snapshotTruncated: value?.autoSnapshot?.truncated ?? null,
   };
 }
 

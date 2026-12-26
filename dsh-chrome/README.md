@@ -1,6 +1,8 @@
 # dsh-chrome
 
 > 阶段：`Usable`（M1–M3 实现完成，S1–S6 最终验收通过；已知限制见下） · 详细进度见 [STATUS.md](STATUS.md) · 最终验收见 [FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md) · 可开工规格见 [dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md)
+>
+> 实验分支提示：`feat/dsh-chrome-opt-context` 上是**未接受的 context-tax 优化候选**（5 轮均未达 token ≤0.80 / E2E p95 护栏）；其中的默认值/描述改动不属已验收 v1，结果见 [optimization-attempts.md](evals/reports/optimization-attempts.md)。
 
 ## 这是什么
 
@@ -18,7 +20,7 @@
 
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
 - `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。
-- `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
+- `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 4,000 字符 / 250 节点上限（候选分支值），`truncated` 可证。
 - `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
 - `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
 - 显式 `navigate`、`back`、`forward` 以及 `click` 的 anchor `href` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
@@ -94,7 +96,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/site-auth-auto-denied.test.mj
 
 | 配置 | 默认 |
 |---|---|
-| `snapshot.maxChars` / `snapshot.maxNodes` | 12000 / 400 |
+| `snapshot.maxChars` / `snapshot.maxNodes` | 4000 / 250 |
 | `timeouts.toolDefaultMs` / `navigationMs` / `screenshotMs` / `attachMs` | 30000 / 60000 / 60000 / 10000 |
 | `approvalTimeoutMs` | 120000（超时拒绝） |
 | `audit.maxEntries` / `audit.retentionDays` | 1000 / 30 |

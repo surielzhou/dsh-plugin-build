@@ -189,7 +189,7 @@ DSH Host bundle `dsh-chrome`
 
 | 配置 | 默认 |
 |---|---|
-| `snapshot.maxChars` / `snapshot.maxNodes` | 12000 / 400 |
+| `snapshot.maxChars` / `snapshot.maxNodes` | 4000 / 250 |
 | `timeouts.toolDefaultMs` / `navigationMs` / `screenshotMs` / `attachMs` | 30000 / 60000 / 60000 / 10000 |
 | `approvalTimeoutMs` | 120000（超时=拒绝） |
 | `audit.maxEntries` / `audit.retentionDays` | 1000 / 30（先到先删） |
@@ -282,7 +282,7 @@ chrome_* tool call
 | 工具 | 参数（草案）与语义 | 结果 |
 |---|---|---|
 | `chrome_tabs` | action union：`list`；`create {url?, active?}`；`claim {tabId}`；`release {tabId}`；`activate {tabId}`；`close {tabId}`；`group {tabId,title?,color?}`；`mark {tabId, mark: 'deliverable'\|'handoff'}` | tab 元数据/列表；claim 后加入 Session 归属；新建 tab 归 Session |
-| `chrome_snapshot` | `{tabId?, mode?: 'ax'\|'text', maxChars?}`；默认 a11y 树压缩文本 + 短 ref（`e1…`），`mode:'text'` 返回可见文本；带 `snapshotId/url/title/truncated`；默认 12k 字符/400 节点 | `{snapshotId, tabId, url, title, mode, text, truncated, elementCount?}` |
+| `chrome_snapshot` | `{tabId?, mode?: 'ax'\|'text', maxChars?}`；默认 a11y 树压缩文本 + 短 ref（`e1…`），`mode:'text'` 返回可见文本；带 `snapshotId/url/title/truncated`；默认 4k 字符/250 节点 | `{snapshotId, tabId, url, title, mode, text, truncated, elementCount?}` |
 | `chrome_screenshot` | `{tabId?, fullPage?: boolean}`；按需返回图片附件 | 图片附件 + `{tabId, url, title, width, height}` |
 | `chrome_act` | action union（discriminated）：`navigate{url}`、`back`、`forward`、`reload`、`click{ref,button?,modifiers?,clickCount?}`、`type{ref,text,clear?}`、`select{ref,values}`、`scroll{ref?,deltaX?,deltaY?}`、`key{key,modifiers?}`、`wait{ms?/for?}` | `{ok, tabId, url?, title?}` / action-specific |
 | `chrome_history` | `{query?, from?, to?, maxResults?}`（高风险：开关 + 每次确认） | history 条目（bounded） |
@@ -295,7 +295,7 @@ chrome_* tool call
 
 - `chrome_snapshot` 默认 `mode:'ax'`：用 CDP `Accessibility.getFullAXTree` 等生成紧凑文本；每个可交互/可操作节点带短 ref（`e1`, `e2`…），非交互文本用于上下文。ref 全局只在当前 tab 的当前 snapshot generation 有效。
 - 任何新 `chrome_snapshot`、页面 reload/导航、tab 关闭、页面结构变化导致找不到节点 → 旧 ref 拒绝为 `STALE_REF`（或 `STALE_STATE`），必须重新快照；不要静默重试旧 ref。
-- 默认截断 `12000` 字符 / `400` 节点，明确 `truncated: true` 并给 hint（用 `mode:'text'`/缩小范围/截图）；`maxChars` 可调但有硬上限。
+- 默认截断 `4000` 字符 / `250` 节点，明确 `truncated: true` 并给 hint（用 `mode:'text'`/缩小范围/截图）；`maxChars` 可调但有硬上限。
 - `chrome_screenshot` 不进默认快照；按需（或截图附件受路由支持时）；图片不内联进模型文本历史。
 
 ### 8.2 工具描述与提示词
