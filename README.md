@@ -10,11 +10,7 @@ DeepSeek Harness（DSH）多插件开发工作区。每个插件在仓库根目�
 
 ## 插件
 
-| 插件 | 目录 | 阶段 | 功能 |
-|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/README.md) | `Research`（目标 `Spec`） | DSH 的 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 |
-
-更多字段（当前重点、最近更新）见 [`PLUGINS.md`](PLUGINS.md)。
+插件清单、阶段、当前重点和最近更新以 [`PLUGINS.md`](PLUGINS.md) 为**单一事实源**（本文件不再重复维护阶段表）；各插件的功能与用法见各自目录的 `README.md`。
 
 ## 目录约定
 

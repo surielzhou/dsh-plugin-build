@@ -34,6 +34,8 @@
 
 > 不要跳阶：没有 `Spec` 不进 `Building`；没有 `Verification` 不进 `Usable`。例外：用户明确要求直接做 PoC，则把阶段标注为 `Building` 并在 `README` 写明是实验 PoC。
 
+> 自 2026-12-26 起，所有插件的实质版本迭代都必须执行评估与跨 Agent 版本评审 issue 流程（[§8](#8-评估优化与版本评审-issue)，规范见 [review-issues.md](review-issues.md)）。
+
 ## 3. 两个模板
 
 ### `README.md` 模板
@@ -120,3 +122,11 @@
 - [ ] `PLUGINS.md` 的行已更新
 - [ ] 没有密钥、生成物、临时文件入库；工作树干净
 - [ ] 变更已提交并 push；commit 信息带插件 scope
+
+## 8. 评估、优化与版本评审 issue
+
+- 每个插件都要有自己的评估方案（baseline + 指标 + case 集 + 报告口径）；至少覆盖**权限、工具调用、成本、性能、成功率**。
+- 每个待评审版本（`package.json` version + commit）都让其他 Agent 做版本评审；问题用 **GitHub Issue** 提反馈，label `review`，标题 `review(<plugin>@<version>): [<dimension>] <一句话问题>`。
+- reviewer 只提 issue，不改插件代码；插件主 dsh 会话负责 triage、复现、修复、验证、关闭。设计层面变更另开 Wayfinder 票。
+- 每个 issue 必须包含 plugin / version + commit / feature / dimension / 现象与期望 / 复现 / 证据 / severity；不得写入密钥或个人内容。
+- 完整规范、模板与关闭条件：[docs/review-issues.md](review-issues.md)。模板文件：`.github/ISSUE_TEMPLATE/plugin-review.md`。

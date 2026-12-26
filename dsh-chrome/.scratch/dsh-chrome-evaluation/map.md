@@ -1,0 +1,39 @@
+# 地图：dsh-chrome 评估与优化（下一阶段）
+
+> 状态：找路中（2026-12-26）；先做决策与规格，不做实现。
+
+## Destination
+
+为 dsh-chrome 的下一阶段产出可开工的**评估与优化规格**：定义可复现的评估案例（本地 fixture 为主 + 少量真实站点）、指标口径（权限、工具调用、成本、性能、成功率）和 v1 baseline 采集流程，并据 baseline 定下优化目标；同时落实 `dsh-plugin-build` 的跨插件版本评审 issue 全局规范。本 map 只做到这里，实施另起阶段。
+
+## Notes
+
+- 分支：`feat/dsh-chrome-evaluation-2`（review #7 后从 main `06b9de9` 新建的干净分支；旧 `feat/dsh-chrome-evaluation` 保留 `dsh-team`/`dsh-rsi` 调研提交，不再续用）。
+- 评估案例根目录：`dsh-chrome/evals/`；新 tracker：`dsh-chrome/.scratch/dsh-chrome-evaluation/`。
+- 用户已选边界（见 [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)）：先量 v1 baseline 再定数值目标；本地 deterministic fixture 为主 + 少量真实站点；指标以 DSH session trace + chrome bridge audit 离线 join 为主；成本先记 token 数；raw trace/截图不入库（本地 gitignored）。
+- 已确认的本地 trace 事实：`~/.dsh/sessions/<cwd-slug>/<session-id>/session.v4.jsonl.zstd`（Node zstd 可解压）含 `assistant/message.data.usage`（inputTokens / outputTokens / cacheReadTokens / cacheWriteTokens / totalTokens）、`tool/call` 与 `tool/result` 的顶层 `time`、`approval/asked` 与 `approval/decided`；chrome bridge audit 在 profile storage 的 `global.audit`，含 tool / actionClass / decision / origin / reasonCode / at / sessionId / callId。
+- **种子 E2E 观察（2026-12-26 小红书搜索）**：用户点名三个体验问题——审核流程过多、为了点审批 UI 拉起子 Agent、耗时很长。初次 trace 量化见 [E2E 使用摩擦的优化目标](issues/07-e2e-friction-optimization.md)：turn 43 约 398.5s，22 个 assistant step、21 个 tool call；2 次 `approval/asked` + 1 次 Chrome site access；1 个 UI 子 Agent、`wait_agent` 共 183.4s；totalTokens 10,300,610（其中 cacheRead 10,275,584）。这组观察应进入指标与 baseline 讨论，不能丢。
+- 约束：遵守 [AGENTS.md](../../../AGENTS.md) 的「不新增 Session 事件类型」；v1 已验收行为与安全模型不改。此前地图见 [dsh-chrome-bridge](../dsh-chrome-bridge/map.md)。
+- 每会话最多解决一张非 research 票；先 claim 再答。术语在 [指标与报告口径](issues/04-metrics-and-report.md) 定稿后再落 GLOSSARY。
+- 2026-12-26 本轮新增全局事项：插件版本评审 issue 规范已落入 [AGENTS.md](../../../AGENTS.md) §8、[docs/review-issues.md](../../../docs/review-issues.md) 与 GitHub issue 模板；见 [全局插件版本评审 issue 规范](issues/08-plugin-review-issue-protocol.md)。
+
+## Decisions so far
+
+- [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)：只到可开工规格；baseline 先行；fixture + 少量真实站点；trace+audit 离线口径；案例目录 `dsh-chrome/evals/`；2026-12-26 review #7 后改用干净分支 `feat/dsh-chrome-evaluation-2`。
+- [评估对象与运行单元](issues/02-evaluation-unit.md)：三层评测——L1 契约/回放零 token 门禁、L2 轨迹级主口径、L3 结果与 paired A/B；run = 单干净 Session → 单 prompt → turn/end；当前登录态 Chrome profile，按 case 显式复位，普通 case 预置 grant/capability，授权流程另列人工 case。
+- [评估案例集与数据格式](issues/03-case-catalog-schema.md)：`evals/cases/<id>/case.json`（`kind: script|agent`，可带 `assert.mjs`）；`evals/casesets/v1.json` 版本+hash；pilot 约 20 条（8 L1 + 8 agent + 4 负样本）；结构化 assertion 为主，infra_error 与功能失败分开。
+- [全局插件版本评审 issue 规范](issues/08-plugin-review-issue-protocol.md)：AGENTS §8 + docs/review-issues.md + GitHub Issue 模板/label `review`；标题 `review(<plugin>@<version>): [<dimension>] <问题>`；reviewer 只提 issue，插件主 dsh 会话负责修/验证/关。
+- [指标与报告口径](issues/04-metrics-and-report.md)：hard gate + 多指标并排（无加权综合分）；token 含所有子会话，主指标 totalTokens per successful task；E2E 含人工等待；permission 四类 hard gate=0；pass@1 + pass@k/pass^k；指标详见 `dsh-chrome/evals/METRICS.md`。
+- [基线协议与优化目标](issues/05-baseline-and-optimization-target.md)：main 4de0d52 baseline；20 条 pilot；L1×1、agent×3（先 smoke 1 轮）；agent timeout 300s、infra 重试 1；主目标 totalTokens per successful task 降 ≥20%，guardrails 全过才验收；见 `dsh-chrome/evals/BASELINE.md`。
+
+## Not yet specified
+
+- baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。
+- 具体数值阈值、主指标权重、迭代预算。
+- pilot 后案例集扩张节奏、真实站点漂移的维护方式。
+
+## Out of scope
+
+- 本 map 不实施 eval harness / cases / 优化代码，只产出可开工的决策与规格。
+- 不改审批/安全模型、Chrome 扩展权限或 M1–M3 已验收范围。
+- 跨平台、Web Store 分发、云端/团队浏览器、`@Chrome` 提及与站点管理 UI（沿 v1 非目标）。

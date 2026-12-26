@@ -60,5 +60,18 @@
 
 - [PLUGINS.md](PLUGINS.md)：所有插件的进度总览
 - [docs/plugin-playbook.md](docs/plugin-playbook.md)：阶段门禁、目录模板、STATUS/README 模板、DoD 与 DSH 质量检查
+- [docs/review-issues.md](docs/review-issues.md)：插件版本评审 issue 规范与模板
 - [dsh-chrome/README.md](dsh-chrome/README.md)、[dsh-chrome/STATUS.md](dsh-chrome/STATUS.md)、[dsh-chrome/.scratch/dsh-chrome-bridge/map.md](dsh-chrome/.scratch/dsh-chrome-bridge/map.md)
 - DSH 官方随安装版文档：用 `dsh-doc` skill 打开 `references/`；可执行 `cordis_inspect` 查运行中服务的真实契约。
+
+## 8. 插件评估、优化与版本评审 issue（全局）
+
+从 2026-12-26 起，本仓库所有插件（不只 dsh-chrome）的实质版本迭代都必须有「优化 + 评测」闭环，并接受其他 Agent 的版本评审。
+
+- **评测**：按插件自己的评估方案建立 baseline 与指标，至少覆盖权限、工具调用、成本、性能、成功率；改版本前后用同一口径对比。没有 baseline/评测结果不能宣称优化。
+- **每版本评审**：每个待评审版本（`package.json` version + commit）都安排其他 Agent 评审。发现问题以 **GitHub Issue** 提交；reviewer 只提 issue，不改插件代码或配置。**修复、验证、关闭由该插件的主 dsh 会话负责。**
+- **issue 必须说清**：是什么 plugin、什么 version（含 commit）、哪个 feature/tool、哪个评估维度、可能是什么问题、怎么复现、证据和严重度。标题统一：
+  `review(<plugin>@<version>): [<dimension>] <一句话问题>`，并加 label `review`。
+- 可用维度名：`permission`、`tool-calls`、`cost`、`performance`、`success-rate`、`correctness`；其它用 `other` 并说明。
+- **review issue 不是 Wayfinder 票**：Wayfinder 票是 `.scratch/<effort>/issues/` 里的设计期决策；review issue 是 GitHub Issues 上的版本问题反馈。完整模板、severity 与处理闭环见 [docs/review-issues.md](docs/review-issues.md)。
+- 安全：issue 不得包含 API key、token、cookie、密码或未脱敏个人内容；证据用 session id + turn/step、reasonCode、命令输出或脱敏截图。
