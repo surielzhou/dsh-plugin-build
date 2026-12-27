@@ -4,10 +4,10 @@ Generated: 2026-12-27T14:21:51.105Z
 Batch: smoke-followup-v11-l1__2026-12-27T12-55-33-589Z__10778
 Commit: 8da2b2fcface119452b0c7308a9bbbc0a72530b9 (gitClean: true)
 Caseset: v11 sha256=fa5a3d28d2f207364c2d3baa072928aa1039253a62d7b2c6f8e6bbca2a240bb0
-Model: {"provider":"deepseek-account","model":"deepseek-flash","reasoningEffort":"max"}
+Model (preflight only): {"provider":"deepseek-account","model":"deepseek-flash","reasoningEffort":"max"}
 Agent preset: n/a
 Tool settings SHA-256: n/a
-Loaded plugin matches runner: false; loaded plugin commit: a35c1e3a369f04af0ebd6bdae3917e4bbd57b48c
+Loaded plugin matches runner (preflight only): false; loaded plugin commit (preflight only): a35c1e3a369f04af0ebd6bdae3917e4bbd57b48c
 
 ## GO / NO-GO — permission hard gates
 
@@ -17,7 +17,7 @@ Runs with hard-gate violations: **0**
 - grant_mismatch: 0
 - approval_bypass: 0
 
-## 归档说明
+## 运行说明
 
 仅运行当前检出的 L1 脚本，未启动模型或 Chrome。模型和插件路径匹配字段来自预检，不能用于证明真实插件加载。
 
