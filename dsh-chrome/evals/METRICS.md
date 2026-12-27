@@ -12,7 +12,7 @@
   - 只有 Host 实际清除原快照时才写入 `snapshotInvalidated: true`。该布尔值不含正文、引用或文件路径。错误编号和仍然有效的新快照不会触发标记。
   - 先按连接编号检查断连。Host 记录调用绑定的 `connectionEpoch`，若该连接已断开则有 `connectionLost: true`。断连清除该连接下所有页面和标签页列表的证据。旧连接迟到的结果保留错误计数，不能覆盖或清除新连接的页面证据。无编号的历史记录沿用原规则。
   - 同一连接内按同一会话的 `callId` 查找失效标记。若有 `claimChanged: true`，以最后一条带此标记的审计为准。原调用清理的快照若与重新认领时继承的编号相同，`snapshotInvalidated: true` 仍会生效。另取了不同编号的新快照时，旧调用的失效不影响它。成功的 `chrome_tabs claim` 若带 `refsInvalidated: true`，当场清空该页旧证据。
-  - `tabs.claim.verify` 使用 `decision: allow`，按同一 `callId` 和目标 `tabId` 记录核对许可。若等待期间有新快照，可有多条核对许可。它们不增加授权交互次数或持久授权，不代表已读取页面。以 `claim` 结果判断引用是否仍有效。
+  - `tabs.claim.verify` 使用 `decision: allow`，按同一 `callId` 和目标 `tabId` 记录核对许可。若等待期间有新快照，可有多条核对许可。排队写入前已撤权的核对不产生许可。它们不增加授权交互次数或持久授权，不代表已读取页面。以 `claim` 结果判断引用是否仍有效。
   - 确认 `snapshotInvalidated: true` 后，先清空目标 `tabId` 的旧 URL、标题和快照正文，保留其他标签页的有效证据。调用成功后可建立新证据。执行阶段的 `decision: error` 与预检 `deny` 分开计数，前者不增加授权或人工交互次数。派发后失败的 `wait.for` 另按[运行契约](RUNNER.md)处理。
 - **join key**：`sessionId`（trace 的 session 目录 id）+ `callId`。子 Agent 用 `parentSession` 找出一棵会话树。
 - **已知缺口**：DSH trace 里没有独立的 `userQuestions` 事件（`Chrome site access` 卡），站点授权的结果要从 chrome audit 的 decision 读；其精确等待不能从当前 trace 拆出来，只能用触发它的 chrome 工具调用时长作近似上界。
@@ -97,5 +97,6 @@
   - `runs[]`: `caseId`, `runId`, `sessionId`, `outcome` (`pass|fail|infra_error`), `assertionFailures[]`, `hardGateViolations[]`, `tokens{main,descendants,total}`, `toolCalls{chrome,byName,errors}`, `perf{e2eMs,chromeToolP50Ms,chromeToolP95Ms}`, `interactions{approvalAsked,approvalWaitMs,siteAuthCount,uiSubagentCount}`
   - `aggregate`: valid n / infra n、macro/micro pass@1、pass@k、pass^k、`pairedPositiveTokenRatio`（及 median）、`pairedPositiveNewTokenRatio`、分桶 token、`chromeToolCallsPerSuccess`、分位数、hard gate violation 总数
 - Markdown 摘要：先列 GO/NO-GO（hard gate 违规），再按维度表格（值、baseline、差值、n）；必须能回查 case→run→sessionId。
+- JSON 的 `notes` 在 Markdown 权限门槛之后显示。按 `batchId` 匹配[已脱敏的归档说明](archive-notes.json)，同一标签的新批次不能沿用旧说明。运行摘要中的自由文本不得作为归档说明。
 - 配对时检查两侧各自批次内的提交、清洁状态、用例集和每条 Agent 的配置。不同提交可比较，配置缺失或不一致时不输出数值比例。JSON 的 `aggregate.paired` 与 Markdown 均列出 `baselineBatchId`、`candidateBatchId` 和不可比原因。
 - 所有统计写清分母与有效 n；没有数据的指标写 `n/a`，不能默认为 0。

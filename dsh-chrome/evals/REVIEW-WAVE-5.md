@@ -1,11 +1,14 @@
 # Wave 5 合入后复测清单
 
-[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。[dsh 第八轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8121706051) 在 `8da2b2f` 上通过 13/13 条 L1、DSH 0.4.0-rc.1 真实 Chrome 小红书 smoke 1/1 和 baseline-v12（caseset v11）55/55。[#59](https://github.com/surielzhou/dsh-plugin-build/issues/59#issuecomment-8121704924) 已关闭。本轮验证 [#60](https://github.com/surielzhou/dsh-plugin-build/issues/60)、[#61](https://github.com/surielzhou/dsh-plugin-build/issues/61)、[#62](https://github.com/surielzhou/dsh-plugin-build/issues/62)，保留此前验收项作对照。
+[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。[dsh 第九轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8122370446) 在 `25b4d47` 上通过 13/13 条 L1、DSH 0.4.0-rc.1 真实 Chrome 小红书 smoke 1/1 和 baseline-v13（caseset v12）55/55。[#60](https://github.com/surielzhou/dsh-plugin-build/issues/60#issuecomment-8122367177)、[#61](https://github.com/surielzhou/dsh-plugin-build/issues/61#issuecomment-8122368189)、[#62](https://github.com/surielzhou/dsh-plugin-build/issues/62#issuecomment-8122369304) 已关闭。本轮验证 [#63](https://github.com/surielzhou/dsh-plugin-build/issues/63)、[#64](https://github.com/surielzhou/dsh-plugin-build/issues/64)，保留此前验收项作对照。
 
-下表 #57 至 #61 的时序由 [Host 回归](../test/host-actions.test.mjs) 通过模拟桥和授权服务控制，另有[回放测试](../test/eval-trace.test.mjs)验证跨页和乱序结果。真实 Chrome smoke 和人工授权须单独记录。
+下表 #63 和 #57 至 #61 的时序由 [Host 回归](../test/host-actions.test.mjs) 通过模拟桥和授权服务控制，另有[回放测试](../test/eval-trace.test.mjs)验证跨页和乱序结果。真实 Chrome smoke 和人工授权须单独记录。
 
 | Issue | 复测内容 | 通过条件 |
 |---|---|---|
+| #63 F | 让前两次 `Page.getFrameTree` 各触发一次新快照，在第三次 `tabs.claim.verify` 排队时封禁站点，再继续认领。另测首轮撤销站点授权 | 返回 `ok: true`、`refsInvalidated: true`，提示重新取快照，地址和快照证据已清空。第三轮封禁只有两次主帧读取和两条核对许可，首轮撤销两项均为零。两种情况都无 `ACTION_FAILED` |
+| #63 G | 暂停认领的主帧读取，改变加载标识，让 `click e1` 报 `STALE_REF` 后放行。另测放行前取 e2 | 无新快照时结果带 `refsInvalidated: true`，摘要提示 `chrome_snapshot`，下一次无快照认领不重复提示。已取得且核实 e2 时不报失效，回放仍指向 e2，点击成功 |
+| #64 | 打开 [Verification](../STATUS.md#verification) 中 v11、v12、v13 的 L1 报告。用各自对应提交校验清单，核对原批次编号和 13 个 runId。在保留原始批次的检出重建报告 | 每个版本各 27 条、L1 各 13/13，脚本无 sessionId。历史清单与当前 case 文件不匹配时拒绝校验。报告先列权限门槛，按批次保留归档说明，不从同名标签的其他批次复制 |
 | #60 C | 挂起重新认领的 `Page.getFrameTree`，导航到新地址、更新标题并取 e2，再放行。另在两次 `tabs.list` 中分别挂起 | 返回新 URL 和标题，`refsInvalidated: false`。回放保留 e2 和新页面证据，e2 可点击。单纯导航未取新快照时旧引用失效，单改标题时 e1 仍可点击 |
 | #60 D | 核对中先取 e2，再保持 URL 重载，改变 `loaderId`。在末次列表读取时重复。另测只取 e2 和每轮都取新快照 | 重载后认领即提示 `refsInvalidated: true`，点击前快照、URL、标题和正文已清空，e2 报 `STALE_REF`。仅刷新时保留 e2。连续三轮变化返回可重试的 `ACTION_FAILED`，原归属下 e4 仍能点击 |
 | #61 取消与竞争 | 让一次 e1 点击停在预检后。重新认领，分别在主帧读取及末次列表读取时用 `AbortController` 取消，放行成功响应。另测竞争认领和断连 | 两次取消均报 `CANCELLED` 且原点击成功。另一次认领成功后旧请求报 `CONNECTION_LOST`，有 `claimChanged`，保留仍有效的 e1 或新 e2。模拟桥断连时旧调用审计同时有 `connectionLost` 与 `snapshotInvalidated` |
@@ -24,7 +27,7 @@
 | #53 | 先按[评测入口](README.md)做隔离检查，再确认新会话的 `list_bundles`、`list_plugins` 和评测 profile 真实加载路径，运行小红书 smoke | 0.4.0-rc.1 无版本豁免或跳过，包含 `include:dsh-chrome`，九个工具已注册。小红书断言通过且 `chromeToolCalls > 0`，否则继续阻塞基线 |
 | #49、#43 | 快照 e1 后让 eval、upload 的 `debugger.attach` 抛 `DEBUGGER_BUSY`，另测审批通过后上传文件消失 | 原因码分别为 `DEBUGGER_BUSY` 和 `INVALID_ARGS`。第一次错误即清除该页证据。相同 callId 写入 `decision: error`、目标 tabId 和 `snapshotInvalidated: true`，e1 再用报 `STALE_REF`。#43 同时保留 #50 的通过项 |
 | #52 | 依次快照 7 和 8，保持连接正常，让 7 的 eval 失败。对照显式指定 7、审批后切到 8、8 自身失败、换页后截图成功、失败的文本等待以及关闭和释放 | 只清目标页。7 失败后 8 的 URL、标题、正文和 e2 仍可用。8 自身失效时不回退到 7。换页后截图不保留旧正文，重新取快照后断言新内容。成功动作返回哪个标签页，就只用该页快照 |
-| #54 | 核对 [README](../README.md) 和 [PLUGINS](../../PLUGINS.md)，在双击的第一次按下时重载 | 移动、按下、释放各一次。释放前不复检以保持配对，下次按下前检测到重载。最近实测链接指向 baseline-v12 |
+| #54 | 核对 [README](../README.md) 和 [PLUGINS](../../PLUGINS.md)，在双击的第一次按下时重载 | 移动、按下、释放各一次。释放前不复检以保持配对，下次按下前检测到重载。最近实测链接指向 baseline-v13 |
 | #49、#43 | 快照 e1 后以 `clickCount: 9` 点击，继续使用 e1。另测点击派发、动作后刷新、eval、CDP、上传失败，以及参数预检拒绝 | 第一次失败即清空 URL、标题、正文，后续旧引用仍失败。同一 callId 的审计有失效标记，原错误码保留，授权计数不增加。预检未使快照失效时 e1 仍可用 |
 | #50、#43 | 在 select 的 `DOM.resolveNode` 中同 URL 重载。上传时分别在校验返回后、节点解析中重载，另测未重载 | 返回 `STALE_REF`，选择不发 `Runtime.callFunctionOn`，上传不发 `DOM.setFileInputFiles`。未重载时选择值正确，上传使用原输入框的 `objectId`。真实上传只在独立人工验收中按原审批流程测试 |
 | #51 | 核对 [README](../README.md)、[METRICS](METRICS.md)、[桥规格](../docs/specs/dsh-chrome-bridge.md) 和 [RUNNER](RUNNER.md) | 均说明 `snapshotInvalidated` 的含义、使用条件和证据来源。布尔值不含页面内容或路径 |
@@ -43,9 +46,9 @@
 | #20 | 改变第二条 Agent 的预设或工具设置，另测两边缺字段与批间不同 | 拒绝配对并列出原因和双方 batchId。同配置不同提交的 100 → 50 对照得到 0.5 |
 | #34 | 主会话无消息、子会话缺失或用量不全，另测显式 0 和 L1 | 无有效成本样本时总量和比值为空，显式零值和 L1 保留 0 |
 | #23 | AX 与 text 分别给出登录、加载、空结果、导航和真实标题 | 只有新快照内的结果标题可通过，保留带作者后缀的正例 |
-| #36 | 从 [评测入口](README.md) 和 [运行契约](RUNNER.md) 运行单例、全量与报告 | v12 校验通过 27 条，单例存在。新基线采集完成后再配对 |
+| #36 | 从 [评测入口](README.md) 和 [运行契约](RUNNER.md) 运行单例、全量与报告 | v13 校验通过 27 条，单例存在。新基线采集完成后再配对 |
 
-dsh 在干净待测提交核对加载目录、提交号和五个扩展开关全关，按 [caseset v12](README.md) 先跑单例和全量 smoke。通过后再采集 [baseline-v13](BASELINE.md) 共 55 次，人工授权另验。在原单记录环境、步骤、结果和未覆盖项，按[归档协议](BASELINE.md#记录与复核)保留报告与 Verification 字段。Gemini 独立评审修复和证据。下文为合入前的历史记录。
+dsh 在干净待测提交核对加载目录、提交号和五个扩展开关全关，按 [caseset v13](README.md) 先跑单例和全量 smoke。通过后再采集 [baseline-v14](BASELINE.md) 共 55 次，人工授权另验。在原单记录环境、步骤、结果和未覆盖项，按[归档协议](BASELINE.md#记录与复核)保留报告与 Verification 字段。Gemini 独立评审修复和证据。下文为合入前的历史记录。
 
 ## 原始评审记录
 

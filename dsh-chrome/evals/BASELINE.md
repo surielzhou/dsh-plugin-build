@@ -4,9 +4,9 @@
 
 ## Baseline 状态
 
-- 最近实测为 [`8da2b2f` 的 baseline-v12](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8121706051)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v11 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,104,901 tokens，算术平均 116,938.94，几何平均 103,784.78，按用例等权的端到端耗时 p50 为 7,552 ms。见 [Markdown](reports/baseline-v12.md) 和 [JSON](reports/baseline-v12.json)。
-- baseline-v12 的 `toolSettings` 为 `795fe68b…`（32 个工具），baseline-v9 至 v11 为 `1993059e…`（83 个工具）。相比旧批次，v12 少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具。用例集和工具集均不同，不能配对比较 token 或成本，也不能将降幅归因于插件优化。
-- 当前用例集为 [v12](casesets/v12.json)，SHA-256 `a589158ad57eb9ca0df286961ee302d59c2a68be79074ec0bfb6086e3232c7ae`。相对 v11 只更新 `l1-host-actions`，覆盖重新认领过程中的页面变化、取消和授权审计。14 条 Agent 用例未变。**baseline-v13 待 dsh 实测**。复现 v11 请使用 `8da2b2f`。
+- 最近实测为 [`25b4d47` 的 baseline-v13](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8122370446)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v12 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,253,097 tokens，算术平均 125,172.06，几何平均 105,371.56，按用例等权的端到端耗时 p50 为 7,881.5 ms。见 [Markdown](reports/baseline-v13.md) 和 [JSON](reports/baseline-v13.json)。
+- 实测有三种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12、v13 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。v13 与 v12 的工具配置相同，但用例集不同，仍不可配对。跨批次的 token 差异不能归因于插件优化。
+- 当前用例集为 [v13](casesets/v13.json)，SHA-256 `e77cd7fc9e7bda92960c65b63b8ab81e5e6209bed91f4f06a5f62fdaffab24a4`。相对 v12 更新 `l1-host-actions` 和 `l1-eval-trace`，覆盖认领中的撤权、引用失效与报告重建。14 条 Agent 用例未变。**baseline-v14 待 dsh 实测**。复现 v12 使用 `25b4d47`，复现 v11 使用 `8da2b2f`。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
@@ -61,4 +61,5 @@
 - baseline 与 candidate 的摘要分别放 `evals/reports/`（`*.json` + `*.md`），raw trace / 截图在 `evals/runs/`（本地 gitignored）。
 - 由插件主 dsh 会话运行并生成报告；另一个 Agent 按 review issue / 评审流程复核摘要与数据一致性。报告必须能回到 case → run → sessionId。
 - 把提交号、用例集 SHA-256、模型、日期与同一批次的两份报告链接写入 [STATUS.md 的 Verification](../STATUS.md#verification)，在任何优化实现前锁定。工具配置变化时在报告中记录 `toolSettings` 和可比性结论。PR 评论保留复测现场，报告与记录随分支提交。
-- 本轮按原始 `batchId` 补录 baseline-v6 至 v12。归档日期见 `generatedAt`，实际运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
+- baseline-v6 至 v13 均按原始 `batchId` 归档。`generatedAt` 是生成报告的时点，运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
+- 在 [archive-notes.json](archive-notes.json) 按完整批次编号维护已脱敏的环境差异等说明。用 `report.mjs --label <label> --batch <batchId>` 在原检出生成两份报告。先列权限门槛，再展示 `notes`。同标签的新批次不会继承历史说明。
