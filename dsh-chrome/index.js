@@ -452,11 +452,20 @@ export function apply(ctx, config) {
       origin: fields.origin,
       reasonCode: fields.reasonCode,
       autoDenied: fields.autoDenied,
+      snapshotInvalidated: fields.snapshotInvalidated,
     });
   }
 
-  async function auditDeny(exec, origin, actionClass, code, decision = 'deny') {
-    await audit(exec, { origin, actionClass, decision, reasonCode: code });
+  async function auditDeny(exec, origin, actionClass, code, { snapshotInvalidated } = {}) {
+    await audit(exec, { origin, actionClass, decision: 'deny', reasonCode: code, snapshotInvalidated });
+  }
+
+  // An action can lose its ref while queued or awaiting a CDP response.
+  // Never clear a newer snapshot just because the older action failed.
+  async function finishStaleRef(exec, entry, ref, mutating) {
+    if (mutating && entry.refs?.has(ref)) invalidateSnapshot(entry);
+    const { origin, actionClass } = policyContext.get(exec) ?? auditFieldsFor(exec);
+    await auditDeny(exec, origin, actionClass, 'STALE_REF', { snapshotInvalidated: !entry.snapshotId });
   }
 
   // ----- Site authorization pre-execute choke point -----
@@ -812,6 +821,11 @@ export function apply(ctx, config) {
     let origin = siteOriginOf(tab.url);
     const usesRef = exec.name === 'chrome_upload' || (exec.name === 'chrome_act'
       && (['click', 'type', 'select'].includes(args.action) || (args.action === 'scroll' && args.ref !== undefined)));
+    const denyMissingRef = async () => {
+      // A missing ref can be a typo on an otherwise valid snapshot.
+      await auditDeny(exec, origin, actionClass, 'STALE_REF', { snapshotInvalidated: pageChanged });
+      return policyDeny(`Ref ${args.ref} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`, 'STALE_REF');
+    };
 
     if (highRiskCapability) {
       if (exec.name === 'chrome_eval' && (typeof args.expression !== 'string' || args.expression.length === 0)) {
@@ -840,10 +854,7 @@ export function apply(ctx, config) {
           await auditDeny(exec, origin, actionClass, 'INVALID_ARGS');
           return policyDeny('chrome_upload requires a ref from the current chrome_snapshot.', 'INVALID_ARGS');
         }
-        if (!entry.refs || !entry.refs.has(args.ref)) {
-          await auditDeny(exec, origin, actionClass, 'STALE_REF');
-          return policyDeny(`Ref ${args.ref} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`, 'STALE_REF');
-        }
+        if (!entry.refs?.has(args.ref)) return denyMissingRef();
       }
       await store.ready;
       if (origin && store.blockedSync(origin)) {
@@ -907,10 +918,7 @@ export function apply(ctx, config) {
           await auditDeny(exec, origin, actionClass, 'INVALID_ARGS');
           return policyDeny(`chrome_act ${action} requires a ref from the current chrome_snapshot.`, 'INVALID_ARGS');
         }
-        if (!entry.refs || !entry.refs.has(args.ref)) {
-          await auditDeny(exec, origin, actionClass, 'STALE_REF');
-          return policyDeny(`Ref ${args.ref} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`, 'STALE_REF');
-        }
+        if (!entry.refs?.has(args.ref)) return denyMissingRef();
       }
     }
 
@@ -936,7 +944,9 @@ export function apply(ctx, config) {
         }
       } catch (error) {
         const code = typeof error?.code === 'string' ? error.code : 'CONNECTION_LOST';
-        await auditDeny(exec, origin, actionClass, code);
+        await auditDeny(exec, origin, actionClass, code, {
+          snapshotInvalidated: code === 'STALE_REF' ? !entry.snapshotId : undefined,
+        });
         return policyDeny(errorMessage(error), code);
       }
       const destinationOrigin = href ? siteOriginOf(href) : null;
@@ -1233,6 +1243,7 @@ export function apply(ctx, config) {
       const slot = await runTabActionSlot(withTabActionQueue, tabId, {
         run: async () => {
           binding.check();
+          let staleRef = false;
           try {
             return await runChromeAct({
               request: binding.send,
@@ -1248,6 +1259,7 @@ export function apply(ctx, config) {
               isUrlAuthorized: (url) => decide(url).allowed,
             });
           } catch (error) {
+            staleRef = error?.code === 'STALE_REF';
             if (action === 'wait' && args.for && entry.snapshotId) {
               // Preserve the original failure. Keep refs only when we can
               // positively identify the same, still-authorized document.
@@ -1258,7 +1270,8 @@ export function apply(ctx, config) {
             binding.check();
             throw error;
           } finally {
-            if (mutating) invalidateSnapshot(entry);
+            if (staleRef) await finishStaleRef(exec, entry, args.ref, mutating);
+            else if (mutating) invalidateSnapshot(entry);
           }
         },
         refresh: async () => {
@@ -1554,10 +1567,11 @@ export function apply(ctx, config) {
       const ref = typeof args.ref === 'string' ? args.ref : '';
       const target = entry.refs?.get(ref);
       if (!target || typeof target.backendDOMNodeId !== 'number') {
-        invalidateSnapshot(entry);
+        await finishStaleRef(exec, entry, ref, true);
         throw new ChromeBridgeError('STALE_REF', `Ref ${String(ref)} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`);
       }
       await send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
+      let staleRef = false;
       try {
         await send('cdp', { tabId, method: 'DOM.enable', params: {} }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
         await verifyRef(entry, ref, send, exec.signal);
@@ -1566,8 +1580,12 @@ export function apply(ctx, config) {
           method: 'DOM.setFileInputFiles',
           params: { files, backendNodeId: target.backendDOMNodeId },
         }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
+      } catch (error) {
+        staleRef = error?.code === 'STALE_REF';
+        throw error;
       } finally {
-        invalidateSnapshot(entry);
+        if (staleRef) await finishStaleRef(exec, entry, ref, true);
+        else invalidateSnapshot(entry);
       }
       return { ok: true, tabId, ref, filesSet: files.length, files };
     },

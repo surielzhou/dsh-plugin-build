@@ -337,6 +337,9 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
     const before = await rootFrame(call);
     await callOn(call, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); return true; }');
     await delay(120, signal);
+    // The page can reload at the same URL while scrolling. Keep identity
+    // checks outside the box-model catch so they never trigger a fallback.
+    if (checkRef) await checkRef();
     let point = null;
     try {
       const box = await call('DOM.getBoxModel', { backendNodeId: refs.get(ref).backendDOMNodeId });
@@ -350,8 +353,10 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
     } catch {
       point = null;
     }
+    if (checkRef) await checkRef();
     if (!point) {
       const rect = await callOn(call, objectId, 'function () { const r = this.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }');
+      if (checkRef) await checkRef();
       if (!rect || rect.width <= 0 || rect.height <= 0) {
         throw new ChromeBridgeError('ACTION_FAILED', `Ref ${ref} has no visible box to click.`);
       }
@@ -360,6 +365,8 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
     const buttonsBit = button === 'left' ? 1 : button === 'right' ? 2 : 4;
     await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, modifiers: mask });
     for (let count = 1; count <= clickCount; count += 1) {
+      // A hover or a previous click may navigate. Keep press/release paired.
+      if (checkRef) await checkRef();
       await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button, buttons: buttonsBit, clickCount: count, modifiers: mask });
       await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: count, modifiers: mask });
     }
@@ -404,7 +411,11 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
         return { focused: document.activeElement === this, tag: (this.tagName || "").toLowerCase() };
       }
     `, args.clear === true);
-    if (text.length > 0) await call('Input.insertText', { text });
+    if (text.length > 0) {
+      // Focus and change handlers may have navigated before text insertion.
+      if (checkRef) await checkRef();
+      await call('Input.insertText', { text });
+    }
     await settleAfterAction(call, before, 3000, signal);
     return { ok: true, action, typed: text.length, cleared: args.clear === true };
   }
@@ -443,6 +454,7 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
       await callOn(call, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); return true; }');
     }
     if (dx !== 0 || dy !== 0 || typeof args.ref !== 'string' || args.ref.length === 0) {
+      if (checkRef) await checkRef();
       const scrollY = dx === 0 && dy === 0 ? 600 : dy;
       const payload = await call('Runtime.evaluate', {
         expression: `(() => { const before = { x: window.scrollX, y: window.scrollY }; window.scrollBy(${dx}, ${scrollY}); return { before, after: { x: window.scrollX, y: window.scrollY } }; })()`,

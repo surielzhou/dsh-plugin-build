@@ -223,6 +223,7 @@ export class SiteStore {
       decision: entry.decision,
       reasonCode: entry.reasonCode,
       autoDenied: entry.autoDenied,
+      snapshotInvalidated: entry.snapshotInvalidated,
     };
     for (const key of Object.keys(clean)) {
       if (clean[key] === undefined) delete clean[key];

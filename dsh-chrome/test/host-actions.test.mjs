@@ -83,8 +83,12 @@ async function setup({ grantB = false, all = false, blockB = false, upload = fal
       case 'Runtime.evaluate': return { result: { result: {
         value: params.params.expression === 'location.href' ? tab.url : { ...tab, ready: 'complete' },
       } } };
-      case 'Runtime.callFunctionOn': return { result: { result: { value: null } } };
-      case 'debugger.attach': case 'DOM.enable': case 'DOM.setFileInputFiles': case 'Input.dispatchMouseEvent': return {};
+      case 'Runtime.callFunctionOn': return { result: { result: {
+        value: params.params.functionDeclaration.includes('getBoundingClientRect')
+          ? { x: 0, y: 0, width: 5, height: 5 } : null,
+      } } };
+      case 'debugger.attach': case 'DOM.enable': case 'DOM.setFileInputFiles':
+      case 'Input.dispatchMouseEvent': case 'Input.insertText': return {};
       default: throw new Error('Unexpected request ' + step);
     }
   };
@@ -227,17 +231,109 @@ for (const action of ['click', 'type', 'select', 'scroll']) {
   assert.ok(!page.requests.includes('Input.dispatchMouseEvent'));
 }
 
+// #47: navigation may start after the initial check, while the target
+// scrolls into view, the box is measured, or the pointer moves.
+for (const phase of ['delay', 'box', 'fallback', 'move', 'second-click']) {
+  const { act, page, trace } = await setup();
+  const mouse = [];
+  page.onStep = (step, params) => {
+    if (step === 'Input.dispatchMouseEvent') mouse.push(params.type);
+    if (phase === 'delay' && params?.functionDeclaration?.includes('scrollIntoView')) {
+      setTimeout(() => { page.loaderId = 'reloaded-in-delay'; }, 30);
+    }
+    if (phase === 'box' && step === 'DOM.getBoxModel') page.loaderId = 'reloaded-during-box';
+    if (phase === 'fallback' && step === 'DOM.getBoxModel') throw new Error('No box model');
+    if (phase === 'fallback' && params?.functionDeclaration?.includes('getBoundingClientRect')) page.loaderId = 'changed';
+    if (phase === 'move' && params?.type === 'mouseMoved') page.loaderId = 'reloaded-on-hover';
+    if (phase === 'second-click' && params?.type === 'mouseReleased') page.loaderId = 'changed-after-first-click';
+  };
+  await assert.rejects(act({ action: 'click', ref: 'e1', clickCount: phase === 'second-click' ? 2 : 1 }), { code: 'STALE_REF' });
+  assert.equal(page.requests.includes('DOM.getBoxModel'), phase !== 'delay');
+  const expected = phase === 'second-click' ? ['mouseMoved', 'mousePressed', 'mouseReleased'] : [];
+  assert.deepEqual(mouse, phase === 'move' ? ['mouseMoved'] : expected);
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().stateUrl, null);
+  assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+}
+
+// Like click coordinates, text insertion and the optional window scroll
+// target the current document, even if focus or scrollIntoView navigated.
+for (const [action, dispatch] of [['type', 'Input.insertText'], ['scroll', 'Runtime.evaluate']]) {
+  for (const reload of [true, false]) {
+    const { act, page, trace } = await setup();
+    page.onStep = step => {
+      if (reload && step === 'Runtime.callFunctionOn') page.loaderId = 'after-focus-or-scroll';
+    };
+    const pending = act({ action, ref: 'e1', text: 'abc', deltaY: 1 });
+    if (reload) {
+      await assert.rejects(pending, { code: 'STALE_REF' });
+      assert.equal(trace().snapshotFresh, false);
+    } else {
+      assert.equal((await pending).ok, true);
+    }
+    assert.equal(page.requests.includes(dispatch), !reload);
+  }
+}
+
+// #48: rejecting a typo or a ref from a superseded snapshot must not
+// discard evidence from the current snapshot, or prevent its next click.
+for (const wrong of ['e99', 'e1']) {
+  const { act, call, page, trace } = await setup();
+  if (wrong === 'e1') await call('chrome_snapshot', {});
+  const current = wrong === 'e1' ? 'e2' : 'e1';
+  const before = trace();
+  assert.ok(before.lastSnapshotText.includes('[' + current + ']'));
+  assert.equal(await act({ action: 'click', ref: wrong }), 'STALE_REF');
+  const after = trace();
+  assert.equal(after.snapshotFresh, true);
+  assert.equal(after.stateUrl, before.stateUrl);
+  assert.equal(after.stateTitle, before.stateTitle);
+  assert.equal(after.lastSnapshotText, before.lastSnapshotText);
+  assert.deepEqual(after.errorCodes, ['STALE_REF']);
+  assert.ok(!page.requests.includes('DOM.resolveNode'));
+  assert.equal((await act({ action: 'click', ref: current })).ok, true);
+  assert.equal(page.requests.filter(step => step === 'Input.dispatchMouseEvent').length, 3);
+}
+
+// An outdated action and a new snapshot can overlap during the scroll delay.
+{
+  const { act, call, page, trace } = await setup();
+  const scrolled = Promise.withResolvers();
+  page.onStep = (_, params) => {
+    if (params?.functionDeclaration?.includes('scrollIntoView')) scrolled.resolve();
+  };
+  const clicking = act({ action: 'click', ref: 'e1' });
+  await scrolled.promise;
+  const next = await call('chrome_snapshot', {});
+  await assert.rejects(clicking, { code: 'STALE_REF' });
+  assert.ok(!page.requests.includes('DOM.getBoxModel'));
+  assert.equal(trace().lastSnapshotMeta?.snapshotId, next.snapshotId);
+  assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+}
+
+// A changed tab URL can also reject the ref before any frame probe.
+{
+  const { act, tab, trace } = await setup();
+  tab.url = A + '/changed';
+  assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().stateTitle, null);
+}
+
 // The page can also change after preflight but before execution.
 {
-  const { act, page } = await setup();
+  const { act, page, trace } = await setup();
   page.onStep = step => { if (step === 'debugger.attach') page.loaderId = 'changed-before-dispatch'; };
   await assert.rejects(act({ action: 'scroll', ref: 'e1' }), { code: 'STALE_REF' });
+  assert.equal(trace().snapshotFresh, false);
   assert.ok(!page.requests.includes('DOM.resolveNode'));
 }
 
 for (const reload of ['before', 'during', 'none']) {
-  const { call, page } = await setup({ upload: true });
+  const { call, page, trace } = await setup({ upload: true });
   const args = { ref: 'e1', files: [fileURLToPath(new URL('./fixtures/upload-sample.txt', import.meta.url))] };
+  assert.equal(await call('chrome_upload', { ...args, ref: 'e99' }), 'STALE_REF');
+  assert.equal(trace().snapshotFresh, true);
   if (reload === 'before') page.loaderId = 'changed-before-upload';
   if (reload === 'during') {
     page.onStep = step => { if (step === 'DOM.enable') page.loaderId = 'changed-during-upload'; };
@@ -248,6 +344,7 @@ for (const reload of ['before', 'during', 'none']) {
     else assert.equal(result.filesSet, 1);
   }
   assert.equal(page.requests.includes('DOM.setFileInputFiles'), reload === 'none');
+  assert.equal(trace().snapshotFresh, false);
 }
 
 for (const reload of [true, false]) {

@@ -46,6 +46,31 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   }
 }
 
+// #48: a STALE_REF error alone does not establish a document change.
+// Join the Host's invalidation evidence to this call, even after an allow.
+{
+  const meta = { tabId: 7, url: 'https://a.test', title: 'Current' };
+  const records = [
+    call(1, 's', 'chrome_snapshot', { tabId: 7 }),
+    result(2, 's', { text: 'body', meta }),
+    call(3, 'c', 'chrome_act', { tabId: 7, action: 'click', ref: 'e1' }),
+    result(4, 'c', { errorCode: 'STALE_REF' }),
+  ];
+  for (const snapshotInvalidated of [false, undefined, true]) {
+    const audit = [
+      { callId: 's', decision: 'allow' },
+      { callId: 'other', decision: 'deny', snapshotInvalidated: true },
+      { callId: 'c', decision: 'allow' },
+      { callId: 'c', decision: 'deny', reasonCode: 'STALE_REF', snapshotInvalidated },
+    ];
+    const evidence = analyzeTrace(records, { audit });
+    assert.deepEqual(evidence.errorCodes, ['STALE_REF']);
+    assert.equal(evidence.snapshotFresh, !snapshotInvalidated);
+    assert.equal(evidence.lastStateMeta, snapshotInvalidated ? null : meta);
+    assert.equal(evidence.lastSnapshotText, snapshotInvalidated ? null : 'body');
+  }
+}
+
 // #24: non-Chrome failures must not contaminate Chrome counters or errorCodes.
 {
   const e = analyzeTrace([
