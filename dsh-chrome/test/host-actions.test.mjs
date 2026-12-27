@@ -346,7 +346,8 @@ for (const [name, args] of [
 {
   const { claim, trace, tab } = await setup();
   tab.url = A + '/changed';
-  await claim();
+  const result = await claim();
+  assert.match(result.summary, /stale.*chrome_snapshot/i);
   assert.equal(trace().snapshotFresh, false);
   assert.equal(trace().stateUrl, null);
   assert.equal(trace().stateTitle, null);
@@ -355,76 +356,209 @@ for (const [name, args] of [
 
 // #57: replacing the claim alone must fail the old approval. A navigation
 // can be noticed by preflight or by the claim. A later snapshot must survive.
-for (const change of ['claim', 'preflight', 'none']) {
-  for (const refresh of [false, true]) {
-    const { act, call, claim, db, trace, page, tab } = await setup({ highRisk: true });
-    const first = trace();
-    const changed = change !== 'none';
-    if (change === 'preflight') tab.url = A + '/changed';
-    let callId;
-    page.beforeExecute = async exec => {
-      page.beforeExecute = null;
-      callId = exec.callId;
-      if (change === 'claim') tab.url = A + '/changed';
-      await claim();
-      if (refresh) await call('chrome_snapshot', {});
-      page.requests.length = 0;
-    };
-    await assert.rejects(call('chrome_eval', { expression: '1' }), { code: 'CONNECTION_LOST' });
-    assert.deepEqual(page.requests, []);
-    const e = trace();
-    const valid = !changed || refresh;
-    assert.equal(e.snapshotFresh, valid);
-    assert.equal(e.stateUrl, valid ? tab.url : null);
-    assert.equal(e.stateTitle, valid ? tab.title : null);
-    if (refresh) assert.match(e.lastSnapshotText, /\[e2\]/);
-    else assert.equal(e.lastSnapshotText, changed ? null : first.lastSnapshotText);
-    assert.deepEqual(e.errorCodes, ['CONNECTION_LOST']);
-    assert.deepEqual(e.auditGaps, []);
-    const errors = db.state.audit.filter(a => a.callId === callId && a.decision === 'error');
-    assert.equal(errors.length, 1);
-    assert.equal(errors[0].reasonCode, 'CONNECTION_LOST');
-    assert.equal(errors[0].tabId, tabId);
-    assert.ok(!errors[0].connectionLost);
-    assert.equal(errors[0].claimChanged, true);
-    assert.equal(Boolean(errors[0].snapshotInvalidated), changed && !refresh);
-    if (changed || refresh) {
-      assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
-      assert.equal(trace().snapshotFresh, refresh);
-    }
-    if (valid) assert.equal((await act({ action: 'click', ref: refresh ? 'e2' : 'e1' })).ok, true);
+for (const [change, refresh, validRef] of [
+  ['claim', false, null],
+  ['claim', true, 'e2'],
+  ['preflight', false, null],
+  ['preflight', true, 'e2'],
+  ['none', false, 'e1'],
+  ['none', true, 'e2'],
+]) {
+  const { act, call, claim, db, trace, page, tab } = await setup({ highRisk: true });
+  const first = trace();
+  if (change === 'preflight') tab.url = A + '/changed';
+  let callId;
+  page.beforeExecute = async exec => {
+    page.beforeExecute = null;
+    callId = exec.callId;
+    if (change === 'claim') tab.url = A + '/changed';
+    await claim();
+    if (refresh) await call('chrome_snapshot', {});
+    page.requests.length = 0;
+  };
+  await assert.rejects(call('chrome_eval', { expression: '1' }), { code: 'CONNECTION_LOST' });
+  assert.deepEqual(page.requests, []);
+  const e = trace();
+  const valid = Boolean(validRef);
+  assert.equal(e.snapshotFresh, valid, change);
+  assert.equal(e.stateUrl, valid ? tab.url : null);
+  assert.equal(e.stateTitle, valid ? tab.title : null);
+  if (refresh) assert.match(e.lastSnapshotText, /\[e2\]/);
+  else assert.equal(e.lastSnapshotText, valid ? first.lastSnapshotText : null);
+  assert.deepEqual(e.errorCodes, ['CONNECTION_LOST']);
+  assert.deepEqual(e.auditGaps, []);
+  const errors = db.state.audit.filter(a => a.callId === callId && a.decision === 'error');
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].reasonCode, 'CONNECTION_LOST');
+  assert.equal(errors[0].tabId, tabId);
+  assert.ok(!errors[0].connectionLost);
+  assert.equal(errors[0].claimChanged, true);
+  assert.equal(Boolean(errors[0].snapshotInvalidated), !valid);
+  if (validRef !== 'e1') {
+    assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+    assert.equal(trace().snapshotFresh, refresh);
   }
+  if (valid) assert.equal((await act({ action: 'click', ref: validRef })).ok, true);
 }
 
-// #57/#58: hold a real wait.for call at the first CDP read. Replace the
-// claim and let the old result return only after the replacement is ready.
-for (const mode of ['reconnect', 'reclaim', 'unchanged']) {
-  const { act, call, claim, trace, page, tab } = await setup();
+// Pause one request after dispatch. Only the replacement claim may issue
+// requests while the old tool is suspended.
+function pauseRequest(page, target, matches = () => true) {
   const entered = Promise.withResolvers();
   const resume = Promise.withResolvers();
   page.onStep = (step, params) => {
-    if (step === 'Runtime.evaluate' && params.expression === 'location.href') {
-      entered.resolve();
-      return resume.promise;
-    }
+    if (step !== target || !matches(params)) return;
+    page.onStep = null;
+    entered.resolve();
+    return resume.promise;
   };
+  return { entered: entered.promise, resume: resume.resolve };
+}
+
+// #57–59: distinguish a still-valid document from a same-URL reload.
+// A real replacement snapshot always survives the old wait's failure.
+for (const [mode, refresh, validRef] of [
+  ['reconnect', true, 'e2'],
+  ['reclaim', true, 'e2'],
+  ['unchanged', false, 'e1'],
+  ['reload', false, null],
+  ['reload', true, 'e2'],
+]) {
+  const { act, call, claim, trace, page, tab, db } = await setup();
+  const gate = pauseRequest(page, 'Runtime.evaluate', p => p.expression === 'location.href');
   const waiting = act({ action: 'wait', for: 'not-present', ms: 5000 });
-  await entered.promise;
-  page.onStep = null;
+  await gate.entered;
   if (mode === 'reconnect') bridge.onConnectionClosed();
   if (mode === 'reclaim') tab.url = A + '/changed';
-  await claim();
-  if (mode !== 'unchanged') await call('chrome_snapshot', {});
+  if (mode === 'reload') page.loaderId = 'reloaded-same-url';
+  const claimed = await claim();
+  if (mode === 'reload') {
+    assert.equal(claimed.refsInvalidated, true);
+    assert.match(claimed.summary, /stale.*chrome_snapshot/i);
+    assert.equal(trace().snapshotFresh, false);
+  }
+  if (refresh) await call('chrome_snapshot', {});
   const current = trace();
-  assert.equal(current.snapshotFresh, true);
+  assert.equal(current.snapshotFresh, Boolean(validRef));
   page.requests.length = 0;
-  resume.resolve();
+  gate.resume();
   await assert.rejects(waiting, { code: 'CONNECTION_LOST' });
   assert.deepEqual(page.requests, []);
-  assert.deepEqual(trace().errorCodes, ['CONNECTION_LOST']);
-  assert.equal(trace().lastSnapshotMeta?.snapshotId, current.lastSnapshotMeta.snapshotId);
-  assert.equal(trace().stateUrl, tab.url);
-  assert.equal((await act({ action: 'click', ref: mode === 'unchanged' ? 'e1' : 'e2' })).ok, true);
+  const evidence = trace();
+  assert.deepEqual(evidence.errorCodes, ['CONNECTION_LOST']);
+  assert.equal(evidence.lastSnapshotMeta?.snapshotId, current.lastSnapshotMeta?.snapshotId);
+  assert.equal(evidence.stateUrl, validRef ? tab.url : null);
+  if (mode === 'reload') {
+    assert.equal(db.state.audit.at(-1).claimChanged, true);
+    assert.equal(Boolean(db.state.audit.at(-1).snapshotInvalidated), !refresh);
+  }
+  if (validRef) {
+    assert.equal((await act({ action: 'click', ref: validRef })).ok, true);
+  } else {
+    assert.equal(evidence.stateTitle, null);
+    assert.equal(evidence.lastSnapshotText, null);
+    assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+  }
+}
+
+// The grant used by the original snapshot may have been single-use. A
+// claim cannot perform a page read on the strength of that authorization.
+{
+  const { page, claim, trace } = await setup({
+    grantA: false,
+    userQuestions: { async ask() {
+      return { answers: [{ id: 'chrome-site-access', selected: ['Allow once'] }] };
+    } },
+  });
+  page.requests.length = 0;
+  assert.equal((await claim()).refsInvalidated, true);
+  assert.deepEqual(page.requests, ['tabs.list']);
+  assert.equal(trace().snapshotFresh, false);
+}
+
+// No positive document match means no inheritable refs. Cancellation
+// must still abort the claim itself without replacing the existing owner.
+for (const code of ['DEBUGGER_BUSY', 'CANCELLED']) {
+  const { page, claim, trace, act } = await setup();
+  page.onStep = step => {
+    if (step === 'Page.getFrameTree') throw Object.assign(new Error(code), { code });
+  };
+  if (code === 'CANCELLED') await assert.rejects(claim(), { code });
+  else assert.equal((await claim()).refsInvalidated, true);
+  page.onStep = null;
+  assert.equal(trace().snapshotFresh, code === 'CANCELLED');
+  const click = await act({ action: 'click', ref: 'e1' });
+  if (code === 'CANCELLED') assert.equal(click.ok, true);
+  else assert.equal(click, 'STALE_REF');
+}
+
+// Verifying an existing claim may itself overlap a disconnect, a fresh
+// snapshot or a competing claim. Never reinstate the outdated entry.
+for (const mode of ['disconnect', 'replaced', 'refresh']) {
+  const { page, claim, call, trace, act, db } = await setup();
+  const gate = pauseRequest(page, 'Page.getFrameTree');
+  const checking = claim();
+  await gate.entered;
+  if (mode === 'disconnect') bridge.onConnectionClosed();
+  if (mode === 'replaced') await claim();
+  const next = mode !== 'disconnect' && await call('chrome_snapshot', {});
+  gate.resume();
+  if (mode === 'refresh') {
+    assert.equal((await checking).refsInvalidated, false);
+  } else {
+    await assert.rejects(checking, { code: 'CONNECTION_LOST' });
+    const failure = db.state.audit.at(-1);
+    assert.equal(failure.tool, 'chrome_tabs');
+    assert.equal(failure.decision, 'error');
+    assert.equal(failure[mode === 'disconnect' ? 'connectionLost' : 'claimChanged'], true);
+  }
+  if (next) {
+    assert.equal(trace().lastSnapshotMeta?.snapshotId, next.snapshotId);
+    assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+  } else {
+    assert.equal(trace().snapshotFresh, false);
+    assert.equal(trace().stateUrl, null);
+  }
+}
+
+// #59: same-URL re-claim while a possibly mutating request is on the
+// wire. Inheriting e1 does not turn it into a new snapshot.
+for (const [name, args, step, matches] of [
+  ['chrome_eval', { expression: '1' }, 'Runtime.evaluate'],
+  ['chrome_cdp', { method: 'Page.getFrameTree' }, 'Page.getFrameTree'],
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.setFileInputFiles'],
+  ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', p => p.type === 'mouseReleased'],
+]) {
+  for (const refresh of ['none', 'before-claim', 'after-claim']) {
+    const { call, claim, act, page, trace, db } = await setup({ highRisk: true, upload: true });
+    const gate = pauseRequest(page, step, matches);
+    const pending = call(name, args);
+    await gate.entered;
+    const callId = db.state.audit.at(-1).callId;
+    let replacement;
+    if (refresh === 'before-claim') replacement = await call('chrome_snapshot', {});
+    await claim();
+    if (refresh === 'after-claim') replacement = await call('chrome_snapshot', {});
+    page.requests.length = 0;
+    gate.resume();
+    await assert.rejects(pending, { code: 'CONNECTION_LOST' });
+    assert.deepEqual(page.requests, [], name);
+    const errors = db.state.audit.filter(a => a.callId === callId && a.decision === 'error');
+    assert.equal(errors.length, 1, name);
+    assert.equal(errors[0].reasonCode, 'CONNECTION_LOST');
+    assert.equal(errors[0].claimChanged, true);
+    assert.ok(!errors[0].connectionLost);
+    assert.equal(Boolean(errors[0].snapshotInvalidated), !replacement, name);
+    const e = trace();
+    assert.deepEqual(e.errorCodes, ['CONNECTION_LOST']);
+    assert.equal(e.snapshotFresh, Boolean(replacement), name);
+    assert.equal(e.stateUrl, replacement?.url ?? null);
+    assert.equal(e.stateTitle, replacement?.title ?? null);
+    assert.equal(e.lastSnapshotText, replacement?.text ?? null);
+    assert.equal(e.lastSnapshotMeta?.snapshotId, replacement?.snapshotId);
+    assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF', name);
+    if (replacement) assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true, name);
+  }
 }
 
 // A denial during an approval is not itself evidence of disconnection.

@@ -232,13 +232,13 @@ export function analyzeTrace(records, options = {}) {
     const tabId = target == null ? evidenceTab : String(target);
     // Preflight can discover a navigation. If the claim changed later, only
     // the final audit can say whether a replacement snapshot survived.
-    const changedClaim = callAudit.findLast(a => a.claimChanged === true);
-    const invalidated = changedClaim ? changedClaim.snapshotInvalidated : callAudit.some(a => a.snapshotInvalidated === true);
+    const claimChangeAudit = callAudit.findLast(a => a.claimChanged === true);
+    const invalidated = claimChangeAudit ? claimChangeAudit.snapshotInvalidated : callAudit.some(a => a.snapshotInvalidated === true);
     if (invalidated) invalidateTab(tabId);
     if (message?.isError) {
       // A late wait on a replaced claim says nothing about the new one.
       const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
-        && call.args.for && !changedClaim && !callAudit.some(a => a.decision === 'deny');
+        && call.args.for && !claimChangeAudit && !callAudit.some(a => a.decision === 'deny');
       if (failedWait) invalidateTab(tabId);
       continue;
     }

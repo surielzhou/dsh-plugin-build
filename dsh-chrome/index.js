@@ -220,9 +220,6 @@ export function apply(ctx, config) {
   let connectionEpoch = 0;
   /** per-execution decision context filled by pre-execute for the guard and audit */
   const policyContext = new WeakMap();
-  // A tool retires a snapshot for its own execution. A disconnect or
-  // navigation at re-claim retires it for every caller bound to the entry.
-  const snapshotInvalidations = new WeakSet();
   /** Every live Session state, so a bridge disconnect can invalidate them all. */
   const activeStates = new Set();
 
@@ -280,26 +277,45 @@ export function apply(ctx, config) {
         throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome tab binding changed. List and claim again, then check the page before retrying.');
       }
     }
-    const send = (method, params, options) =>
-      request(method, params, { ...options, waitForConnectionMs: 0 }, check);
+    let sentSnapshotId = entry.snapshotId;
+    const send = (method, params, options) => {
+      if (current()) sentSnapshotId = entry.snapshotId;
+      return request(method, params, { ...options, waitForConnectionMs: 0 }, check);
+    };
     return {
       check, send, epoch, current,
       get connectionLost() { return epoch !== connectionEpoch; },
       get claimChanged() { return epoch === connectionEpoch && !current(); },
-      get snapshotInvalidated() {
-        // A competing action may already have published a new snapshot,
-        // with or without replacing this claim. Only retire old evidence.
-        if (!snapshotInvalidations.has(exec) && !snapshotInvalidations.has(entry)) return false;
-        return epoch !== connectionEpoch || !sessions.get(agent)?.tabs.get(tabId)?.snapshotId;
+      get sentSnapshotId() { return sentSnapshotId; },
+      get shouldReportInvalidation() {
+        // A disconnect or a changed document retires the snapshot for all
+        // pending calls. A competing tool reports only its own cleanup.
+        const retired = entry.retirement;
+        if (!retired || (retired.callId != null && retired.callId !== exec.callId)) return false;
+        const liveId = epoch === connectionEpoch && sessions.get(agent)?.tabs.get(tabId)?.snapshotId;
+        return !liveId || liveId === retired.snapshotId;
       },
     };
   }
 
-  function invalidateSnapshot(entry, exec) {
-    if (entry.snapshotId) snapshotInvalidations.add(exec ?? entry);
+  function retireSnapshot(entry, retirement) {
+    entry.retirement = retirement;
     entry.snapshotId = null;
     entry.refs = null;
     entry.loaderId = null;
+  }
+
+  function invalidateSnapshot(entry, exec) {
+    if (!entry.snapshotId) return;
+    const binding = policyContext.get(exec)?.binding;
+    // A fresh snapshot can arrive after dispatch but before re-claim.
+    if (binding?.claimChanged && entry.snapshotId !== binding.sentSnapshotId) return;
+    const retirement = { snapshotId: entry.snapshotId, callId: exec?.callId };
+    retireSnapshot(entry, retirement);
+    // A same-document claim may have inherited these exact refs while the
+    // request was in flight. Never clear a genuinely newer snapshot.
+    const live = sessions.get(exec?.agent)?.tabs.get(entry.tabId);
+    if (live?.snapshotId === retirement.snapshotId) retireSnapshot(live, retirement);
   }
 
   function invalidateRefSnapshot(entry, exec, ref) {
@@ -372,14 +388,28 @@ export function apply(ctx, config) {
     return { ...owned, binding };
   }
 
-  function registerTab(agent, tab, created) {
+  async function verifyInheritedSnapshot(entry, binding, signal) {
+    // A tab listing cannot distinguish a reload at the same URL. Claim
+    // grants no page access and cannot reuse an earlier Allow once.
+    if (!classifyNavigationTarget(entry.url).allowed || !postActionOriginDecision(entry.url, store.state).allowed) {
+      return false;
+    }
+    try {
+      return await sameDocument(entry, binding.send, signal);
+    } catch (error) {
+      if (error?.code === 'CANCELLED' || signal?.aborted) throw error;
+      return false;
+    }
+  }
+
+  function registerTab(agent, tab, created, staleSnapshotId) {
     const existing = tabOwners.get(tab.tabId);
     if (existing && existing.agent !== agent) {
       throw new ChromeBridgeError('TAB_NOT_OWNED', `Tab ${tab.tabId} already belongs to another Session.`);
     }
     const state = stateOf(agent);
     const previous = state.tabs.get(tab.tabId);
-    const refsInvalidated = Boolean(previous && previous.url !== tab.url);
+    const refsInvalidated = Boolean(previous && (previous.url !== tab.url || previous.snapshotId === staleSnapshotId));
     if (refsInvalidated) invalidateSnapshot(previous);
     const entry = {
       tabId: tab.tabId,
@@ -390,6 +420,7 @@ export function apply(ctx, config) {
       snapshotId: previous?.snapshotId ?? null,
       refs: previous?.refs ?? null,
       loaderId: previous?.loaderId ?? null,
+      retirement: null,
     };
     state.tabs.set(tab.tabId, entry);
     state.activeTabId = tab.tabId;
@@ -493,7 +524,7 @@ export function apply(ctx, config) {
       connectionEpoch: binding?.epoch ?? connectionEpoch,
       connectionLost: binding?.connectionLost || undefined,
       claimChanged: binding?.claimChanged || undefined,
-      snapshotInvalidated: binding?.snapshotInvalidated || undefined,
+      snapshotInvalidated: binding?.shouldReportInvalidation || undefined,
     });
   }
 
@@ -515,7 +546,7 @@ export function apply(ctx, config) {
         } catch (error) {
           const context = policyContext.get(exec);
           const binding = context?.binding;
-          if ((binding && !binding.current()) || binding?.snapshotInvalidated || error?.code === 'STALE_REF') {
+          if ((binding && !binding.current()) || binding?.shouldReportInvalidation || error?.code === 'STALE_REF') {
             await audit(exec, {
               origin: context?.origin, actionClass: context?.actionClass ?? auditFieldsFor(exec).actionClass,
               decision: 'error', reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
@@ -1039,7 +1070,7 @@ export function apply(ctx, config) {
 
   // ----- Tools (M1: chrome_tabs + chrome_snapshot) -----
 
-  const chromeTabsTool = defineTool({
+  const chromeTabsTool = definePageTool({
     name: 'chrome_tabs',
     description: 'List exposed Chrome tabs, or create/claim/release/activate/close/group/mark a tab for this Session. This is the only way to obtain a tab for chrome_snapshot. Page content is never returned by this tool.',
     parameters: {
@@ -1085,11 +1116,25 @@ export function apply(ctx, config) {
 
       if (action === 'claim') {
         const tabId = asTabId(args.tabId);
-        const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+        const previous = state.tabs.get(tabId);
+        const binding = previous && bindTabRequests(exec, tabId, previous);
+        const context = policyContext.get(exec);
+        if (binding && context) Object.assign(context, { tabId, binding });
+        const listed = await (binding?.send ?? request)('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
         const tab = (listed?.tabs ?? []).find((item) => item.tabId === tabId);
         if (!tab) throw new ChromeBridgeError('TAB_NOT_FOUND', `Exposed tab ${tabId} was not found. Run chrome_tabs list again.`);
-        const { entry, refsInvalidated } = registerTab(agent, tab, false);
-        return { ok: true, tab, refsInvalidated, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.` };
+        let staleSnapshotId;
+        if (previous?.snapshotId && previous.url === tab.url) {
+          const snapshotId = previous.snapshotId;
+          if (!await verifyInheritedSnapshot(previous, binding, exec.signal)) staleSnapshotId = snapshotId;
+        }
+        binding?.check();
+        const { entry, refsInvalidated } = registerTab(agent, tab, false, staleSnapshotId);
+        // Only this successful claim can follow the new entry. Pending
+        // page tools keep their original bindings and fail closed.
+        if (context) context.binding = bindTabRequests(exec, tabId, entry);
+        const notice = refsInvalidated ? ' Previous refs are stale. Run chrome_snapshot again.' : '';
+        return { ok: true, tab, refsInvalidated, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}` };
       }
 
       if (action === 'release') {
@@ -1215,6 +1260,7 @@ export function apply(ctx, config) {
       const snapshotId = randomUUID();
       state.nextRef = Math.max(state.nextRef, startRef + (compressed.elementCount || 0));
       entry.snapshotId = snapshotId;
+      entry.retirement = null;
       entry.loaderId = loaderId;
       entry.refs = compressed.refs;
       entry.url = tab.url;
@@ -1315,12 +1361,14 @@ export function apply(ctx, config) {
               isUrlAuthorized: (url) => decide(url).allowed,
             });
           } catch (error) {
-            if (action === 'wait' && args.for && entry.snapshotId) {
+            // A replacement claim has already checked the document. The
+            // interrupted wait has no evidence about that claim's page.
+            if (action === 'wait' && args.for && entry.snapshotId && binding.current()) {
               // Preserve the original failure. Keep refs only when we can
               // positively identify the same, still-authorized document.
               const unchanged = error?.code === 'TIMEOUT' && !exec.signal?.aborted
                 && await sameDocument(entry, binding.send, exec.signal).catch(() => false);
-              if (!unchanged) invalidateSnapshot(entry, exec);
+              if (!unchanged && binding.current()) invalidateSnapshot(entry, exec);
             }
             binding.check();
             throw error;

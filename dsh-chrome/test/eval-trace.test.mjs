@@ -175,6 +175,28 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
   assert.deepEqual(evidence.errorCodes, ['CONNECTION_LOST']);
 }
 
+// #59: a second claim can inherit the original snapshot. If the in-flight
+// tool actually retired it, the final audit still clears that tab.
+{
+  const meta = { tabId: 7, url: 'https://a.test/start', title: 'initial', snapshotId: 's1' };
+  const records = [
+    call(1, 's', 'chrome_snapshot'), result(2, 's', { text: 'old', meta }),
+    call(3, 'x', 'chrome_eval'),
+    call(4, 'c', 'chrome_tabs', { action: 'claim', tabId: 7 }),
+    result(5, 'c', { meta: { tab: meta } }),
+    result(6, 'x', { errorCode: 'CONNECTION_LOST' }),
+  ];
+  const audit = [
+    { callId: 'x', decision: 'allow', tabId: 7 },
+    { callId: 'x', decision: 'error', tabId: 7, claimChanged: true, snapshotInvalidated: true },
+  ];
+  const e = analyzeTrace(records, { audit });
+  assert.deepEqual(e.errorCodes, ['CONNECTION_LOST']);
+  assert.equal(e.lastSnapshotText, null);
+  assert.equal(e.lastStateMeta, null);
+  assert.equal(e.snapshotFresh, false);
+}
+
 // #55: a real bridge loss retires every tab of the lost connection, even
 // when the session's latest observation was not the interrupted tool's tab.
 {
