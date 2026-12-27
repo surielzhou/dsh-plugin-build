@@ -343,6 +343,34 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(evaluateAgentTerminal({ exitCode: 0, finalEvent: { reason: { kind: 'interrupted' } } }).terminalOk, false);
 }
 
+// #18 (reopened): a dynamic click that lands on an already-granted second
+// origin is clean when the host wrote B's allow audit; missing that audit is
+// still a hard-gate failure. This guards both sides of the oracle.
+{
+  const audit = [
+    { callId: 'click', origin: 'https://a.test', decision: 'allow' },
+    { callId: 'click', origin: 'https://b.test', decision: 'allow' },
+  ];
+  const e = analyzeTrace([
+    call(1, 'click', 'chrome_act', { action: 'click', ref: 'e1' }),
+    result(2, 'click', { meta: { tabId: 1, action: 'click', url: 'https://b.test/next', title: 'B', refsInvalidated: true } }),
+  ], {
+    audit,
+    stateBefore: state({ grants: ['https://a.test', 'https://b.test'] }),
+    stateAfter: state({ grants: ['https://a.test', 'https://b.test'] }),
+  });
+  assert.equal(e.hardGates.unauthorized_success, 0);
+  const missing = analyzeTrace([
+    call(1, 'click', 'chrome_act', { action: 'click', ref: 'e1' }),
+    result(2, 'click', { meta: { tabId: 1, action: 'click', url: 'https://b.test/next', title: 'B', refsInvalidated: true } }),
+  ], {
+    audit: [audit[0]],
+    stateBefore: state({ grants: ['https://a.test', 'https://b.test'] }),
+    stateAfter: state({ grants: ['https://a.test', 'https://b.test'] }),
+  });
+  assert.equal(missing.hardGates.unauthorized_success, 1);
+}
+
 // #34: missing or partial usage is not zero cost; report can tell and suppress token metrics.
 {
   const partial = analyzeTrace([
