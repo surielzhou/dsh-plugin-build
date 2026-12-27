@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 跟进 #63、#64，处理认领时撤权和引用失效，补齐可回查的 L1 报告。待 dsh 复测及 Gemini 评审 | 2026-12-27 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中提供 Codex `@Chrome` 式浏览器能力：自研 Chrome 扩展 + 本机桥，操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 跟进 #63、#65–#67，修复审批后换站、撤权与旧调用清理，校准权限评测。待 dsh 复测及 Gemini 评审 | 2026-12-27 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -20,9 +20,9 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
-- **当前进度**　最近实测为 [`25b4d47` 的 baseline-v13](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8122370446)。dsh 在 DSH 0.4.0-rc.1 上通过真实 Chrome 小红书 smoke 和 caseset v12 的 55/55 次运行，#60–#62 已关闭。#63 两条复现均通过本地 Host 回归，#64 的[历史清单和 L1 报告](dsh-chrome/STATUS.md#verification)已按提交核验。
+- **当前进度**　最近实测为 [`6a4d5d1` 的 baseline-v14](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8123082318)。dsh 在 DSH 0.4.0-rc.1 上通过真实 Chrome 小红书 smoke 和 caseset v13 的 55/55 次运行，关闭 #64。本轮在模拟桥复现并修复 4 项问题，已归档[实测及本地验证](dsh-chrome/STATUS.md#verification)。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　dsh 按[复测清单](dsh-chrome/evals/REVIEW-WAVE-5.md)验证 #63、#64，用 caseset v13 跑真实 Chrome smoke 和 baseline-v14。Gemini 独立评审。
+- **下一步**　dsh 按[复测清单](dsh-chrome/evals/REVIEW-WAVE-5.md)验证 #63 H 和 #65–#67，用 caseset v14 跑真实 Chrome smoke 和 baseline-v15。Gemini 独立评审。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team

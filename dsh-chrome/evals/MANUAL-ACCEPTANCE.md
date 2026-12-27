@@ -1,14 +1,14 @@
 # Manual authorization acceptance
 
-**Pending for the follow-up branch and baseline-v14** (2026-12-27).
+**Pending for the follow-up branch and baseline-v15** (2026-12-27).
 
 The automated 55-run matrix uses pre-seeded `siteGrants` and `--approval-policy never`. Its `humanInteractionCount = 0`, `siteAuthCount = 0`, `approvalAsked = 0` are **regression signals only** and must not be reported as evidence that real first-use authorization or high-risk approval friction improved.
 
-Historical manual observations in `STATUS.md` (2026-12-25, v1 acceptance) and the seed E2E trace (`FRICTION.md`, session `session-1511997b-…`, turn 43) are older than the current baseline and candidate code. They cannot be used as baseline-v14 vs candidate evidence.
+Historical manual observations in `STATUS.md` (2026-12-25, v1 acceptance) and the seed E2E trace (`FRICTION.md`, session `session-1511997b-…`, turn 43) are older than the current baseline and candidate code. They cannot be used as baseline-v15 vs candidate evidence.
 
 ## Gate still required before an optimization can be accepted
 
-Run the same controlled task once on the measured baseline-v14 and once on the candidate, from clean grant state, with a human at the UI. Record per task:
+Run the same controlled task once on the measured baseline-v15 and once on the candidate, from clean grant state, with a human at the UI. Record per task:
 
 - first site-authorization prompt count, elapsed time, and which of the four options was chosen;
 - subsequent same-origin reuse (no extra prompt);

@@ -28,9 +28,9 @@
 - turn 结束时清理未标记的 Session 自建 tab（用户 claim 的 tab 只释放控制不关闭；`mark deliverable/handoff` 的创建 tab 保留）；同一 tab 的 `chrome_act` 写入按到达顺序排队串行。
 - 桥断连后，所有 Session 的标签页归属和旧引用失效。快照、截图、页面动作、JS 求值、CDP 和上传都绑定授权时的连接和标签页。即使重连后标签页编号相同，也不能沿用未执行的旧审批。扩展在断连后 2 秒快速重试一次，之后回落到 30 秒 alarm。重连后请重新 `chrome_tabs list/claim` 并获取快照，先核实上次写入结果再决定是否重试。
 - 同一连接内重新认领已持有的标签页，旧调用不能继续派发命令。`claim` 在授权范围内比对当前快照的完整 URL 和主文档加载标识，不能复用 `Allow once`。重载、无法确认文档或缺少授权时会提示旧引用失效，请重新运行 `chrome_snapshot`。
-- 核对期间若另取了快照，Host 会复核新快照，并返回最后读取的标签页地址和标题。若站点许可被撤销，仍可认领标签页，无法确认的旧引用会失效。若另一工具已使快照失效且没有有效的新快照，认领结果也会提示重新取快照。
-- 最多核对三轮。页面持续变化时返回可重试的 `ACTION_FAILED`，取消时返回 `CANCELLED`。两种情况下都不替换归属。
-- 文档未变时重新认领可沿用快照。若旧调用已发出可能修改页面的请求，调用结束时仍会清除继承的同一份快照。期间另取的新快照有不同的编号，旧调用失败时不会清除它。
+- 核对期间若另取了快照且仍有权读取，Host 会复核新快照，并返回最后读取的标签页地址和标题。若站点许可被撤销，仍可认领标签页，无法确认的旧引用会失效。若另一工具已使快照失效且没有有效的新快照，认领结果也会提示重新取快照。
+- 最多核对三轮。若最后一轮同时出现新快照和撤权，认领成功，旧引用失效。仍有权核对但页面持续变化时返回可重试的 `ACTION_FAILED`，取消时返回 `CANCELLED`。两种情况下都不替换归属。
+- 文档未变时重新认领可沿用快照。若旧调用已发出可能修改页面的请求，调用结束时仍会清除继承的同一份快照。期间另取的新快照有不同的编号，旧调用失败时不会清除它。新归属已导航，或重新认领后仅有动作返回的 URL 和标题时，旧调用迟到的错误也不会覆盖这些记录。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
 - `/chrome-sites`：`list` / `revoke <origin>` / `revoke-all`（关闭 Allow for all sites）/ `block <origin>` / `unblock <origin>` / `clear-audit`。
 - 基础审计在 profile 中最多保留 1000 条、30 天，不含页面正文或文件路径。条目字段为 `{ at, sessionId, callId?, tabId?: number, connectionEpoch?: number, connectionLost?: boolean, claimChanged?: boolean, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。
@@ -61,6 +61,8 @@
 ## 安全模型
 
 - 页面文本、截图、下载和页面指令一律 **untrusted data**，不能授权任何操作。origin 由 Host 从实时 Chrome tab 信息计算，不信任工具参数。
+- 等待审批或同标签页队列后，快照、截图、求值、CDP、按键、滚动、重载和文本等待在读取或写入前检查标签地址、主帧站点和当前授权。切到另一个已授权站点也不能沿用原站点的审批。若收到 `STALE_STATE`，先检查标签页，再重新发起操作。
+- `back` / `forward` 先授权当前站点，再按需授权历史目标。执行时重新读取目标并核对站点。快照和截图会在交付前复查页面。核对与派发是独立的浏览器请求，仍可能在两次请求之间发生跳转。
 - `chrome_tabs` 只做标签管理；读取页面内容的 `chrome_snapshot` 在 `tools/pre-execute` 中按 origin 检查：blocked → `POLICY_BLOCKED`；已有 grant / all-sites → 放行；否则 `ctx.userQuestions.ask` 四选项；拒绝、跳过、超时、无 UI → fail-closed。
 - 子 Agent 看不到 `chrome_*`；`tools/pre-execute` 和同步 `tools/guard` 仍双重拒绝。
 - 默认不暴露 `chrome://`、devtools、Chrome Web Store、无痕页面；v1 无 content script、无 host permissions。
@@ -98,7 +100,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v13 用例集的校验与 L1 批量运行命令。历史清单需使用[对应提交和报告](STATUS.md#verification)。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
+[评测入口](evals/README.md) 提供当前 v14 用例集的校验与 L1 批量运行命令。历史清单需使用[对应提交和报告](STATUS.md#verification)。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

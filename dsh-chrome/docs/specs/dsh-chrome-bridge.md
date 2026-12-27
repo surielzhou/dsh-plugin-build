@@ -235,6 +235,8 @@ DSH Host bundle `dsh-chrome`
   - 工具名 + 机器可读的 `action` 枚举决定动作大类（不读模型自报的 origin 字段）。
   - 桥从 Chrome 实时状态（tab url）、或已解析的 `navigate` 目标 origin（由桥解析 URL）给出 origin；页面元素的风险信号由桥在解析 ref 后读取（如 form submit 按钮、password/file input、跨 origin 导航、download 事件）。
   - 审批绑定当前 `callId`/`exec.signal`；执行前重验 origin/ref generation，origin 变化或 DOM 变化导致不匹配 → `STALE_STATE` deny，必须重新快照/授权（TOCTOU 防护）。
+  - 快照、截图、求值、原始 CDP、无引用滚动、按键、重载、文本等待和历史导航在审批和排队后核对 `tabs.list` 与主帧 origin，复查实时 grant 和 block。只有同一调用的站点 `Allow once` 可独立生效。高风险动作审批不能替代站点许可。失配时停止请求，错误中不带替换页面的 URL、标题或内容。
+  - `back` / `forward` 在读取历史前核对当前站点，在实际导航前复核来源和历史目标。`navigate` 复查目标授权。快照回退到文本、全页截图测量后及交付数据前再次核对文档。Host 检查和浏览器操作间仍存在时间窗口。
   - 只能通过工具说明 + system prompt 约束的语义型敏感动作，必须在 `STATUS.Verification` 与规格里注明「已知边界」，不得宣称硬保障。
 - 被拒绝/超时/取消/跳过/无应答者/桥断开 → deny，不自动重试被拒调用；工具结果用 `PreToolDecision.deny` + `ToolErrorInfo` 的稳定 `code`，不能 throw 表达用户拒绝。
 
@@ -322,15 +324,15 @@ chrome_* tool call
 - 页面操作在预检时绑定连接和标签页，以 `tabId` 记录目标。省略标签页编号时也沿用授权时的目标。单页失效只影响该页。实际断连时，Host 先令所有旧绑定失效，再清空归属，旧调用不得在新连接发送命令。
 - `connectionEpoch` 为当前 Host 的连接计数，从 0 开始，每次已就绪的连接关闭时加 1。页面调用记录预检绑定时的编号，其他调用记录审计时的编号。`connectionLost: true` 表示绑定的连接已失效。旧快照确实被清除时同一条目另有 `snapshotInvalidated: true`。
 - `claimChanged: true` 表示原连接仍在，但预检时的标签页归属已释放或被替换。重新认领会作废原审批。若标签页与当前快照的 URL 不同、同 URL 发生重载或无法核实该快照的文档，`chrome_tabs claim` 在元数据标记 `refsInvalidated: true`，并在摘要提示重新取快照。失效仅影响该页。
-- `snapshotInvalidated` 仅在 Host 确认并清除原快照时为 `true`，包括换页、同 URL 重载或执行可能修改页面的操作后丢弃快照。该标记仅为布尔值。单纯引用笔误和已被新快照取代的旧操作不能使当前快照失效。
+- `snapshotInvalidated` 仅在 Host 确认并清除原快照时为 `true`，包括换页、同 URL 重载或执行可能修改页面的操作后丢弃快照。该标记仅为布尔值。单纯引用笔误和已被新快照取代的旧操作不能使当前快照失效。重新认领后，旧调用只有实际清除新归属继承的同一份快照，才可在迟到的错误上同时记录 `claimChanged` 与 `snapshotInvalidated`。若已通过认领、释放或新动作清除了旧快照，保留新动作返回的地址和标题。
 - 写路径用 `withFileLock`；`domain.close()` 在插件卸载时调用；profile 缺失时退化为内存模式并明确告警。
 - 落盘文件是`storageDomain` 封套：`$DSH_HOME/storages/dsh_chrome_bridge_<sha256(profileContext.dir).slice(0,16)>.json`，内容 `{ unit: { name: "dsh_chrome_bridge_<suffix>", version: 1 }, global: <state>, tables: {} }`。直接写裸 state 会导致 `storageDomain` 解析失败并被 `SiteStore.load()` 降级为内存态；runner 必须写完整封套或通过同一 domain 写。
 
 ### 9.2 Session/Agent 内存状态（不持久化，fail-closed）
 
 - `WeakMap<Agent, SessionState>`：已 claim/创建的 tab 归属、当前活动 tab、每 tab 的 snapshotId/ref、最近已知 origin/动作状态。
-- 同 URL 重新认领且已有快照时，只有 `about:blank`、持久站点授权或 `allowAllSites` 允许核对主帧。封禁优先，不复用先前的 `Allow once`。若无权核对，认领只读取标签列表，清除无法验证的引用。在核对期间被撤权时，即使已到第三轮也按此规则完成认领。撤权本身不触发重试。
-- 核对以当前快照编号、完整 URL 与主帧 `loaderId` 为准。主帧读取后再次调用 `tabs.list` 获取地址和标题。等待期间若出现新快照或仍有快照且已知 URL 改变，丢弃本轮核对结果，改用当前快照重新核对。最多三轮，仍不稳定时返回可重试的 `ACTION_FAILED`，保留最新状态。只重复状态检查，写操作不重放。
+- 同 URL 重新认领且已有快照时，只有 `about:blank`、持久站点授权或 `allowAllSites` 允许核对主帧。封禁优先，不复用先前的 `Allow once`。若无权核对，认领只读取标签列表，清除无法验证的引用。在核对期间被撤权时，即使第三轮同时出现新快照，也按无权核对的规则完成认领。撤权本身不触发重试。
+- 核对以当前快照编号、完整 URL 与主帧 `loaderId` 为准。主帧读取后再次调用 `tabs.list` 获取地址和标题。仍有核对权限时，若出现新快照或仍有快照且已知 URL 改变，丢弃本轮核对结果，改用当前快照重新核对。最多三轮，仍不稳定时返回可重试的 `ACTION_FAILED`，保留最新状态。只重复状态检查，写操作不重放。
 - 提交归属前同步检查取消信号、连接和原绑定。即使桥成功返回，已取消的调用也报 `CANCELLED`，保留原归属和引用。断连或另一认领已替换绑定时，旧请求不得覆盖当前状态。
 - 重新认领可沿用已核实的同一快照。认领过程中另一调用若已清除了原快照，且没有可继承的新快照，结果仍须带 `refsInvalidated: true` 并提示重新取快照。后续未持有快照的认领不重复报告这次失效。旧工具清理时按 `snapshotId` 同步清除继承的引用和加载标识。若派发后取得了不同编号的快照，则旧绑定失效不能清除它。快照编号与失效来源的比对在内存中完成。
 - `agent/created`（串行 awaited）建立；`agent.ctx.effect` 清理；插件激活时遍历 `ctx.agents.list()` 给已存在 live Agent 补状态；key 必须用确切 Agent 对象。
