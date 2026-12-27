@@ -23,6 +23,8 @@
 - 2026-12-26 review wave 4 修复（`fix/dsh-chrome-review-wave-4`）：#17 `chrome_tabs create` 先授权；#18 hard-gate pass 判定/decline/grant compare；#19 后代 token/UI；#20 report/provenance/batch；#21 caseset v2 natural negatives+11 L1；#23 XHS title 断言；#24 chrome errors。**baseline-v2 = caseset v2 / commit f274d48 / 53/53 pass, hard gates 0, dataQualityGaps 0**。旧 baseline-v1 与候选仅为历史；#20 残余与 #25–#31 未修。
 - 2026-12-26 review follow-up + baseline-v3：0a4658a（含 #20 重试/cleanup、#26 截断原因、#28 动态 origin、#29 队列覆盖、#30 丢回执测试、#31 下载提示）。baseline-v3 caseset v2 / 53/53 pass / hard gates 0 / gaps 0；positive geomean 141,525.28、E2E case-equal p50 7,822.5ms、p95 23,565ms。baseline-v2 仅历史；#18/#27 与 #28/#29/#31 完整集成待补。
 
+- 2026-12-27 review wave 5（main 4b282fa 合入后）：新 issue #32–#40（9 条）+ reopen #10/#18/#20/#23/#28（5 条），共 14 open。Triage 见 [REVIEW-WAVE-5](../../evals/REVIEW-WAVE-5.md)；新分支 `fix/dsh-chrome-review-wave-5` 从 main 创建。结论：baseline-v4 仅 raw evidence，先修 #37/#32 等 runtime 权限与 #33/#34/#35/#20/#39/#23 评测信任问题，再重建 baseline。
+
 ## Decisions so far
 
 - [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)：只到可开工规格；baseline 先行；fixture + 少量真实站点；trace+audit 离线口径；案例目录 `dsh-chrome/evals/`；2026-12-26 review #7 后改用干净分支 `feat/dsh-chrome-evaluation-2`。

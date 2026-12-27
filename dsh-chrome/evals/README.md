@@ -12,6 +12,7 @@
 - `RUNNER.md`：headless 运行器、专用 eval profile、session trace 与 audit 的采集/join 契约
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
 - `MANUAL-ACCEPTANCE.md`：人工站点授权/高风险审批验收记录（baseline-v3 尚未执行，标 unverified）
+- `REVIEW-WAVE-5.md`：review wave 5（#32–#40 + reopened #10/#18/#20/#23/#28）triage、优先级与验收边界
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`eval-profile.patch.yml`（本地 eval overlay）
 
 已实现 `casesets/v2.json`：25 条（11 L1 script + 6 `positive_browser_execution` + 2 `permission_boundary` + 6 negative）；结构化 JSON assertion 为主；真实站点 infra 错误与功能失败分开；baseline-v4 53/53 pass，报告见 [reports/baseline-v4.md](reports/baseline-v4.md)（v1/v2/v3 历史）。
