@@ -3,8 +3,8 @@
 下一阶段的评估案例根目录（[wayfinder map](../.scratch/dsh-chrome-evaluation/map.md)）。
 
 - `cases/<case-id>/case.json`：kind 为 `script`（L1）或 `agent`（L2/L3）；可带 fixture 和 `assert.mjs`。case id 用稳定 slug，case 有 `version`。
-- [casesets/v10.json](casesets/v10.json) 为当前清单。v1–v9 与当时的 case 文件一起在历史提交中使用。
-- `reports/` 仅保存脱敏摘要。最近实测为 [`1b631e3` 的 baseline-v10](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119802096)，使用 caseset v9，55/55 通过。当前清单的 `baseline-v11` 待测。
+- [casesets/v11.json](casesets/v11.json) 为当前清单。v1–v10 与当时的 case 文件一起在历史提交中使用。
+- `reports/` 仅保存脱敏摘要。最近实测为 [`0b4463d` 的 baseline-v11](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8120563811)，使用 caseset v10，55/55 通过。当前清单的 `baseline-v12` 待测。
 - `runs/`：原始 DSH session trace / 截图，仅本地保存、gitignored。
 - `METRICS.md`：指标、hard gate、报告 JSON/Markdown 口径
 - `GLOSSARY.md`：评估术语（Case / Caseset / Run / Hard gate 等）
@@ -12,7 +12,7 @@
 - `RUNNER.md`：headless 运行器、专用 eval profile、session trace 与 audit 的采集/join 契约
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
 - [人工验收](MANUAL-ACCEPTANCE.md) 单独验证站点授权和高风险审批，本分支尚未实测。
-- [本轮复测清单](REVIEW-WAVE-5.md) 包含 #57 同一连接内重新认领和 #58 断连时序的 Host 回归，以及已通过的对照项。
+- [本轮复测清单](REVIEW-WAVE-5.md) 包含 #59 在同 URL 重载、请求已派发、重新认领前后取得新快照等情况下的 Host 回归，以及已通过的对照项。
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`eval-profile.patch.yml`（本地 eval overlay）
 
 共 27 条用例，含 13 条 L1、6 条 `positive_browser_execution`、2 条 `permission_boundary` 和 6 条 negative。正式批次中 L1 各跑一次，Agent 各跑三次，共 55 次。
@@ -21,18 +21,18 @@
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/host-actions.test.mjs --installed-dsh
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --validate --caseset v10
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v10 --only-bucket l1_script --label smoke-l1
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --validate --caseset v11
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v11 --only-bucket l1_script --label smoke-l1
 ```
 
 以下由 dsh 按 [RUNNER.md](RUNNER.md) 核对真实 bundle、独立评测 profile 的加载路径和扩展开关。按单桥约束临时停用桌面桥，完成后恢复。小红书 smoke 须通过且 `chromeToolCalls > 0`。若插件被跳过或未加载，停止并记录环境问题。全量 smoke 通过后再采集正式基线。
 
 ```bash
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v10 --label smoke-xhs-v10 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v10 --label smoke-v10 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v10
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v10 --label baseline-v11 --repeats 3 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v11
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v11 --label smoke-xhs-v11 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v11 --label smoke-v11 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v11
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v11 --label baseline-v12 --repeats 3 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v12
 ```
 
 指标定义见 [指标与报告口径](../.scratch/dsh-chrome-evaluation/issues/04-metrics-and-report.md)，运行器见 [评估运行器与 trace 采集契约](../.scratch/dsh-chrome-evaluation/issues/06-eval-runner-and-trace-capture.md)。

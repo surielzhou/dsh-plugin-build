@@ -4,8 +4,8 @@
 
 ## Baseline 状态
 
-- 最近实测为 [`1b631e3` 的 baseline-v10](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119802096)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v9 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,995,715 tokens，算术平均 166,428.61，几何平均 142,001.20，按用例等权的端到端耗时 p50 为 6,776 ms。原始运行保留在本地。
-- 当前用例集为 [v10](casesets/v10.json)，SHA-256 `bd70022b421410e38441bc7edecbc73747232bf48f87b2080e9cbc42bbde4f48`。相对 v9 只更新 `l1-host-actions` 与 `l1-eval-trace`，覆盖同一连接内重新认领与断连时序。14 条 Agent 用例未变。**baseline-v11 待 dsh 实测**。配对比较须使用相同清单，旧清单请在对应历史提交运行。
+- 最近实测为 [`0b4463d` 的 baseline-v11](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8120563811)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v10 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,821,844 tokens，算术平均 156,769.11，几何平均 138,896.41，按用例等权的端到端耗时 p50 为 7,625.5 ms。原始运行保留在本地。
+- 当前用例集为 [v11](casesets/v11.json)，SHA-256 `fa5a3d28d2f207364c2d3baa072928aa1039253a62d7b2c6f8e6bbca2a240bb0`。相对 v10 只更新 `l1-host-actions` 与 `l1-eval-trace`，覆盖同 URL 重新认领、重载与旧调用清理继承快照。14 条 Agent 用例未变。**baseline-v12 待 dsh 实测**。配对比较须使用相同清单。要复现 v10，请在 `0b4463d` 运行。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 

@@ -8,8 +8,8 @@
 
 ## Current
 
-- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上跟进 [#57](https://github.com/surielzhou/dsh-plugin-build/issues/57)、[#58](https://github.com/surielzhou/dsh-plugin-build/issues/58)。dsh 已复测并关闭 [#55](https://github.com/surielzhou/dsh-plugin-build/issues/55#issuecomment-8119801026)。本轮修复已通过本地验证，待 dsh 复测和 Gemini 独立评审。
-- 最近实测为 [`1b631e3` 的 baseline-v10](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119802096)，DSH 0.4.0-rc.1、caseset v9、55/55 通过。当前 caseset v10 只更新两个 L1，14 条 Agent 用例未变。`baseline-v11` 尚未运行。
+- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上跟进 [#59](https://github.com/surielzhou/dsh-plugin-build/issues/59)。dsh 已复测并关闭 [#57](https://github.com/surielzhou/dsh-plugin-build/issues/57#issuecomment-8120561967)、[#58](https://github.com/surielzhou/dsh-plugin-build/issues/58#issuecomment-8120562842)。本轮修复已通过本地验证，待 dsh 复测和 Gemini 独立评审。
+- 最近实测为 [`0b4463d` 的 baseline-v11](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8120563811)，DSH 0.4.0-rc.1、caseset v10、55/55 通过。当前 caseset v11 只更新两个 L1，14 条 Agent 用例未变。`baseline-v12` 尚未运行。
 
 ## 历史进展
 
@@ -30,6 +30,7 @@
 
 ## Done
 
+- [x] #59 同 URL 重新认领时核对主文档并提示引用失效。按派发时的快照编号清除继承的原引用，保留不同编号的新快照。补齐 Host 与回放回归。
 - [x] #57 补齐同一连接内认领变化的错误审计。重新认领已换页的标签页会清除旧证据。原文档未变或已取新快照时，迟到的旧调用不能清除仍有效的引用。
 - [x] #58 补齐六个工具重连后的 e2 点击、站点授权时断连、双页断连和迟到的 `wait.for` Host 回归。校正第六轮覆盖记录。
 - [x] #55 给预检通过的页面调用绑定原连接和标签页，断连时记录失效，防止旧请求在重新认领的同编号标签页执行。trace 清除断开连接的证据，保留新连接已取得的快照。
@@ -85,19 +86,27 @@
 
 ## Next
 
-1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证 #57、#58，在原单回报。真实 Chrome smoke 通过后使用同一干净提交测量 baseline-v11。Gemini 独立复核标签页归属、失效审计、回放和测试覆盖。
+1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证 #59，在原单回报。真实 Chrome smoke 通过后在同一干净提交测量 baseline-v12。Gemini 独立复核继承快照的清理、授权范围、异步时序和复测证据。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v10` 检查清单覆盖。
+3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v11` 检查清单覆盖。
 
 ## Blockers / Decisions needed
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
-- 待 dsh 用同一份干净检出完成真实 Chrome 测试和 Gemini 独立评审。自动批次五个扩展开关全关，上传成功路径需单独按正常授权流程在本地 fixture 验证。主文档检查和 CDP 写入是独立请求，真实时序仍需复测。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
+- 同 URL 重新认领且有持续授权和快照时增加一次主帧核对，实际开销待 dsh 在真实 Chrome 验证。自动批次五个扩展开关全关，上传成功路径需单独按正常授权流程在本地 fixture 验证。主文档检查和 CDP 写入是独立请求，真实时序仍需复测。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### PR #42 第八轮修复（2026-12-27，代码 `20a931f`）
+
+- [dsh 第七轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8120563811) 在 `0b4463d` 通过真实 Chrome 小红书 smoke 1/1（10 次 Chrome 调用，3 条断言）及 baseline-v11 55/55。正向任务 18/18，无基础设施错误、数据缺口或权限违规。新代码只读重放 42 条 Agent 存档，99/99 断言通过，模型、预设、工具设置和 token 总量与原摘要一致。
+- #59 修复前用 Host 探针复现两条路径。挂起 `wait.for` 并改变加载标识后重新认领同 URL，旧结果仍为 `snapshotFresh: true`。在 eval 的 `Runtime.evaluate` 请求期间重新认领，e1 仍能点击。两次均缺少 `snapshotInvalidated`。安装版 `dsh-tools/src/pipeline.ts` 将同一项执行信息从预检传给 execute，可按 callId 关联审计。
+- 修复后同 URL 重载在认领时清空旧证据，文档未变时仍可用 e1。分别挂起 eval、CDP、上传和点击的已发请求，重新认领同 URL 后放行。四种工具各对照继承原快照、认领前取 e2、认领后取 e2。12 种组合均拒绝 e1，另取的 e2 均可点击。无新快照时旧调用审计标记失效，回放清除 URL、标题和正文。
+- 单次授权后再认领只请求 `tabs.list`。核对过程中另测调试器忙、取消、断连、并发认领和新快照。无法确认文档时不沿用旧引用，断连有错误审计，取消不替换原归属。重新认领和点击使用 Host 测试替身，真实浏览器的调试器与授权时序仍需复测。
+- DSH Node v24.22.3 使用原 caseset v10 校验 27 条并通过 13/13 条 L1 后，为新增回归升级至 v11。v11 的 SHA-256 为 `fa5a3d28d2f207364c2d3baa072928aa1039253a62d7b2c6f8e6bbca2a240bb0`，`evals/runner/run.mjs --caseset v11 --only-bucket l1_script --label smoke-followup-v11-l1` 通过 13/13。`test/host-actions.test.mjs --installed-dsh` 输出 `DSH_BUNDLE_OK 0.4.0-rc.1` 和 `HOST_ACTIONS_OK`，安装版加载器与九个工具注册通过。存储、审批及浏览器通信均使用测试替身。评测 profile 指向 dsh 的另一份检出，未改安装、profile 或开关，未运行真实 Chrome。
 
 ### PR #42 第七轮修复（2026-12-27，代码 `dad6668`）
 

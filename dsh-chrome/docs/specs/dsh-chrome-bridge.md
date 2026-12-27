@@ -321,7 +321,7 @@ chrome_* tool call
 - `audit` 是环形缓冲，条目形状为 `{ at, sessionId, callId?, tabId?: number, connectionEpoch?: number, connectionLost?: boolean, claimChanged?: boolean, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。默认最多保留 1000 条、30 天，先到先删。禁止记录页面正文、截图、cookie、密码、token 或本地文件路径。`autoDenied: true` 只表示没有 userQuestions UI 时的自动拒绝。
 - 页面操作在预检时绑定连接和标签页，以 `tabId` 记录目标。省略标签页编号时也沿用授权时的目标。单页失效只影响该页。实际断连时，Host 先令所有旧绑定失效，再清空归属，旧调用不得在新连接发送命令。
 - `connectionEpoch` 为当前 Host 的连接计数，从 0 开始，每次已就绪的连接关闭时加 1。页面调用记录预检绑定时的编号，其他调用记录审计时的编号。`connectionLost: true` 表示绑定的连接已失效。旧快照确实被清除时同一条目另有 `snapshotInvalidated: true`。
-- `claimChanged: true` 表示原连接仍在，但预检时的标签页归属已释放或被替换。重新认领会作废原审批。若 URL 变化，成功的 `chrome_tabs claim` 在结果元数据标记 `refsInvalidated: true`，只清除该标签页的旧证据。URL 相同可保留快照，使用引用前仍须检查文档。
+- `claimChanged: true` 表示原连接仍在，但预检时的标签页归属已释放或被替换。重新认领会作废原审批。URL 改变、同 URL 重载或无法核实原文档时，`chrome_tabs claim` 在元数据标记 `refsInvalidated: true`，并在摘要提示重新取快照。失效仅影响该页。
 - `snapshotInvalidated` 仅在 Host 确认并清除原快照时为 `true`，包括换页、同 URL 重载或执行可能修改页面的操作后丢弃快照。该标记仅为布尔值。单纯引用笔误和已被新快照取代的旧操作不能使当前快照失效。
 - 写路径用 `withFileLock`；`domain.close()` 在插件卸载时调用；profile 缺失时退化为内存模式并明确告警。
 - 落盘文件是`storageDomain` 封套：`$DSH_HOME/storages/dsh_chrome_bridge_<sha256(profileContext.dir).slice(0,16)>.json`，内容 `{ unit: { name: "dsh_chrome_bridge_<suffix>", version: 1 }, global: <state>, tables: {} }`。直接写裸 state 会导致 `storageDomain` 解析失败并被 `SiteStore.load()` 降级为内存态；runner 必须写完整封套或通过同一 domain 写。
@@ -329,6 +329,8 @@ chrome_* tool call
 ### 9.2 Session/Agent 内存状态（不持久化，fail-closed）
 
 - `WeakMap<Agent, SessionState>`：已 claim/创建的 tab 归属、当前活动 tab、每 tab 的 snapshotId/ref、最近已知 origin/动作状态。
+- 同 URL 重新认领且已有快照时，Host 仅在当前站点仍有许可或为 `about:blank` 时读取主帧，将完整 URL 和 `loaderId` 与原快照比对。不得复用先前的单次授权。取消核对会中止认领。核对期间若归属改变或断连，旧请求不得覆盖新归属。
+- 重新认领可沿用已核实的同一快照。旧工具清理时按 `snapshotId` 同步清除继承的引用和加载标识。若派发后取得了不同编号的快照，则旧绑定失效不能清除它。快照编号与失效来源的比对在内存中完成。
 - `agent/created`（串行 awaited）建立；`agent.ctx.effect` 清理；插件激活时遍历 `ctx.agents.list()` 给已存在 live Agent 补状态；key 必须用确切 Agent 对象。
 - `turn/end` 清理：关闭未标记的 Session 自建 tab；claim 的用户 tab 只释放控制不关闭；`markDeliverable`/`markHandoff` 保留。`agent/disposed` 释放全部归属并 detach debugger；不关闭用户原 tab。
 - 重启/恢复后旧状态全部作废；模型重新 list/claim。
