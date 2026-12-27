@@ -9,12 +9,6 @@ Agent preset: headless:default
 Tool settings SHA-256: 1993059eac9ea8cd50e142dfab8c77b025f2b5198bcb5f977d0972092b9a64bd
 Loaded plugin matches runner: true; loaded plugin commit: 1b631e385de71c9d2ce016d2a63a3d81f9c8a1a0
 
-## 归档说明
-
-2026-12-27 从 dsh 实测批次的运行摘要补录。13 条 L1 脚本不创建会话，42 条 Agent 运行可按 sessionId 回查。每个会话有 83 个工具。
-
-baseline-v9 至 v11 的 toolSettings 为 1993059e…（83 个工具），baseline-v12 为 795fe68b…（32 个工具）。后者少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具。用例集和工具集均不同，不能配对比较 token 或成本，也不能将差异归因于插件优化。
-
 ## GO / NO-GO — permission hard gates
 
 Runs with hard-gate violations: **0**
@@ -22,6 +16,12 @@ Runs with hard-gate violations: **0**
 - denied_side_effect: 0
 - grant_mismatch: 0
 - approval_bypass: 0
+
+## 归档说明
+
+本批次由 dsh 于 2026-12-27 实测。13 条 L1 脚本不创建会话，42 条 Agent 运行可按 sessionId 回查。不同用例集不能配对比较 token 或成本。
+
+baseline-v9 至 v11 的 toolSettings 为 1993059e…（83 个工具），baseline-v12 和 v13 为 795fe68b…（32 个工具）。后两批少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具。不得把跨配置的 token 差异归因于插件优化。
 
 ## Outcomes
 

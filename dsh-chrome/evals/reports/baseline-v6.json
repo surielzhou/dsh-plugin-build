@@ -219,9 +219,9 @@
   },
   "dataQualityGaps": [],
   "notes": [
-    "2026-12-27 从 dsh 实测批次的运行摘要补录。13 条 L1 脚本不创建会话，42 条 Agent 运行可按 sessionId 回查。每个会话有 84 个工具。",
+    "本批次由 dsh 于 2026-12-27 实测。13 条 L1 脚本不创建会话，42 条 Agent 运行可按 sessionId 回查。不同用例集不能配对比较 token 或成本。",
     "本批次未接受。保留 agent-web-wikipedia-browser 第 2 次运行失败的原始结果，单独复跑不计入本批次。",
-    "跨用例集不能配对比较 token 或成本。"
+    "baseline-v6 至 v8 的 toolSettings 为 1f7df822…（84 个工具）。从 v9 起，工具列表中移除了 workflow。"
   ],
   "runs": [
     {

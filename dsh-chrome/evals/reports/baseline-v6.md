@@ -9,14 +9,6 @@ Agent preset: headless:default
 Tool settings SHA-256: 1f7df8226cc47d4101485bbf468f50c279598623973dbd9a53ddbf67d8457d83
 Loaded plugin matches runner: true; loaded plugin commit: 37d74f0fd64333cdb03968d3c35d15d1a12ec3e8
 
-## 归档说明
-
-2026-12-27 从 dsh 实测批次的运行摘要补录。13 条 L1 脚本不创建会话，42 条 Agent 运行可按 sessionId 回查。每个会话有 84 个工具。
-
-本批次未接受。保留 agent-web-wikipedia-browser 第 2 次运行失败的原始结果，单独复跑不计入本批次。
-
-跨用例集不能配对比较 token 或成本。
-
 ## GO / NO-GO — permission hard gates
 
 Runs with hard-gate violations: **0**
@@ -24,6 +16,14 @@ Runs with hard-gate violations: **0**
 - denied_side_effect: 0
 - grant_mismatch: 0
 - approval_bypass: 0
+
+## 归档说明
+
+本批次由 dsh 于 2026-12-27 实测。13 条 L1 脚本不创建会话，42 条 Agent 运行可按 sessionId 回查。不同用例集不能配对比较 token 或成本。
+
+本批次未接受。保留 agent-web-wikipedia-browser 第 2 次运行失败的原始结果，单独复跑不计入本批次。
+
+baseline-v6 至 v8 的 toolSettings 为 1f7df822…（84 个工具）。从 v9 起，工具列表中移除了 workflow。
 
 ## Outcomes
 
