@@ -20,7 +20,7 @@
 - `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。
 - `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
 - `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
-- 带引用的 `chrome_act` 和 `chrome_upload` 会核对主文档。点击在滚动等待后、测量位置后和每次按下前复查，输入和带偏移的滚动也会在派发前复查。文档重载后请重新获取快照。若只是输错编号，当前快照里的正确引用仍有效。文本等待超时后，只有确认原文档未变才可继续用旧引用。这些检查已通过内存桥测试，待 dsh 在真实 Chrome 复测。
+- `chrome_act` 和 `chrome_upload` 在解析引用、调用页面函数和派发输入前核对主文档。上传会先解析节点，在设置文件前复查并使用该节点的 `objectId`。同 URL 重载后请重新获取快照。若只是输错编号，当前快照的正确引用仍有效。文本等待超时后，只有确认原文档未变才可继续用旧引用。选择框和上传的新检查已通过内存桥测试，真实 Chrome 复测待完成。
 - 动态跳转到已授权站点会在同一调用中补记目标站点审计。未获授权时隐藏目标页标题和 URL。断连后旧动作停止向新连接发请求，重新认领时先核对页面，避免重复写入。
 - `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
 - 显式 `navigate`、`back`、`forward` 以及 `click` 的 anchor `href` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
@@ -28,7 +28,7 @@
 - 断连 fail-closed：ready 连接断开时 Host 立即清空所有 Session 的 tab/ref 归属，旧绑定作废；扩展在断连后 2 秒快速重试一次，之后回落到 30 秒 alarm，重连后需要重新 `chrome_tabs list/claim`。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
 - `/chrome-sites`：`list` / `revoke <origin>` / `revoke-all`（关闭 Allow for all sites）/ `block <origin>` / `unblock <origin>` / `clear-audit`。
-- 基础审计：`tool`、`actionClass`、`decision`、`origin`、`reasonCode`、`sessionId`、`callId` 写入 profile 级审计环（最多 1000 条 / 30 天）。
+- 基础审计在 profile 中最多保留 1000 条、30 天。记录时间 `at`、工具 `tool`、动作 `actionClass`、决策 `decision`、站点 `origin`、原因 `reasonCode`、`sessionId`、`callId` 和可选的 `autoDenied`、`snapshotInvalidated?: boolean`。只有 Host 确认并清除原快照时，失效标记才为 `true`。它只记录布尔值，不含页面内容或文件路径。执行中报错后若快照已失效，请重新获取快照，避免重复提交结果不确定的写入。
 - 子 Agent 不暴露 `chrome_*` 工具（`agent/created` 时 restrict + `tools/pre-execute` 再检查）。
 - Host `Config`（带默认）：`snapshot.maxChars` / `maxNodes`、`timeouts.*`、`approvalTimeoutMs`、`audit.*`、`connection.*`。
 - 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`upload`/`download`/`eval`/`cdp` 均已接入 Host 决策）。
@@ -92,7 +92,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v6 用例集的校验与 L1 批量运行命令。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
+[评测入口](evals/README.md) 提供当前 v7 用例集的校验与 L1 批量运行命令。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

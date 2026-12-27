@@ -4,8 +4,8 @@
 
 ## Baseline 状态
 
-- 本轮使用 **baseline-v8，待 dsh 完整实测**。[`36b81ce` 的 baseline-v7](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8117554886) 在 caseset v5 上通过 55/55。#47、#48 尚未通过复测，v7 仅保留作历史证据。此前 `37d74f0` 的 v6 批次为 54/55。
-- 当前用例集为 [v6](casesets/v6.json)，SHA-256 `f1c3d22cb8dd05209d884b422705bb2728f4126e5c671018eca2d2b31dda1f58`。仅更新 `l1-host-actions` 和 `l1-eval-trace`，覆盖动作途中重载、引用笔误与快照失效。14 条 Agent 用例与 v5 一致。旧清单须在相应历史提交运行。
+- 本轮使用 **baseline-v9，待 dsh 完整实测**。[`cb00a76` 的 baseline-v8](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8118208107) 在 caseset v6 上通过 55/55。另行复现的 #49、#50 仍需复测，v8 结果保留在 PR 评论中。
+- 当前用例集为 [v7](casesets/v7.json)，SHA-256 `fa622fc4a2df336d94f72b61ec8ce7bb4bbd5d57ecc02f693a011b1ca842c94d`。更新 `l1-host-actions` 与 `l1-eval-trace`，覆盖执行失败后的快照失效、选择与上传前重载。14 条 Agent 用例与 v6 一致。旧清单须在相应历史提交运行。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
