@@ -8,12 +8,13 @@
 
 ## Current
 
-- **Review wave 5 triage（2026-12-27，新分支 `fix/dsh-chrome-review-wave-5` 从 `main@4b282fa` 创建）**：reviewer 又提交 9 条新 issue **#32–#40** 并 reopen **#10/#18/#20/#23/#28**（当前 14 open）；全量阅读并写入 [evals/REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。P0：**#37** chrome_download 目标 URL 未过 blocklist/授权；**#32** 断连后排队 chrome_act 仍在重连执行；**#33** 非零退出/缺 final 仍 pass；**#34** 缺 usage 被按 0 计；**#35** 断言实际内容泄露到可入库 reports；**#20** 模型/caseset 不同仍算 paired ratio。中/低：**#38/#28/#18** wait/scroll 跨 origin refs 与审计、**#39/#23** trace origin 提取/失效和 XHS 断言、**#10** cleanup_leak 同批继续、**#36/#40** 文档。**尚未修代码**；baseline-v4 暂仅作 raw evidence，修完 runtime/eval 后需按新 HEAD 重建 baseline。
+- **Review wave 5 修复 + baseline-v5（2026-12-27，branch `fix/dsh-chrome-review-wave-5`，commit `c87efec`）**：14 条 open 全部处理（#37/#32/#38/#28/#18 runtime；#33/#34/#35/#20/#39/#23/#10 eval；#36/#40 docs）。新增行为回归：queue epoch 失效、wait.for 未授权断读、cleanup_leak 同批停止、terminal 判定、usage 缺失不计 0、report comparability/脱敏。11/11 `test/*.test.mjs` 通过；`--validate --caseset v3` 通过。**baseline-v5 53/53 pass、0 gaps、hard gates 0**：positive totalTokens 2,928,218、mean 162,678.78、geomean 149,701.79、case-equal E2E p50 7,703.5ms、p95 21,324ms、calls/success 5.83。caseset v3 sha `cfb41410…`；报告 [baseline-v5.md](evals/reports/baseline-v5.md)。
+- **Review wave 5 triage（2026-12-27，新分支 `fix/dsh-chrome-review-wave-5` 从 `main@4b282fa` 创建）**：reviewer 又提交 9 条新 issue **#32–#40** 并 reopen **#10/#18/#20/#23/#28**（当前 14 open）；全量阅读并写入 [evals/REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。P0：**#37** chrome_download 目标 URL 未过 blocklist/授权；**#32** 断连后排队 chrome_act 仍在重连执行；**#33** 非零退出/缺 final 仍 pass；**#34** 缺 usage 被按 0 计；**#35** 断言实际内容泄露到可入库 reports；**#20** 模型/caseset 不同仍算 paired ratio。中/低：**#38/#28/#18** wait/scroll 跨 origin refs 与审计、**#39/#23** trace origin 提取/失效和 XHS 断言、**#10** cleanup_leak 同批继续、**#36/#40** 文档。随后已在同一分支完成修复并重建 baseline-v5（见下）；baseline-v4 保留历史。
 - **#28/#29/#27 后续推进（2026-12-27）**：#28 动态跨 origin 判断提取为 `lib/sites.js:postActionOriginDecision()`（授权集合 / site grant / allowAll / blocked），加 5 类单元断言；#29 新增 `lib/queue.js:runTabActionSlot()`，把 action、ref 无效化、metadata refresh 放进同一个 per-tab slot；`test/tab-queue.test.mjs` 用延迟 fake 证明两个完整 slot 不交错、第一调用 refresh 时第二 action 不会开始。`evals/MANUAL-ACCEPTANCE.md` 记录 #27 必须补的人工四选项/高风险审批矩阵（自动矩阵仍未做人工验收，明确标 unverified，不把 0 次自动交互当体验结论）。
 - **Review wave 4 全量闭环（截至 2026-12-27 早先；之后 reviewer 新评论 reopen #10/#18/#20/#23/#28，见 wave5）**。已关闭 #17/#19/#20/#21/#23/#24/#26/#30/#29/#18/#28；#22/#25 为已拒绝旧候选 not planned；#27/#31 以 unverified/limitation not planned 关闭（见 MANUAL-ACCEPTANCE.md 与 issue 评论）。baseline-v4 已重建；任何候选/正式验收仍需补真实双 origin/并发/人工/下载实测。
 - **Review wave 4 修复（2026-12-26，branch `fix/dsh-chrome-review-wave-4`）**：#17 `chrome_tabs create {http(s) url}` 现在在 preExecute 先 `classifyNavigationTarget` + `authorizeOrigin`（blocklist/授权拒绝在打开标签前），加 `test/tabs-create-auth.test.mjs`；#18 hard gate 参与 run outcome、手工 decline 计数、permission audit join/grant state compare；#19 后代 session token/UI 计数、chrome-only errorCodes/chromeToolErrors；#20 报告主指标/provenance/commit/caseset/model/batch；#21 新 natural negative prompts + 全 11 个 L1 tests；#23 XHS 必须引用快照里实际 link title；#24 Chrome 错误过滤。初版修复的 `baseline-v2`（f274d48）已被 follow-up 的 `baseline-v3` 取代（历史保留）。
 - **Review follow-up（2026-12-26，bd20baa + 0a4658a）**：#20 加 infra_error 最多 1 次重试（原 attempt 记 supersededBy）与 SIGTERM 超时自建 tab 清理/cleanup_leak preflight；#26 snapshot 截断分 `truncatedBy`（nodes/chars）并给出可用参数提示；#28 动态跨 origin 动作后若 origin 未授权则不返回该页 url/title（`originAuthorizationRequired`）；#29 `chrome_act` 的 action + ref 无效化 + metadata 刷新整体在 per-tab queue 内；#30 bridge 测试增加“写已生效但响应丢失→CONNECTION_LOST→重连不重放”；#31 download 返回 moved/browserRecordMayBeStale 与用户提示、失败保留 source path。新增/更新的测试仍在原 11 个 `test/*.test.mjs` 中，无新增 test 文件。
-- **当前 baseline-v4**：caseset v2 / commit `669bcc6` / **53/53 pass**、0 gaps、hard gates 0；positive totalTokens 3,144,580、mean 174,698.89、geomean 157,103.32、case-equal E2E p50 8,480ms、p95 25,873ms、calls/success 6.22（1 次 example r3 chrome_eval CAPABILITY_DISABLED 仍 pass）（[baseline-v4.md](evals/reports/baseline-v4.md)）。baseline-v3/v2 历史保留。
+- **上一 baseline-v4（历史）**：caseset v2 / commit `669bcc6` / 53/53 pass、gaps 0、hard gates 0；被 wave5 修复后的 baseline-v5 取代，不再用于候选对比（[baseline-v4.md](evals/reports/baseline-v4.md)）。
 - **验收限制（必须继续记住）**：#18 对“isError 前已副作用”无法仅由 trace+state 证明；#27 人工授权验收 unverified；#28/#29 仅有 unit/contract 测试，真实双 origin / 真实并发未验；#31 实际 Chrome 下载记录一致性未验；#22/#25 属旧候选路线已 not planned。旧 baseline-v1/v2/v3 与 5 个 context-tax candidates 仅历史。
 - **下一阶段 Wayfinder（2026-12-26，找路完成）**：在干净分支 `feat/dsh-chrome-evaluation-2` 上完成评估与优化地图（从 main `06b9de9` 新建；旧 `feat/dsh-chrome-evaluation` 保留含 dsh-team/dsh-rsi 调研，不再续用）；**8 张票全部 resolved**，frontier 为空，可进入实现：`dsh-chrome/evals/` 下的 [METRICS.md](evals/METRICS.md)、[GLOSSARY.md](evals/GLOSSARY.md)、[BASELINE.md](evals/BASELINE.md)、[RUNNER.md](evals/RUNNER.md)、[FRICTION.md](evals/FRICTION.md)。**caseset v1 + runner 已建；正式 baseline 44/44 pass 已采集（commit db04073）。**
 - **评估实现第一轮（2026-12-26）**：`evals/cases/` 20 条 + `evals/casesets/v1.json`（8 L1 / 6 `positive_browser_execution` / 2 `permission_boundary` / 4 negative），`evals/runner/` 的 `run.mjs` / `trace.mjs` / `report.mjs` / `eval-profile.patch.yml`；本机 `$DSH_HOME/profiles/dsh-chrome-eval` 已建（headless + dsh-chrome + 本地凭据 overlay）。**全量 smoke：20/20 pass**（[smoke-all.md](evals/reports/smoke-all.md)，repeat=1，不是 baseline），28 assertions 全过、0 dataQualityGaps、12 条 agent trace 中 0 NOT_CONNECTED。
@@ -66,19 +67,26 @@
 
 ## Next
 
-1. **Review wave 5（当前）**：按 [REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md) 顺序修 #37 → #32 → #38/#28/#18 → #33/#34/#35/#20 → #39/#23 → #10 → #36/#40；全部验证后重建 baseline（不能用旧 baseline-v4 数字）。
+1. **Review wave 5 闭环**：14 条 issue 已在 `fix/dsh-chrome-review-wave-5` 修复/验证并重建 baseline-v5；待 reviewer 复核。下一候选按 baseline-v5（c87efec / caseset v3）同口径比较，不得跨 v4 比较。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后跑全部 11 个 `test/*.test.mjs` 并 reload；`validateAll('v2')` 检查每个 test 都有 L1 case。
+3. 改代码后跑全部 11 个 `test/*.test.mjs` 并 reload；`validateAll('v3')` 检查每个 test 都有 L1 case。
 
 ## Blockers / Decisions needed
 
-- Review wave 5 有 14 条 open（#32–#40 + reopen #10/#18/#20/#23/#28），先修；baseline-v4 只能作 raw evidence，不能用于候选对比。
-- 其余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md) 与 [REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。
+- 无阻塞。剩余限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md) 与 [REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。
 
 ## Verification
+
+### Review wave 5 + baseline-v5（2026-12-27，commit `c87efec`）
+
+- `test/*.test.mjs` 11/11 通过（含新增 #32 queue epoch、#38 wait.for 未授权断读、#10 cleanup_leak stop、#33 terminal、#34 usage、#20 comparability、#35 redaction 回归）。
+- `run.mjs --validate --caseset v3` → ok，25 cases（11 L1 / 6 positive / 2 boundary / 6 negative），sha256 `cfb414103272897d5b0ca66568e1093073dd2e6aba5088364855bee2399ecf56`。
+- `run.mjs --caseset v3 --label baseline-v5 --repeats 3 --require-clean` → **53/53 pass**：0 fail / 0 infra_error / 0 gaps / hard gates 4 项全 0；runner + loaded plugin 均 c87efec、gitClean true、loadedPluginMatchesRunner true；positive tokenValidRuns=18、tokenMissingRuns=0。positive totalTokens 2,928,218；mean 162,678.78；geomean 149,701.79；E2E p50 7,159ms / case-equal p50 7,703.5ms / p95 21,324ms；calls/success 5.83；chrome errors 1（example-domain r1 额外 chrome_eval → CAPABILITY_DISABLED 仍 pass）。
+- 报告：[baseline-v5.md](evals/reports/baseline-v5.md) / [baseline-v5.json](evals/reports/baseline-v5.json)。raw runs 本地 gitignored。
+- 环境修复（非仓库代码）：baseline-v5 首跑时 reviewer 留下的 5 个 extension 高风险开关为开，导致 capability-disabled 3 条变 APPROVAL_DENIED；已用 CUA 将 5 开关恢复 off 后重跑全过。
 
 ### 已运行并通过（2026-12-25）
 

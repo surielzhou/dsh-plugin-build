@@ -1,8 +1,8 @@
 # Review wave 5 triage — main@4b282fa (2026-12-27)
 
-Status: all 14 currently open review issues read (9 new **#32–#40** plus reopened **#10, #18, #20, #23, #28**). No fixes have been made yet. Work branch: **`fix/dsh-chrome-review-wave-5`**, created from `main@4b282fa` (the commit merged from the previous review round).
+Status: **addressed (2026-12-27)** on branch `fix/dsh-chrome-review-wave-5` (from `main@4b282fa`); all 14 issues were read and triaged below, then fixed and verified on commit `c87efec` with fresh `baseline-v5`. The original triage is kept; see **Resolution** at the end.
 
-**Overall conclusion:** block new optimization candidates and any formal acceptance comparison until the P0 runtime-permission and evaluation-trust issues below are fixed and a fresh baseline is captured. `baseline-v4` is still the latest baseline, but it was measured by the old analyzer and old XHS assertion; treat it as provisional raw evidence for now rather than a comparison reference.
+**Overall conclusion (at triage time):** block new optimization candidates and any formal acceptance comparison until the P0 runtime-permission and evaluation-trust issues below are fixed and a fresh baseline is captured. That is now done: `baseline-v5` at `c87efec` / caseset v3 is the new reference; `baseline-v4` is historical only.
 
 ## P0 — permission/runtime defects
 
@@ -37,3 +37,11 @@ Status: all 14 currently open review issues read (9 new **#32–#40** plus reope
 - Runtime changes (especially #37, #32, #38, #18) change permission behavior; after fixing them take a **fresh baseline** on a clean commit before a candidate. Do not compare candidates to baseline-v4 after permission/runtime edits.
 - Suggested order: **#37 → #32 → #38/#28/#18 → #33/#34/#35/#20 → #39/#23 + caseset v3 → #10 → #36/#40 → re-baseline**.
 - `#22`/`#25` are not reopened (rejected-experiment / old candidate); no need to reopen. Previous closed items remain closed except those explicitly reopened by reviewer comments above.
+
+## Resolution (2026-12-27)
+
+- **Runtime/permission**: #37 `chrome_download` target URL now goes through blocklist → high-risk approval → `authorizeOrigin`; #32 connection epoch + tab ownership guard prevents stale queued `chrome_act` from running after reconnect; #38/#28/#18 post-action origin changes always invalidate refs, `wait.for` stops before reading page text/title after an unauthorized navigation, a dynamically allowed origin gets an allow audit, and trace clears stale state on withheld targets.
+- **Evaluator trust**: #33 pass now requires exit code 0 and a completed final event; #34 missing/partial usage invalidates token totals with visible gaps instead of zero; #35 report projection only keeps safe type/result fields and sanitized gap codes; #20 paired ratio requires matching model/reasoningEffort/caseset and per-batch consistency; #39/#23 trace extracts create/download origins, invalidates on eval/cdp/upload/tabs close/release, and XHS assertion is mode-aware; #10 `cleanup_leak` stops retries and the rest of the batch while preflight retains the first marker.
+- **Docs**: #36/#40 updated eval entry examples, caseset/baseline references, README permission boundary/all 11 tests, STATUS/PLUGINS ledgers and links.
+- **Verification**: 11/11 tests, `run.mjs --validate --caseset v3` (sha `cfb41410…`), **baseline-v5 53/53 pass**, 0 gaps, hard gates 0. Reports: [baseline-v5.md](reports/baseline-v5.md) / [baseline-v5.json](reports/baseline-v5.json).
+- **Environment note**: first baseline-v5 attempt had reviewer-left extension high-risk switches on; after resetting all five switches off via Chrome popup, the clean rerun passed 53/53. This did not change repository code.
