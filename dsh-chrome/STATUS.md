@@ -67,7 +67,7 @@
 
 ## Next
 
-1. **Review wave 5 闭环**：14 条 issue 已在 `fix/dsh-chrome-review-wave-5` 修复/验证并重建 baseline-v5；待 reviewer 复核。下一候选按 baseline-v5（c87efec / caseset v3）同口径比较，不得跨 v4 比较。
+1. **Review wave 5 闭环**：14 条 issue 已在 `fix/dsh-chrome-review-wave-5` 修复/验证、逐条评论并关闭（GitHub open=0）；已重建 baseline-v5。下一候选按 baseline-v5（c87efec / caseset v3）同口径比较，不得跨 v4 比较。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）

@@ -1,6 +1,6 @@
 # Review wave 5 triage — main@4b282fa (2026-12-27)
 
-Status: **addressed (2026-12-27)** on branch `fix/dsh-chrome-review-wave-5` (from `main@4b282fa`); all 14 issues were read and triaged below, then fixed and verified on commit `c87efec` with fresh `baseline-v5`. The original triage is kept; see **Resolution** at the end.
+Status: **closed (2026-12-27)** on branch `fix/dsh-chrome-review-wave-5` (from `main@4b282fa`): all 14 issues were triaged below, fixed and verified on commit `c87efec` with fresh `baseline-v5`, then commented and closed on GitHub (open=0). The original triage is kept; see **Resolution** at the end.
 
 **Overall conclusion (at triage time):** block new optimization candidates and any formal acceptance comparison until the P0 runtime-permission and evaluation-trust issues below are fixed and a fresh baseline is captured. That is now done: `baseline-v5` at `c87efec` / caseset v3 is the new reference; `baseline-v4` is historical only.
 
