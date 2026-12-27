@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { actionInvalidatesRefs, keyDescriptor, normalizeModifiers, modifierMask, runChromeAct } from '../lib/act.js';
 
 assert.deepEqual(normalizeModifiers(['Alt', 'ctrl', 'Meta', 'Shift']), ['Alt', 'Control', 'Meta', 'Shift']);
@@ -41,15 +42,28 @@ for (const action of ['navigate', 'back', 'forward', 'reload', 'click', 'type', 
   assert.equal(expressions.some((line) => line.includes('document.body')), false, 'unauthorized wait must not read body text');
   assert.equal(expressions.some((line) => line.includes('document.title')), false, 'unauthorized wait must not read page title');
 
+  let href = 'https://a.test/';
+  const reads = [];
   const allowedRequest = async (method, params) => {
     if (method === 'debugger.attach') return {};
     if (method === 'cdp' && params.params?.expression === 'location.href') return { result: { result: { value: 'https://a.test/' } } };
-    if (method === 'cdp' && String(params.params?.expression ?? '').includes('document.readyState')) {
-      return { result: { result: { value: { ready: 'complete', url: 'https://a.test/', title: 'hello secret' } } } };
+    if (method === 'cdp') {
+      const value = runInNewContext(params.params.expression, { location: { href }, document: {
+        get title() { reads.push('title'); return 'hello secret'; },
+        get body() { reads.push('body'); return { innerText: 'a "quoted" word' }; },
+      } });
+      return { result: { result: { value } } };
     }
     return {};
   };
   const matched = await runChromeAct({ request: allowedRequest, tabId: 1, action: 'wait', args: { for: 'secret' }, refs: new Map(), timeouts, isUrlAuthorized: () => true });
+  const search = text => runChromeAct({ request: allowedRequest, tabId: 1, action: 'wait',
+    args: { for: text, ms: 20 }, timeouts, isUrlAuthorized: () => true });
+  assert.ok((await search('"quoted"')).matched);
+  assert.deepEqual(reads, ['title', 'title', 'body']);
+  href = 'https://b.test/';
+  await assert.rejects(search('secret'), { code: 'TIMEOUT' });
+  assert.deepEqual(reads, ['title', 'title', 'body']);
   assert.equal(matched.matched, true);
 }
 for (const action of ['scroll', 'wait']) {

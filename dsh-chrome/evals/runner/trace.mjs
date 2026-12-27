@@ -189,9 +189,12 @@ export function analyzeTrace(records, options = {}) {
   let lastStateSeq = -1;
   let lastTabsList = null;
 
-  function invalidateTab(tabId) {
-    if (snapshots.has(tabId)) snapshots.set(tabId, null);
-    if (tabId === evidenceTab) lastState = null;
+  function invalidateTab(tabId, beforeSeq = Infinity) {
+    // Snapshot content and the most recent action metadata can have
+    // different ages. A late result must never erase newer evidence.
+    const snapshot = snapshots.get(tabId);
+    if (snapshot && snapshot.seq < beforeSeq) snapshots.set(tabId, null);
+    if (tabId === evidenceTab && lastStateSeq < beforeSeq) lastState = null;
   }
 
   const auditByCall = new Map();
@@ -231,24 +234,15 @@ export function analyzeTrace(records, options = {}) {
     // so prefer explicit arguments before falling back to the last page.
     const target = meta?.tabId ?? meta?.tab?.tabId ?? callAudit.find(a => Number.isInteger(a.tabId))?.tabId ?? call.args?.tabId;
     const tabId = target == null ? evidenceTab : String(target);
-    // A late error can retire inherited refs, never an action-only result
-    // of the new claim. A preflight retirement applies to older refs only.
-    const claimChangeAudit = callAudit.findLast(a => a.claimChanged === true);
-    const invalidated = callAudit.some(a => a.snapshotInvalidated === true);
-    if (!claimChangeAudit) {
-      if (invalidated) invalidateTab(tabId);
-    } else if (snapshots.get(tabId)) {
-      if (claimChangeAudit.snapshotInvalidated) invalidateTab(tabId);
-      else if (invalidated && snapshots.get(tabId).seq < call.seq) {
-        snapshots.set(tabId, null);
-        if (tabId === evidenceTab && lastStateSeq < call.seq) lastState = null;
-      }
-    }
+    const changedClaim = callAudit.some(a => a.claimChanged === true);
+    const invalidated = callAudit.some(a => a.snapshotInvalidated === true
+      || (a.claimChanged && a.reasonCode === 'TAB_NOT_FOUND'));
+    if (invalidated) invalidateTab(tabId, call.seq);
     if (message?.isError) {
       // A late wait on a replaced claim says nothing about the new one.
       const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
-        && call.args.for && !claimChangeAudit && !callAudit.some(a => a.decision === 'deny');
-      if (failedWait) invalidateTab(tabId);
+        && call.args.for && !changedClaim && !callAudit.some(a => a.decision === 'deny');
+      if (failedWait) invalidateTab(tabId, call.seq);
       continue;
     }
 

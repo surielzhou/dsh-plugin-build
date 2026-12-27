@@ -414,6 +414,8 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
       paired,
     },
     dataQualityGaps: runs.flatMap(reportGaps),
+    // Preserve the boundary when rendering stored JSON after notes change.
+    archiveNoteCount: notes.length,
     notes: [
       ...notes,
       ...(runs.length && runs.every(r => r.kind === 'script')
@@ -432,8 +434,8 @@ export function mdReport(report) {
   const a = report.aggregate;
   const scriptOnly = report.runs.length > 0 && report.runs.every(r => r.kind === 'script');
   const source = scriptOnly ? ' (preflight only)' : '';
-  const curated = new Set(archiveNotes.filter(n => n.batchIds.includes(report.batchId)).map(n => n.note));
   const notes = report.notes ?? [];
+  const archiveCount = report.archiveNoteCount ?? (scriptOnly ? 0 : notes.length);
   const section = (heading, items) => items.length ? [heading, '', ...items.flatMap(note => [note, ''])] : [];
   const lines = [
     `# dsh-chrome eval report — ${report.label}`,
@@ -452,8 +454,8 @@ export function mdReport(report) {
     `Runs with hard-gate violations: **${report.hardGateViolationRuns}**`,
     ...Object.entries(report.hardGates).map(([k, v]) => `- ${k}: ${v}`),
     '',
-    ...section('## 归档说明', notes.filter(note => curated.has(note))),
-    ...section('## 运行说明', notes.filter(note => !curated.has(note))),
+    ...section('## 归档说明', notes.slice(0, archiveCount)),
+    ...section('## 运行说明', notes.slice(archiveCount)),
     '## Outcomes',
     '',
     `Runs: ${report.runsCount} — pass ${report.outcomes.pass}, fail ${report.outcomes.fail}, infra_error ${report.outcomes.infra_error}`,

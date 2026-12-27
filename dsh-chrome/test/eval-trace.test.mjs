@@ -198,6 +198,33 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
   assert.equal(e.snapshotFresh, false);
 }
 
+// #70 K/L: an older call can report retirement during preflight or
+// after re-claim. Only evidence preceding the call can be retired.
+for (const claimChanged of [false, true]) {
+  for (const replace of ['snapshot', 'wait', 'none']) {
+    const old = { tabId: 7, url: 'https://a.test/', title: 'old', snapshotId: 's1' };
+    const current = { tabId: 7, url: old.url, title: 'updated' };
+    const records = [
+      call(1, 's', 'chrome_snapshot'), result(2, 's', { text: 'old', meta: old }),
+      call(3, 'late', 'chrome_eval', { tabId: 7 }),
+    ];
+    if (claimChanged) records.push(call(4, 'c', 'chrome_tabs', { action: 'claim', tabId: 7 }),
+      result(5, 'c', { meta: { tab: old, refsInvalidated: false } }));
+    if (replace === 'snapshot') records.push(call(6, 's2', 'chrome_snapshot'),
+      result(7, 's2', { text: 'new', meta: { ...current, snapshotId: 's2' } }));
+    if (replace === 'wait') records.push(call(6, 'w', 'chrome_act', { action: 'wait', ms: 0 }),
+      result(7, 'w', { meta: current }));
+    records.push(result(8, 'late', { errorCode: claimChanged ? 'CONNECTION_LOST' : 'DEBUGGER_BUSY' }));
+    const audit = [{ callId: 'late', tabId: 7, decision: claimChanged ? 'error' : 'allow',
+      claimChanged, snapshotInvalidated: true }];
+    const e = analyzeTrace(records, { audit });
+    assert.equal(e.snapshotFresh, replace === 'snapshot');
+    assert.equal(e.lastSnapshotText, replace === 'snapshot' ? 'new' : null);
+    assert.equal(e.stateTitle, replace === 'none' ? null : current.title);
+    assert.equal(e.stateUrl, replace === 'none' ? null : current.url);
+  }
+}
+
 // #66: both the current audit and a legacy over-reported retirement
 // must leave a replacement's action-only evidence alone.
 for (const snapshotInvalidated of [undefined, true]) {
@@ -770,17 +797,27 @@ const runtimeChanges = [];
   assert.match(mdReport(good), /Candidate batch: new-batch/);
   // #64: a report rebuilt from the same batch keeps its curated notes.
   // Reusing its label for a new batch must not carry over old observations.
-  const batchId = archiveNotes[0].batchIds[0];
-  const label = batchId.split('__')[0];
-  const fixture = { ...cand, label, batchId };
-  const rebuilt = buildReport(label, [fixture]);
-  assert.ok(rebuilt.notes.includes(archiveNotes[0].note));
-  const next = { ...fixture, batchId: 'new-batch' };
-  assert.deepEqual(buildReport(label, [next]).notes, []);
-  assert.deepEqual(buildReport(label, [fixture, next]).notes, []);
-  const markdown = mdReport(rebuilt);
-  assert.ok(markdown.indexOf('## GO / NO-GO') < markdown.indexOf('## 归档说明'));
-  for (const note of rebuilt.notes) assert.ok(markdown.includes(note));
+  assert.ok(archiveNotes.length);
+  for (const { batchIds, note } of archiveNotes) {
+    for (const batchId of batchIds) {
+      const label = batchId.split('__')[0];
+      const fixture = { ...cand, label, batchId };
+      const rebuilt = buildReport(label, [fixture]);
+      assert.ok(rebuilt.notes.includes(note));
+      const saved = JSON.parse(JSON.stringify(rebuilt));
+      saved.notes = [...saved.notes.map(n => n + ' (archived)'), 'run note'];
+      const rendered = mdReport(saved);
+      assert.ok(rendered.indexOf('## 归档说明') < rendered.indexOf(note + ' (archived)'));
+      assert.match(rendered, /## 运行说明\n\nrun note/);
+      assert.doesNotMatch(rendered.split('## 运行说明').at(-1), /\(archived\)/);
+      const next = { ...fixture, batchId: 'new-batch' };
+      assert.deepEqual(buildReport(label, [next]).notes, []);
+      assert.deepEqual(buildReport(label, [fixture, next]).notes, []);
+      const markdown = mdReport(rebuilt);
+      assert.ok(markdown.indexOf('## GO / NO-GO') < markdown.indexOf('## 归档说明'));
+      for (const item of rebuilt.notes) assert.ok(markdown.includes(item));
+    }
+  }
   const scriptMd = mdReport(buildReport('smoke', [{ ...cand, kind: 'script', bucket: 'l1_script' }]));
   assert.ok(scriptMd.includes('Model (preflight only)'));
   assert.ok(scriptMd.includes('Loaded plugin matches runner (preflight only)'));
@@ -886,4 +923,6 @@ const runtimeChanges = [];
 assert.equal(shouldStopBatchForCleanupLeak({ summary: { dataQualityGaps: ['cleanup_leak'] } }), true);
 assert.equal(shouldStopBatchForCleanupLeak({ summary: { dataQualityGaps: [] } }), false);
 
+// #71: run the offline CLI against disposable synthetic archives.
+await import('./replay.mjs');
 console.log('EVAL_TRACE_OK');

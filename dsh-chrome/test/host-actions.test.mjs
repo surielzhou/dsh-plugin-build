@@ -432,6 +432,145 @@ function pauseRequest(page, target, matches = () => true) {
   return { entered: entered.promise, resume: resume.resolve };
 }
 
+// Revocation while a same-URL reload is in flight must stop polling.
+{
+  const { act, page, runSitesCommand } = await setup();
+  page.requests.length = 0;
+  page.onStep = step => step === 'Page.reload' && runSitesCommand('block ' + A);
+  const result = await act({ action: 'reload' });
+  assert.equal(result.originBlocked, true);
+  assert.equal(result.url, null);
+  assert.equal(result.title, null);
+  assert.ok(!page.requests.includes('Runtime.evaluate'));
+}
+
+// #68: a stale read can finish after another tool has published new refs
+// on the very same claim. The final frame check must not retire those refs.
+for (const [name, args, step] of [
+  ['chrome_snapshot', {}, 'Accessibility.getFullAXTree'],
+  ['chrome_snapshot', { mode: 'text' }, 'Runtime.evaluate'],
+  ['chrome_screenshot', { fullPage: true }, 'Page.getLayoutMetrics'],
+  ['chrome_screenshot', {}, 'Page.captureScreenshot'],
+]) {
+  const { call, act, page, trace, db } = await setup();
+  const gate = pauseRequest(page, step);
+  const pending = call(name, args);
+  await gate.entered;
+  page.loaderId = 'f2';
+  const next = await call('chrome_snapshot', {});
+  assert.match(next.text, /\[e2\]/);
+  gate.resume();
+  await assert.rejects(pending, { code: 'STALE_STATE' });
+  assert.equal(page.images, 0);
+  const failure = db.state.audit.at(-1);
+  assert.equal(failure.decision, 'error');
+  assert.ok(!failure.snapshotInvalidated, step);
+  assert.equal(trace().snapshotFresh, true);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+}
+
+// Even if the loader did not change, two AX reads can reserve the same
+// starting ref. Only the first published result may assign that number.
+{
+  const { call, page, trace } = await setup();
+  const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
+  const pending = call('chrome_snapshot', {});
+  await gate.entered;
+  const next = await call('chrome_snapshot', {});
+  gate.resume();
+  await assert.rejects(pending, { code: 'STALE_STATE' });
+  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  assert.match((await call('chrome_snapshot', {})).text, /\[e3\]/);
+}
+
+// #69: a missing tab is released before its denial/error is recorded.
+for (const stage of ['preflight', 'verify', 'refresh']) {
+  const { page, call, act, trace, db } = await setup();
+  if (stage === 'preflight') {
+    page.tabs.length = 0;
+    assert.equal(await call('chrome_snapshot', {}), 'TAB_NOT_FOUND');
+  } else {
+    page.beforeExecute = () => { page.tabs.length = 0; };
+    const missing = stage === 'verify' ? call('chrome_snapshot', {}) : act({ action: 'wait', ms: 0 });
+    await assert.rejects(missing, { code: 'TAB_NOT_FOUND' });
+  }
+  const failure = db.state.audit.at(-1);
+  assert.equal(failure.reasonCode, 'TAB_NOT_FOUND');
+  assert.equal(failure.decision, stage === 'preflight' ? 'deny' : 'error');
+  assert.equal(failure.claimChanged, true);
+  assert.equal(failure.snapshotInvalidated, true, stage);
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().lastSnapshotText, null);
+  assert.equal(trace().stateUrl, null);
+  assert.equal(trace().stateTitle, null);
+  assert.equal(await call('chrome_snapshot', {}), 'TAB_NOT_OWNED');
+  assert.equal(trace().snapshotFresh, false);
+}
+
+// A tab may have only action metadata. Clear it without inventing a
+// snapshot retirement. Other tabs must keep their current evidence.
+{
+  const { page, call, act, trace, db } = await setup();
+  await act({ action: 'navigate', url: A + '/next' });
+  assert.equal(trace().stateUrl, A + '/next');
+  page.tabs.length = 0;
+  assert.equal(await call('chrome_snapshot', {}), 'TAB_NOT_FOUND');
+  assert.ok(!db.state.audit.at(-1).snapshotInvalidated);
+  assert.equal(trace().stateUrl, null);
+}
+{
+  const { page, call, trace } = await setup();
+  page.tabs.push({ tabId: 8, url: A + '/other', title: 'other' });
+  await call('chrome_tabs', { action: 'claim', tabId: 8 });
+  const current = await call('chrome_snapshot', {});
+  page.tabs.shift();
+  assert.equal(await call('chrome_snapshot', { tabId }), 'TAB_NOT_FOUND');
+  assert.equal(trace().lastSnapshotMeta.snapshotId, current.snapshotId);
+}
+
+// #70 J: wait updates the title after re-claim without retiring e1.
+// The late eval retires the inherited refs, not the later wait result.
+{
+  const { page, call, claim, act, trace, tab, db } = await setup({ highRisk: true });
+  const gate = pauseRequest(page, 'Runtime.evaluate');
+  const pending = call('chrome_eval', { expression: '1' });
+  await gate.entered;
+  assert.equal((await claim()).refsInvalidated, false);
+  tab.title = 'after claim';
+  const current = await act({ action: 'wait', ms: 0 });
+  assert.equal(trace().snapshotFresh, true);
+  gate.resume();
+  await assert.rejects(pending, { code: 'CONNECTION_LOST' });
+  const error = db.state.audit.at(-1);
+  assert.equal(error.claimChanged, true);
+  assert.equal(error.snapshotInvalidated, true);
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().lastSnapshotText, null);
+  assert.equal(trace().stateUrl, current.url);
+  assert.equal(trace().stateTitle, 'after claim');
+  assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+}
+
+// #70 K: preflight sees navigation. A new snapshot arrives on the same
+// claim before the original read fails to attach.
+{
+  const { page, tab, call, trace, db } = await setup();
+  tab.url = A + '/next';
+  page.beforeExecute = async () => {
+    page.beforeExecute = null;
+    await call('chrome_snapshot', {});
+    page.onStep = step => {
+      if (step === 'debugger.attach') throw Object.assign(new Error('busy'), { code: 'DEBUGGER_BUSY' });
+    };
+  };
+  await assert.rejects(call('chrome_screenshot', {}), { code: 'DEBUGGER_BUSY' });
+  assert.ok(db.state.audit.some(a => a.tool === 'chrome_screenshot' && a.snapshotInvalidated && !a.claimChanged));
+  assert.equal(trace().snapshotFresh, true);
+  assert.match(trace().lastSnapshotText, /\[e2\]/);
+  assert.equal(trace().stateUrl, tab.url);
+}
+
 // #65: site prompts, per-call approval, and the tab queue can all outlive
 // the page seen by preflight. Never dispatch to the replacement origin.
 const pageOperations = [
@@ -471,7 +610,7 @@ for (const [name, args, method] of pageOperations) {
   }
 }
 
-for (const [name, args, method] of pageOperations.slice(3, 5)) {
+for (const [name, args, method] of pageOperations.filter(([tool]) => ['chrome_eval', 'chrome_cdp'].includes(tool))) {
   const { call, page, tab } = await setup({ highRisk: true, grantB: true, approve: async () => {
     tab.url = B + '/approved-elsewhere';
     return 'allowed-once';

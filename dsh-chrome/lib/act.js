@@ -56,6 +56,12 @@ export function actionInvalidatesRefs(action) {
   return MUTATING_ACTIONS.has(action);
 }
 
+export function historyEntry(history, action) {
+  const entries = Array.isArray(history?.entries) ? history.entries : [];
+  const index = Number.isInteger(history?.currentIndex) ? history.currentIndex : entries.length - 1;
+  return entries[index + (action === 'back' ? -1 : 1)];
+}
+
 /** Validate and normalize a modifiers array; returns canonical names. */
 export function normalizeModifiers(modifiers) {
   if (modifiers === undefined) return [];
@@ -186,7 +192,7 @@ async function waitForNavigation(call, before, expectedUrl, timeoutMs, signal, i
     // A redirect can leave the approved site. Let the Host refresh and
     // redact the destination without evaluating JavaScript there.
     if (isUrlAuthorized && !isUrlAuthorized(frame.url)) {
-      if (frame.url && frame.url !== before.url) return {};
+      if (frame.url) return {};
       await delay(150, signal);
       continue;
     }
@@ -331,9 +337,7 @@ export async function runChromeAct(options) {
   if (action === 'back' || action === 'forward') {
     await checkPage?.();
     const history = await call('Page.getNavigationHistory', {});
-    const entries = Array.isArray(history?.entries) ? history.entries : [];
-    const index = Number.isInteger(history?.currentIndex) ? history.currentIndex : entries.length - 1;
-    const destination = entries[index + (action === 'back' ? -1 : 1)];
+    const destination = historyEntry(history, action);
     if (!destination) throw new ChromeBridgeError('INVALID_ACTION', `No ${action} history entry is available.`);
     const before = await currentPage();
     checkTarget?.(destination.url);
@@ -519,22 +523,13 @@ export async function runChromeAct(options) {
     const started = Date.now();
     const timeout = requestedMs === undefined ? 5000 : Math.round(requestedMs);
     while (Date.now() - started <= timeout) {
-      await checkPage?.();
+      const frame = await checkPage?.();
       const href = await documentHref(call);
-      if (href && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(href)) {
+      if (href && isUrlAuthorized && !isUrlAuthorized(href)) {
         throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
       }
-      await checkPage?.();
-      const state = await documentState(call);
-      if (state?.url && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(state.url)) {
-        throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
-      }
-      let matched = state && String(state.title || '').includes(needle);
-      if (state && !matched) {
-        await checkPage?.();
-        matched = String(await callOnPageText(call)).includes(needle);
-      }
-      if (matched) {
+      const samePage = !frame || frame.url + (frame.urlFragment ?? '') === href;
+      if (href && samePage && await pageContains(call, href, needle)) {
         return { ok: true, action, matched: true, waitedMs: Date.now() - started };
       }
       await delay(200, signal);
@@ -559,14 +554,20 @@ async function documentHref(call) {
   }
 }
 
-async function callOnPageText(call) {
+// Compare the URL and search in the same page evaluation. No page text
+// crosses the bridge and a navigation between the probes fails closed.
+async function pageContains(call, href, needle) {
   try {
     const payload = await call('Runtime.evaluate', {
-      expression: 'document.body ? document.body.innerText : ""',
+      expression: `location.href === ${JSON.stringify(href)} && (() => {
+        const needle = ${JSON.stringify(needle)};
+        return document.title.includes(needle) || Boolean(document.body?.innerText.includes(needle));
+      })()`,
       returnByValue: true,
     });
-    return String(payload?.result?.value ?? '');
-  } catch {
-    return '';
+    return payload?.result?.value === true;
+  } catch (error) {
+    if (['CANCELLED', 'CONNECTION_LOST', 'NOT_CONNECTED'].includes(error?.code)) throw error;
+    return false;
   }
 }
