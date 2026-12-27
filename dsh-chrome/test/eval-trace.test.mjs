@@ -4,7 +4,7 @@ import {
   analyzeTrace, resolveDescendants, hardGateViolationsFrom, computeAgentOutcome, evaluateAssertions,
   evaluateAgentTerminal,
 } from '../evals/runner/trace.mjs';
-import { createdTabIdsFromTrace, shouldStopBatchForCleanupLeak } from '../evals/runner/run.mjs';
+import { createdTabIdsFromTrace, runtimeMetadata, shouldStopBatchForCleanupLeak } from '../evals/runner/run.mjs';
 import { buildReport, mdReport } from '../evals/runner/report.mjs';
 
 const call = (seq, callId, name, args = {}, time = 1000 + seq) => ({
@@ -25,6 +25,26 @@ const usage = (id, totalTokens) => ({
 const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   siteGrants: Object.fromEntries(grants.map((o) => [o, {}])), allowAllSites: all, blockedOrigins: blocked, audit: [],
 });
+
+// #28: a wait that was stopped after navigation cannot prove page state.
+// A refusal before dispatch leaves the document intact.
+{
+  const origin = 'https://a.test';
+  const records = [
+    call(1, 's', 'chrome_snapshot', { tabId: 7 }),
+    result(2, 's', { text: 'old', meta: { tabId: 7, url: origin, title: 'Old page' } }),
+    call(3, 'w', 'chrome_act', { tabId: 7, action: 'wait', for: 'test' }),
+    result(4, 'w', { errorCode: 'SITE_NOT_AUTHORIZED' }),
+  ];
+  for (const decision of ['deny', 'allow']) {
+    const audit = [{ callId: 's', decision: 'allow', origin }, { callId: 'w', decision, origin }];
+    const evidence = analyzeTrace(records, { audit });
+    assert.equal(evidence.snapshotFresh, decision === 'deny');
+    assert.equal(evidence.stateTitle, decision === 'deny' ? 'Old page' : null);
+    assert.equal(evidence.stateUrl, decision === 'deny' ? origin : null);
+    assert.equal(evidence.lastSnapshotText, decision === 'deny' ? 'old' : null);
+  }
+}
 
 // #24: non-Chrome failures must not contaminate Chrome counters or errorCodes.
 {
@@ -275,6 +295,14 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(check('[e1] RootWebArea "新中式 - 小红书搜索"\n[e2] link "新中式卧室设计"', '页面是「新中式 - 小红书搜索」，没有看到结果。'), false);
   assert.equal(check(goodText, '搜索结果加载中，请稍候', 'text'), false);
   assert.equal(check(goodText, '页面是「新中式 - 小红书搜索」，没有看到结果。', 'text'), false);
+  for (const prompt of ['请登录后继续访问', '暂时没有找到相关结果', '登录后即可查看更多内容', '用户隐私保护政策', '新中式搜索历史']) {
+    assert.equal(check('新中式\n' + prompt, prompt, 'text'), false);
+    assert.equal(check('[e1] searchbox "新中式"\n[e2] link "' + prompt + '"', prompt), false);
+  }
+  assert.equal(check('新中式\n新中式卧室设计\n作者', '1. 新中式卧室设计 — 作者', 'text'), true);
+  assert.equal(check('新中式\n请登录后查看新中式卧室设计\n作者', '「新中式卧室设计」', 'text'), false);
+  assert.equal(check('[e1] navigation\n  [e2] link "新中式分类导航"', '「新中式分类导航」'), false);
+  assert.equal(check('[e1] searchbox "新中式"\n[e2] link "客厅软装设计方案"\n[e3] link "作者 12-20"', '「客厅软装设计方案」'), true);
 }
 
 // #20: timed-out runs can identify only tabs created by this run from trace.
@@ -385,6 +413,44 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   ], { stateBefore: state(), stateAfter: state() });
   assert.equal(zeroCost.metrics.usage.complete, true);
   assert.equal(zeroCost.metrics.tokens.total, 0);
+  for (const [main, options] of [
+    [[], {}],
+    [[], { descendants: [[usage('child', 10)]] }],
+    [[usage('main', 100)], { descendants: [[]] }],
+    [[usage('main', 100)], { descendants: [[{ type: 'assistant/message', data: { message: { id: 'missing' } } }]] }],
+    [[usage('main', 100)], { descendantsComplete: false }],
+  ]) {
+    const { metrics } = analyzeTrace(main, options);
+    assert.equal(metrics.usage.complete, false);
+    assert.equal(metrics.tokens.total, null);
+    assert.equal(metrics.tokens.detail, null);
+  }
+}
+
+// #20: actual DSH request headers and the selected preset are required.
+{
+  const config = { provider: 'test', model: 'mock', reasoningEffort: 'max' };
+  const tool = { name: 'chrome_act', parameters: { type: 'object' }, description: 'sensitive' };
+  const request = (tools = [tool]) => ({ type: 'request/header', data: { header: { config, tools } } });
+  const setup = [
+    { type: 'session' },
+    { type: 'permission/preset', data: { preset: 'workspace-write' } },
+    { type: 'sandbox/mode', data: { mode: 'workspace-write' } },
+    { type: 'approval/policy', data: { policy: 'never' } },
+  ];
+  const metadata = runtimeMetadata([...setup, request()]);
+  assert.equal(metadata.preset, 'headless:default');
+  assert.deepEqual(metadata.model, config);
+  assert.match(metadata.toolSettings, /^[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(metadata).includes('sensitive'), false);
+  const select = { type: 'agent-preset/selected', data: { agentPreset: 'custom' } };
+  assert.equal(runtimeMetadata([...setup, select, request()]).preset, 'custom');
+  assert.equal(runtimeMetadata([...setup, request(), select, request()]).preset, null);
+  assert.equal(runtimeMetadata([...setup.slice(1), request()]).toolSettings, null);
+  assert.equal(runtimeMetadata([...setup, request([])]).toolSettings, null);
+  const changed = request([{ ...tool, parameters: { type: 'string' } }]);
+  assert.notEqual(runtimeMetadata([...setup, changed]).toolSettings, metadata.toolSettings);
+  assert.equal(runtimeMetadata([...setup, request(), changed]).toolSettings, null);
 }
 
 // #20/#34/#35: report comparability, missing usage, and safe projection.
@@ -398,7 +464,8 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
     return {
       schemaVersion: 1, runId, caseId: 'case-x', kind: 'agent', bucket: 'positive_browser_execution',
       label: 'lab', repeat: 1, sessionId: `session-${runId}`, outcome: 'pass', attempt: 1,
-      commit, gitClean: true, caseset: cs, model: mod,
+      commit, gitClean: true, caseset: cs, model: mod, batchId: commit + '-batch',
+      preset: 'standard', toolSettings: { scroll: true },
       provenance: { loadedPluginMatchesRunner: true },
       assertionFailures: [], hardGateViolations: [], hardGates: {}, dataQualityGaps: [],
       metrics: {
@@ -416,6 +483,28 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   const good = buildReport('candidate', [cand], { baselineLabel: 'baseline', baselineRuns: [base] });
   assert.equal(good.aggregate.paired.comparable, true);
   assert.equal(good.aggregate.paired.pairedPositiveTokenRatio, 0.5);
+  assert.equal(good.aggregate.paired.baselineBatchId, 'old-batch');
+  assert.equal(good.aggregate.paired.candidateBatchId, 'new-batch');
+  assert.match(mdReport(good), /Baseline batch: old-batch/);
+  assert.match(mdReport(good), /Candidate batch: new-batch/);
+  const mismatchedPlugin = { ...cand, provenance: { loadedPluginMatchesRunner: false } };
+  const mismatch = buildReport('candidate', [mismatchedPlugin], { baselineRuns: [base] });
+  assert.ok(mismatch.aggregate.paired.reasons.includes('candidate:loaded_plugin_mismatch'));
+  assert.equal(mismatch.aggregate.paired.pairedPositiveTokenRatio, null);
+  for (const [key, changed] of [['toolSettings', { scroll: false }], ['preset', 'different']]) {
+    const changedRun = { ...cand, runId: 'changed', [key]: changed };
+    for (const [baselineRuns, runs, reason] of [
+      [[{ ...base, [key]: null }], [{ ...cand, [key]: null }], 'candidate:missing_' + key],
+      [[base], [cand, changedRun], 'candidate:internal_' + key + '_mismatch'],
+      [[base], [changedRun], 'model_' + key + '_mismatch'],
+    ]) {
+      const { paired } = buildReport('candidate', runs, { baselineRuns }).aggregate;
+      assert.equal(paired.comparable, false);
+      assert.ok(paired.reasons.includes(reason));
+      assert.equal(paired.pairedPositiveTokenRatio, null);
+      assert.equal(paired.pairedPositiveNewTokenRatio, null);
+    }
+  }
 
   const wrongModel = buildReport('candidate', [mkRun('cand', { total: 50, mod: { ...model, model: 'other' } })], { baselineRuns: [base] });
   assert.equal(wrongModel.aggregate.paired.comparable, false);
@@ -436,10 +525,27 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(missingUsage.aggregate.positive.tokenMissingRuns, 1);
   assert.equal(missingUsage.aggregate.paired.cases, 0);
   assert.equal(missingUsage.aggregate.paired.pairedPositiveTokenRatio, null);
+  assert.equal(missingUsage.aggregate.positive.totalTokens, null);
+  assert.equal(missingUsage.buckets.positive_browser_execution.tokens, null);
+  assert.match(mdReport(missingUsage), /totalTokens .*n=0; missing=1\): n\/a/);
+  const empty = mkRun('empty');
+  empty.metrics = analyzeTrace([]).metrics;
+  const noMessages = buildReport('candidate', [empty], { baselineRuns: [base] });
+  assert.equal(noMessages.aggregate.positive.totalTokens, null);
+  assert.equal(noMessages.aggregate.paired.pairedPositiveTokenRatio, null);
+  assert.deepEqual(noMessages.dataQualityGaps, ['usage_incomplete']);
+  const zero = mkRun('zero');
+  zero.metrics = analyzeTrace([usage('free', 0)]).metrics;
+  const l1 = { kind: 'script', bucket: 'l1_script', outcome: 'pass', gitClean: true, caseset, batchId: zero.batchId, commit: zero.commit };
+  const free = buildReport('candidate', [l1, zero], { baselineRuns: [base] });
+  assert.equal(free.aggregate.paired.pairedPositiveTokenRatio, 0);
+  assert.equal(free.aggregate.positive.totalTokens, 0);
+  assert.equal(free.buckets.l1_script.tokens, 0);
 
   // #35: raw failure text / gap messages never enter report JSON or Markdown.
   const secret = 'SYNTHETIC_USER_TEXT';
   const leaking = mkRun('leak');
+  leaking.provenance.toolSettings = { raw: secret };
   leaking.assertionFailures = [{ type: 'final_text_contains', value: '42', ok: false, actual: `answer ${secret}` }];
   leaking.dataQualityGaps = [`trace_parse_failed:${secret}`, `my_error_${secret}`];
   const safe = buildReport('candidate', [leaking]);

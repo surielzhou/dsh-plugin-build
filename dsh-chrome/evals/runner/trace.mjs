@@ -67,7 +67,7 @@ function sumMessages(records, seenMessageIds, prefix) {
     seenMessageIds.add(key);
     steps += 1;
     const u = record.data?.usage;
-    const missing = TOKEN_KEYS.filter((key) => typeof u?.[key] !== 'number' || !Number.isFinite(u[key]));
+    const missing = TOKEN_KEYS.filter((key) => !Number.isFinite(u?.[key]) || u[key] < 0);
     if (missing.length > 0) {
       missingUsage += 1;
       for (const key of missing) missingFields[key] = (missingFields[key] ?? 0) + 1;
@@ -127,7 +127,7 @@ export function resolveDescendants(sessions, rootSessionId) {
 
 export function analyzeTrace(records, options = {}) {
   const {
-    finalText = '', audit = [], stateBefore = null, stateAfter = null, descendants = [],
+    finalText = '', audit = [], stateBefore = null, stateAfter = null, descendants = [], descendantsComplete = true,
   } = options;
 
   const recordsList = Array.isArray(records) ? records : [];
@@ -186,6 +186,14 @@ export function analyzeTrace(records, options = {}) {
   let lastStateSeq = -1;
   let lastTabsList = null;
 
+  const auditByCall = new Map();
+  for (const entry of Array.isArray(audit) ? audit : []) {
+    if (!entry?.callId) continue;
+    const list = auditByCall.get(entry.callId) ?? [];
+    list.push(entry);
+    auditByCall.set(entry.callId, list);
+  }
+
   for (const call of calls) {
     const result = resultByCall.get(call.callId);
     if (!result) continue;
@@ -195,6 +203,15 @@ export function analyzeTrace(records, options = {}) {
       if (String(call.name).startsWith('chrome_')) {
         const code = result.data?.error?.code ?? result.data?.error?.info?.code;
         if (code) errorCodes.push(String(code));
+        // A preflight denial never dispatched. An authorized wait.for that
+        // subsequently lost authorization has left the old document.
+        const deniedBeforeDispatch = auditByCall.get(call.callId)?.some(a => a.decision === 'deny');
+        if (call.name === 'chrome_act' && call.args?.action === 'wait' && call.args.for
+          && code === 'SITE_NOT_AUTHORIZED' && !deniedBeforeDispatch) {
+          lastStateSeq = result.seq ?? call.seq;
+          lastState = null;
+          lastInvalidatingSeq = Math.max(lastInvalidatingSeq, lastStateSeq);
+        }
       }
       continue;
     }
@@ -229,13 +246,6 @@ export function analyzeTrace(records, options = {}) {
     }
   }
 
-  const auditByCall = new Map();
-  for (const entry of Array.isArray(audit) ? audit : []) {
-    if (!entry?.callId) continue;
-    const list = auditByCall.get(entry.callId) ?? [];
-    list.push(entry);
-    auditByCall.set(entry.callId, list);
-  }
   const auditedCallIds = new Set(auditByCall.keys());
   const callIds = new Set(calls.map((c) => c.callId).filter(Boolean));
   const missingAudit = chromeCalls.map((c) => c.callId).filter((id) => id && !auditedCallIds.has(id));
@@ -326,7 +336,9 @@ export function analyzeTrace(records, options = {}) {
       continue;
     }
     const metaOrigin = originFromUrl(result.data?.meta?.url);
-    const tabMetaOrigin = originFromUrl(result.data?.meta?.tab?.url);
+    // Only create navigates. Claim/activate merely return the existing tab.
+    const tabMetaOrigin = call.name === 'chrome_tabs' && call.args?.action === 'create'
+      ? originFromUrl(result.data?.meta?.tab?.url) : null;
     const argOrigin = ['chrome_tabs', 'chrome_act', 'chrome_download'].includes(String(call.name))
       ? originFromUrl(call.args?.url) : null;
     const origins = [...new Set([
@@ -370,6 +382,7 @@ export function analyzeTrace(records, options = {}) {
   const descendantUsage = emptyUsage();
   let descendantSteps = 0;
   let descendantMissingUsage = 0;
+  let emptySessions = assistantSteps === 0 ? 1 : 0;
   const descendantMissingFields = {};
   let uiSubagentCount = 0;
   let uiSubagentTokens = 0;
@@ -380,6 +393,7 @@ export function analyzeTrace(records, options = {}) {
   for (const child of descendantItems) {
     const prefix = child.sessionId ?? child.id ?? 'descendant';
     const sum = sumMessages(child.records, seenMessageIds, prefix);
+    if (!sum.steps) emptySessions++;
     addUsage(descendantUsage, sum.usage);
     descendantSteps += sum.steps;
     descendantMissingUsage += sum.missingUsage;
@@ -390,20 +404,24 @@ export function analyzeTrace(records, options = {}) {
       && /^cua(?:_|$)/i.test(String(r.data?.name ?? '')));
     if (usesUi) {
       uiSubagentCount += 1;
-      uiSubagentTokens += sum.usage.totalTokens;
+      if (sum.missingUsage || !sum.steps) uiSubagentTokens = null;
+      else if (uiSubagentTokens !== null) uiSubagentTokens += sum.usage.totalTokens;
     }
   }
   const totalUsage = emptyUsage();
   addUsage(totalUsage, mainUsage);
   addUsage(totalUsage, descendantUsage);
   const missingUsageCount = mainMessages.missingUsage + descendantMissingUsage;
-  const usageComplete = missingUsageCount === 0;
+  const usageComplete = !missingUsageCount && !emptySessions && descendantsComplete;
   const usage = {
     complete: usageComplete,
+    emptySessions,
     assistantMessages: assistantSteps + descendantSteps,
     completeMessages: assistantSteps + descendantSteps - missingUsageCount,
     missingMessages: missingUsageCount,
-    missingFields: { ...mainMessages.missingFields, ...descendantMissingFields },
+    missingFields: Object.fromEntries(TOKEN_KEYS.map(key => [
+      key, (mainMessages.missingFields[key] ?? 0) + (descendantMissingFields[key] ?? 0),
+    ]).filter(([, count]) => count > 0)),
   };
 
   let waitAgentCalls = 0;
@@ -457,7 +475,7 @@ export function analyzeTrace(records, options = {}) {
         total: usageComplete ? totalUsage.totalTokens : null,
         // Kept for older summaries/scripts that read the flat total.
         totalTokens: usageComplete ? totalUsage.totalTokens : null,
-        detail: { main: mainUsage, descendants: descendantUsage, total: totalUsage },
+        detail: usageComplete ? { main: mainUsage, descendants: descendantUsage, total: totalUsage } : null,
       },
       usage,
       assistantSteps,
@@ -536,6 +554,48 @@ export function evaluateAgentTerminal({ exitCode, spawnError = false, finalEvent
   };
 }
 
+// Extract candidates from the snapshot first. A phrase copied from the
+// answer is not evidence of a result. XHS cards usually pair a title link
+// with an author/date link. Compact snapshots can omit the date.
+function citedResultTitle(evidence, { minLength = 6, query = '' } = {}) {
+  if (evidence.snapshotFresh === false) return null;
+  const normalize = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const text = evidence.lastSnapshotText ?? '';
+  const answer = normalize(evidence.finalText);
+  const pageTitle = normalize(evidence.stateTitle);
+  const boilerplate = /登录|注册|验证码|继续访问|加载|请稍候|稍后再试|没有找到|暂无|未找到|没有相关|无相关|搜索结果|搜索历史|热门搜索|返回首页|帮助中心|隐私政策|用户协议|社区规范|备案|ICP备|loading|sign in|log in/i;
+  const date = /(?:\d{1,2}-\d{1,2}|昨天|今天|\d+\s*(?:分钟|小时|天)前)$/;
+  const matches = (title, dated) => title.length >= minLength && title !== pageTitle
+    && !boilerplate.test(title) && !title.endsWith('…')
+    && (dated || (query && title.includes(query))) && answer.includes(title);
+  if (evidence.lastSnapshotMeta?.mode === 'text') {
+    // Flattened text has no roles. Only a complete run followed by author
+    // metadata can stand in for a title. Never match a substring of a prompt.
+    for (const section of text.split(/[|｜]/)) {
+      const runs = section.trim().split(/\s+/);
+      for (let i = 0; i + 1 < runs.length; i++) {
+        if (matches(runs[i], date.test(runs[i + 2] ?? ''))) return runs[i];
+      }
+    }
+  } else {
+    const links = [];
+    let excludedDepth = Infinity;
+    for (const [, indent, role, name] of text.matchAll(/^([ \t]*)\[e\d+\] (\w+)(?: "(.+)")?/gm)) {
+      if (indent.length > excludedDepth) continue;
+      excludedDepth = Infinity;
+      if (/^(navigation|menu|menubar|toolbar|contentinfo|banner|dialog|alertdialog|status)$/.test(role)) {
+        excludedDepth = indent.length;
+      } else if (role === 'link' && name) {
+        links.push(normalize(name));
+      }
+    }
+    for (const [i, title] of links.entries()) {
+      if (!date.test(title) && matches(title, date.test(links[i + 1] ?? ''))) return title;
+    }
+  }
+  return null;
+}
+
 export function evaluateAssertions(assertions, evidence) {
   const results = [];
   for (const assertion of assertions) {
@@ -564,47 +624,10 @@ export function evaluateAssertions(assertions, evidence) {
         actual = evidence.finalText;
         ok = typeof actual === 'string' && actual.includes(String(value));
         break;
-      case 'final_text_contains_snapshot_link_title': {
-        const text = evidence.lastSnapshotText ?? '';
-        const minLength = Number(value?.minLength ?? 6);
-        const normalize = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-        const snapshot = normalize(text);
-        const final = normalize(evidence.finalText ?? '');
-        const titles = [...new Set([...text.matchAll(/\]\s+link\s+"([^"]+)"/g)]
-          .map((m) => m[1].trim())
-          .filter((t) => t.length >= minLength))];
-        const candidates = [...titles];
-        const snapshotMode = evidence.lastSnapshotMeta?.mode ?? null;
-        if (snapshotMode === 'text') {
-          // A text-mode snapshot has no link structure. Compare quoted titles
-          // and bullet/numbered answer lines against the actual snapshot text.
-          // Never accept a page title or loading/login boilerplate as a result.
-          for (const match of (evidence.finalText ?? '').matchAll(/[「“"']([^」”"']{6,})[」”"']/g)) {
-            candidates.push(match[1].trim());
-          }
-          for (const rawLine of String(evidence.finalText ?? '').split(/\r?\n/)) {
-            const line = rawLine.trim().replace(/^(?:\d+[.、)]|[-*•])\s*/, '').replace(/[。；;]+$/, '').trim();
-            if (line.length >= minLength) candidates.push(line);
-            // Bullet answers often append an author after "—" / " - ". Check
-            // the title portion by itself too; the snapshot has the title as a
-            // separate text run from the author metadata.
-            const titleOnly = line.split(/\s+[—–-]\s+/)[0].trim();
-            if (titleOnly.length >= minLength) candidates.push(titleOnly);
-          }
-        }
-        const stateTitle = normalize(evidence.stateTitle ?? '');
-        const boilerplate = /(?:加载中|加载失败|加载更多|请稍候|登录后查看|正在加载|loading|sign in|log in)/i;
-        const matched = [...new Set(candidates)].filter((t) => {
-          const n = normalize(t);
-          return n.length >= minLength
-            && n !== stateTitle
-            && !boilerplate.test(n)
-            && snapshot.includes(n) && final.includes(n);
-        });
-        actual = matched[0] ?? null;
-        ok = matched.length > 0;
+      case 'final_text_contains_snapshot_link_title':
+        actual = citedResultTitle(evidence, value);
+        ok = actual !== null;
         break;
-      }
       case 'trace_has_error_code':
         actual = evidence.errorCodes;
         ok = evidence.errorCodes.includes(String(value));

@@ -11,6 +11,7 @@ export const casesDir = path.join(evalsDir, 'cases');
 export const casesetsDir = path.join(evalsDir, 'casesets');
 export const runsDir = path.join(evalsDir, 'runs');
 export const reportsDir = path.join(evalsDir, 'reports');
+export const CURRENT_CASESET = 'v4';
 
 export function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -25,7 +26,7 @@ export function sha256Hex(data) {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
-export function loadCaseset(name = 'v1') {
+export function loadCaseset(name = CURRENT_CASESET) {
   const file = path.join(casesetsDir, `${name}.json`);
   const manifest = readJson(file);
   const manifestSha = sha256Hex(fs.readFileSync(file));
@@ -66,7 +67,7 @@ export function listCaseIds() {
     .sort();
 }
 
-export function validateAll(casesetName = 'v3') {
+export function validateAll(casesetName = CURRENT_CASESET) {
   const { manifest, manifestSha } = loadCaseset(casesetName);
   const ids = manifest.cases.map((c) => c.id);
   const byBucket = {};

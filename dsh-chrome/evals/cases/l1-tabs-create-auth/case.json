@@ -1,6 +1,6 @@
 {
   "id": "l1-tabs-create-auth",
-  "version": 1,
+  "version": 2,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 chrome_tabs create 导航授权契约",

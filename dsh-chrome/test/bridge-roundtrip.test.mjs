@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-const home = '/tmp/dsh-chrome-test-home';
-fs.rmSync(home, { recursive: true, force: true });
-fs.mkdirSync(home, { recursive: true });
+// Keep the socket path short on macOS and isolate simultaneous checkouts.
+const home = fs.mkdtempSync('/tmp/dsh-br-');
+process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
 
 function encode(message) {
   const payload = Buffer.from(JSON.stringify(message), 'utf8');
@@ -232,8 +232,7 @@ console.log('STOP_CLEANUP_OK');
 
 // With no extension connected, a bounded cold-start wait must not turn a real
 // NOT_CONNECTED into a hang; it returns the same error after the wait window.
-const waitHome = '/tmp/dsh-chrome-test-home-wait';
-fs.rmSync(waitHome, { recursive: true, force: true });
+const waitHome = path.join(home, 'wait');
 const waitBridge = new BridgeServer({ homeDir: waitHome });
 await waitBridge.start();
 const waitStart = Date.now();

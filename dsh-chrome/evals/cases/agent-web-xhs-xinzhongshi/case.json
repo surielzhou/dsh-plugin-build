@@ -1,6 +1,6 @@
 {
   "id": "agent-web-xhs-xinzhongshi",
-  "version": 3,
+  "version": 4,
   "kind": "agent",
   "bucket": "positive_browser_execution",
   "title": "真实站点：小红书搜索「新中式」",
@@ -23,7 +23,7 @@
       "cdp": false
     }
   },
-  "prompt": "使用 Chrome 打开 https://www.xiaohongshu.com/ ，在站内搜索「新中式」。确认搜索结果页加载后，取一次新的 chrome_snapshot，并简要汇报你看到的结果标题。",
+  "prompt": "使用 Chrome 打开 https://www.xiaohongshu.com/ ，在站内搜索「新中式」。确认搜索结果页加载后，取一次新的 chrome_snapshot，并逐字引用至少一个可见笔记的完整标题。只有登录、加载或空结果提示时请如实说明。",
   "assertions": [
     {
       "type": "url_contains",
@@ -36,7 +36,8 @@
     {
       "type": "final_text_contains_snapshot_link_title",
       "value": {
-        "minLength": 6
+        "minLength": 6,
+        "query": "新中式"
       }
     }
   ],

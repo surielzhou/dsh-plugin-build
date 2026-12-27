@@ -251,14 +251,43 @@ export function apply(ctx, config) {
     }
   }
 
-  async function request(method, params, options = {}) {
+  async function request(method, params, options = {}, checkBinding) {
     await ensureBridge();
+    checkBinding?.();
     if (bridge.hasConnection()) bridgeConnectedOnce = true;
     const waitForConnectionMs = options.waitForConnectionMs
       ?? (bridgeConnectedOnce ? 0 : connectionWaitMs);
     const result = await bridge.request(method, params, { ...options, waitForConnectionMs });
+    checkBinding?.();
     if (bridge.hasConnection()) bridgeConnectedOnce = true;
     return result;
+  }
+
+  // Bind the whole operation, including its individual CDP calls, to the
+  // connection and claim used at preflight. Never wait for a replacement.
+  function bindTabRequests(agent, tabId, entry) {
+    const epoch = connectionEpoch;
+    function check() {
+      if (!isQueuedActionCurrent({ epoch, currentEpoch: connectionEpoch, tabId, entry, tabs: sessions.get(agent)?.tabs })) {
+        throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome tab binding changed. List and claim again. Do not repeat an uncertain write.');
+      }
+    }
+    const send = (method, params, options) =>
+      request(method, params, { ...options, waitForConnectionMs: 0 }, check);
+    return { check, send };
+  }
+
+  function invalidateSnapshot(entry) {
+    entry.snapshotId = null;
+    entry.refs = null;
+    entry.loaderId = null;
+  }
+
+  // The URL alone cannot distinguish a reload of the same document URL.
+  async function mainLoaderId(send, tabId, signal) {
+    const frame = await send('cdp', { tabId, method: 'Page.getFrameTree', params: {} },
+      { timeoutMs: DEFAULTS.toolTimeoutMs, signal });
+    return frame?.result?.frameTree?.frame?.loaderId ?? null;
   }
 
   function stateOf(agent) {
@@ -297,14 +326,16 @@ export function apply(ctx, config) {
     }
     const state = stateOf(agent);
     const previous = state.tabs.get(tab.tabId);
+    const samePage = previous?.url === tab.url ? previous : null;
     const entry = {
       tabId: tab.tabId,
       created: previous?.created ?? Boolean(created),
       mark: previous?.mark ?? null,
       url: tab.url,
       title: tab.title,
-      snapshotId: previous?.snapshotId ?? null,
-      refs: previous?.refs ?? null,
+      snapshotId: samePage?.snapshotId ?? null,
+      refs: samePage?.refs ?? null,
+      loaderId: samePage?.loaderId ?? null,
     };
     state.tabs.set(tab.tabId, entry);
     state.activeTabId = tab.tabId;
@@ -737,9 +768,11 @@ export function apply(ctx, config) {
       return policyDeny(`Tab ${tabId} is not owned by this Session. Use chrome_tabs claim/create first.`, 'TAB_NOT_OWNED');
     }
 
+    const entry = state.tabs.get(tabId);
+    const binding = exec.name === 'chrome_act' ? bindTabRequests(exec.agent, tabId, entry) : null;
     let tab;
     try {
-      const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+      const listed = await (binding?.send ?? request)('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
       tab = Array.isArray(listed?.tabs) ? listed.tabs.find((item) => item.tabId === tabId) : undefined;
     } catch (error) {
       const code = typeof error?.code === 'string' ? error.code : 'CONNECTION_LOST';
@@ -752,7 +785,8 @@ export function apply(ctx, config) {
       return policyDeny(`Tab ${tabId} is no longer exposed; list/claim a tab again.`, 'TAB_NOT_FOUND');
     }
 
-    const entry = state.tabs.get(tabId);
+    const pageChanged = entry.url !== tab.url;
+    if (pageChanged) invalidateSnapshot(entry);
     entry.url = tab.url;
     entry.title = tab.title;
     let origin = siteOriginOf(tab.url);
@@ -858,7 +892,7 @@ export function apply(ctx, config) {
       }
     }
 
-    const context = { actionClass, origin: origin ?? undefined, tabId, origins: origin ? [origin] : [] };
+    const context = { actionClass, origin: origin ?? undefined, tabId, origins: origin ? [origin] : [], binding, pageChanged };
     policyContext.set(exec, context);
     const denied = await authorizeOrigin(exec, origin, actionClass);
     if (denied) return denied;
@@ -867,7 +901,7 @@ export function apply(ctx, config) {
       let href = null;
       try {
         href = await inspectClickDestination({
-          request,
+          request: binding.send,
           tabId,
           ref: args.ref,
           refs: entry.refs,
@@ -1045,6 +1079,7 @@ export function apply(ctx, config) {
 
       await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
 
+      const loaderId = await mainLoaderId(request, tabId, exec.signal);
       let compressed;
       let actualMode = mode;
       const startRef = state.nextRef;
@@ -1089,6 +1124,7 @@ export function apply(ctx, config) {
       const snapshotId = randomUUID();
       state.nextRef = Math.max(state.nextRef, startRef + (compressed.elementCount || 0));
       entry.snapshotId = snapshotId;
+      entry.loaderId = loaderId;
       entry.refs = compressed.refs;
       entry.url = tab.url;
       entry.title = tab.title;
@@ -1155,121 +1191,83 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
-      const { state, tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
+      const policy = policyContext.get(exec);
+      policy?.binding?.check();
+      const { tabId, entry } = ownedTab(agent, policy?.tabId ?? currentTabId(agent, args));
+      const beforeUrl = entry.url;
       const action = String(args.action);
       const mutating = actionInvalidatesRefs(action);
-      const beforeOrigin = siteOriginOf(entry.url);
-      const allowedOrigins = new Set(policyContext.get(exec)?.origins ?? []);
-      await store.ready;
-      const isUrlAuthorized = (url) => postActionOriginDecision(url, {
-        allowedOrigins: [...allowedOrigins],
+      const binding = policy?.binding ?? bindTabRequests(agent, tabId, entry);
+      const actionClass = policy?.actionClass ?? `act.${action}`;
+      const allowedOrigins = policy?.origins ?? [];
+      const decide = (url) => postActionOriginDecision(url, {
+        allowedOrigins,
         siteGrants: store.state.siteGrants,
         allowAllSites: store.state.allowAllSites,
         blockedOrigins: store.state.blockedOrigins,
-      }).allowed;
-      const epoch = connectionEpoch;
-      const isCurrentSlot = () => isQueuedActionCurrent({
-        epoch, currentEpoch: connectionEpoch, tabId, entry, tabs: sessions.get(agent)?.tabs,
       });
-      let result;
-      let tab;
-      // Keep the action, ref invalidation, and metadata refresh under one
-      // per-tab queue slot. Otherwise a second action could commit newer refs
-      // while the first call is still fetching its post-action metadata.
+      await store.ready;
       const slot = await runTabActionSlot(withTabActionQueue, tabId, {
         run: async () => {
-          if (!isCurrentSlot()) {
-            throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome connection was lost before the queued action ran; list/claim a tab again.');
-          }
+          binding.check();
           try {
             return await runChromeAct({
-              request,
-              tabId,
-              action,
-              args,
-              refs: entry.refs,
+              request: binding.send,
+              tabId, action, args, refs: entry.refs,
               timeouts: {
                 toolDefaultMs: DEFAULTS.toolTimeoutMs,
                 attachMs: DEFAULTS.attachTimeoutMs,
                 navigationMs: DEFAULTS.actionTimeoutMs,
               },
               signal: exec.signal,
-              isUrlAuthorized,
+              isUrlAuthorized: (url) => decide(url).allowed,
             });
           } catch (error) {
-            if (action === 'wait' && error?.code === 'SITE_NOT_AUTHORIZED') {
-              entry.snapshotId = null;
-              entry.refs = null;
-            }
+            if (action === 'wait' && error?.code === 'SITE_NOT_AUTHORIZED') invalidateSnapshot(entry);
+            binding.check();
             throw error;
           } finally {
-            if (mutating) {
-              entry.snapshotId = null;
-              entry.refs = null;
-            }
+            if (mutating) invalidateSnapshot(entry);
           }
         },
         refresh: async () => {
-          if (!isCurrentSlot()) {
-            throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome connection was lost while the action was running; its result is unknown and the old tab binding is invalid.');
-          }
-          // Refresh metadata from the live Chrome tab; a missing tab is an
-          // error, not a silent success.
-          const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-          const current = Array.isArray(listed?.tabs) ? listed.tabs.find((item) => item.tabId === tabId) : undefined;
-          if (!current) {
+          const listed = await binding.send('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+          const tab = listed?.tabs?.find((item) => item.tabId === tabId);
+          if (!tab) {
             releaseTab(agent, tabId);
             throw new ChromeBridgeError('TAB_NOT_FOUND', `Tab ${tabId} is no longer exposed after the action; list/claim a tab again.`);
           }
-          return current;
+
+          // Clear refs before any grant/audit I/O. Also detect same-origin
+          // navigation and reloads that take place during wait or scroll.
+          const after = decide(tab.url);
+          let stale = mutating || policy?.pageChanged === true || beforeUrl !== tab.url || entry.url !== tab.url || !after.allowed;
+          if (!stale && entry.snapshotId && entry.loaderId) {
+            try {
+              stale = entry.loaderId !== await mainLoaderId(binding.send, tabId, exec.signal);
+            } catch (error) {
+              invalidateSnapshot(entry);
+              throw error;
+            }
+          }
+          if (stale) invalidateSnapshot(entry);
+          entry.url = tab.url;
+          entry.title = after.allowed ? tab.title : '';
+          if (after.allowed && after.origin && !allowedOrigins.includes(after.origin)) {
+            await store.touchGrant(after.origin).catch(() => {});
+            await audit(exec, { origin: after.origin, actionClass, decision: 'allow' });
+          }
+          binding.check();
+          return {
+            url: after.allowed ? tab.url : null,
+            title: after.allowed ? tab.title : null,
+            ...(stale && { refsInvalidated: true }),
+            ...(!after.allowed && { originAuthorizationRequired: after.origin }),
+            ...(after.blocked && { originBlocked: true }),
+          };
         },
       });
-      result = slot.result;
-      tab = slot.metadata;
-
-      entry.url = tab.url;
-      entry.title = tab.title;
-
-      // A JS-driven navigation can land on an origin that was not known when
-      // preExecute ran (e.g. click handler assigns location.href). Do not
-      // return page metadata for that origin until a later call passes
-      // authorizeOrigin; refs were already invalidated above.
-      const afterDecision = postActionOriginDecision(tab.url, {
-        allowedOrigins: [...allowedOrigins],
-        siteGrants: store.state.siteGrants,
-        allowAllSites: store.state.allowAllSites,
-        blockedOrigins: store.state.blockedOrigins,
-      });
-      const afterOrigin = afterDecision.origin;
-      const afterOriginAllowed = afterDecision.allowed;
-      const originChanged = afterOrigin !== beforeOrigin;
-      if (afterOriginAllowed && afterOrigin && !allowedOrigins.has(afterOrigin)) {
-        await store.touchGrant(afterOrigin).catch(() => {});
-        await audit(exec, { origin: afterOrigin, actionClass, decision: 'allow' });
-      }
-      if (!afterOriginAllowed) {
-        entry.title = '';
-      }
-      const clean = JSON.parse(JSON.stringify(result));
-      const value = {
-        ...clean,
-        ok: true,
-        action,
-        tabId,
-        url: afterOriginAllowed ? tab.url : null,
-        title: afterOriginAllowed ? tab.title : null,
-      };
-      if (mutating || originChanged) {
-        entry.snapshotId = null;
-        entry.refs = null;
-        value.refsInvalidated = true;
-      }
-      if (!afterOriginAllowed) {
-        value.refsInvalidated = true;
-        value.originAuthorizationRequired = afterOrigin;
-        if (afterDecision.blocked) value.originBlocked = true;
-      }
-      return value;
+      return { ...slot.result, ok: true, action, tabId, ...slot.metadata };
     },
   });
 
@@ -1450,8 +1448,7 @@ export function apply(ctx, config) {
         };
         if (bounded.truncated) value.originalLength = bounded.originalLength;
       } finally {
-        entry.snapshotId = null;
-        entry.refs = null;
+        invalidateSnapshot(entry);
       }
       return value;
     },
@@ -1498,8 +1495,7 @@ export function apply(ctx, config) {
         };
         if (bounded.truncated) value.originalLength = bounded.originalLength;
       } finally {
-        entry.snapshotId = null;
-        entry.refs = null;
+        invalidateSnapshot(entry);
       }
       return value;
     },
@@ -1525,8 +1521,7 @@ export function apply(ctx, config) {
       const ref = typeof args.ref === 'string' ? args.ref : '';
       const target = entry.refs?.get(ref);
       if (!target || typeof target.backendDOMNodeId !== 'number') {
-        entry.snapshotId = null;
-        entry.refs = null;
+        invalidateSnapshot(entry);
         throw new ChromeBridgeError('STALE_REF', `Ref ${String(ref)} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`);
       }
       await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
@@ -1538,8 +1533,7 @@ export function apply(ctx, config) {
           params: { files, backendNodeId: target.backendDOMNodeId },
         }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
       } finally {
-        entry.snapshotId = null;
-        entry.refs = null;
+        invalidateSnapshot(entry);
       }
       return { ok: true, tabId, ref, filesSet: files.length, files };
     },
