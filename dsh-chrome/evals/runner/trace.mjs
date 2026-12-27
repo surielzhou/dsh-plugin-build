@@ -228,21 +228,24 @@ export function analyzeTrace(records, options = {}) {
     const meta = result.data?.meta;
     // Failed tools have no presentationMeta. Legacy audits can lack tabId,
     // so prefer explicit arguments before falling back to the last page.
-    const target = meta?.tabId ?? callAudit.find(a => Number.isInteger(a.tabId))?.tabId ?? call.args?.tabId;
+    const target = meta?.tabId ?? meta?.tab?.tabId ?? callAudit.find(a => Number.isInteger(a.tabId))?.tabId ?? call.args?.tabId;
     const tabId = target == null ? evidenceTab : String(target);
-    // A successful preflight can discover a navigation, including before
-    // a screenshot. Retire the old page before applying any new evidence.
-    if (callAudit.some(a => a.snapshotInvalidated === true)) invalidateTab(tabId);
+    // Preflight can discover a navigation. If the claim changed later, only
+    // the final audit can say whether a replacement snapshot survived.
+    const changedClaim = callAudit.findLast(a => a.claimChanged === true);
+    const invalidated = changedClaim ? changedClaim.snapshotInvalidated : callAudit.some(a => a.snapshotInvalidated === true);
+    if (invalidated) invalidateTab(tabId);
     if (message?.isError) {
+      // A late wait on a replaced claim says nothing about the new one.
       const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
-        && call.args.for && !callAudit.some(a => a.decision === 'deny');
+        && call.args.for && !changedClaim && !callAudit.some(a => a.decision === 'deny');
       if (failedWait) invalidateTab(tabId);
       continue;
     }
 
     if (call.name === 'chrome_tabs') {
       if (Array.isArray(meta?.tabs)) lastTabsList = meta.tabs;
-      if (['close', 'release'].includes(call.args?.action)) invalidateTab(tabId);
+      if (meta?.refsInvalidated || ['close', 'release'].includes(call.args?.action)) invalidateTab(tabId);
     } else if (HIGH_RISK_PAGE_TOOLS.has(call.name)) {
       invalidateTab(tabId);
     } else if (call.name === 'chrome_snapshot' || call.name === 'chrome_act') {

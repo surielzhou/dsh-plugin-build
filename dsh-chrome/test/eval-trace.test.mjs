@@ -110,6 +110,7 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
     ['chrome_act', { action: 'wait', for: 'absent' }, { errorCode: 'TIMEOUT' }, { tabId: 7 }],
     ['chrome_cdp', { tabId: 7 }, {}, {}],
     ['chrome_screenshot', {}, { meta: { tabId: 7 } }, { tabId: 7, snapshotInvalidated: true }],
+    ['chrome_tabs', { action: 'claim', tabId: 7 }, { meta: { tab: { tabId: 7 }, refsInvalidated: true } }, {}],
     ['chrome_tabs', { action: 'release', tabId: 7 }, {}, {}],
     ['chrome_tabs', { action: 'close', tabId: 7 }, {}, {}],
     ['chrome_tabs', { action: 'close' }, { meta: { tabId: 7 } }, {}],
@@ -152,6 +153,26 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
   ]);
   assert.equal(parallel.stateTitle, 'A');
   assert.equal(parallel.lastSnapshotText, 'first');
+}
+
+// #57: an old preflight retired the original page, then another claim
+// acquired a snapshot before the old call failed on the same connection.
+{
+  const meta = { tabId: 7, url: 'https://a.test/changed', title: 'new' };
+  const records = [
+    call(1, 'x', 'chrome_act', { action: 'wait', for: 'text' }),
+    call(2, 'c', 'chrome_tabs', { action: 'claim', tabId: 7 }),
+    result(3, 'c', { meta: { tab: meta } }),
+    call(4, 's', 'chrome_snapshot'), result(5, 's', { text: 'new', meta }),
+    result(6, 'x', { errorCode: 'CONNECTION_LOST' }),
+  ];
+  const audit = [
+    { callId: 'x', decision: 'allow', tabId: 7, snapshotInvalidated: true },
+    { callId: 'x', decision: 'error', tabId: 7, claimChanged: true },
+  ];
+  const evidence = analyzeTrace(records, { audit });
+  assert.equal(evidence.lastSnapshotText, 'new');
+  assert.deepEqual(evidence.errorCodes, ['CONNECTION_LOST']);
 }
 
 // #55: a real bridge loss retires every tab of the lost connection, even

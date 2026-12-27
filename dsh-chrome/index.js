@@ -220,6 +220,9 @@ export function apply(ctx, config) {
   let connectionEpoch = 0;
   /** per-execution decision context filled by pre-execute for the guard and audit */
   const policyContext = new WeakMap();
+  // A tool retires a snapshot for its own execution. A disconnect or
+  // navigation at re-claim retires it for every caller bound to the entry.
+  const snapshotInvalidations = new WeakSet();
   /** Every live Session state, so a bridge disconnect can invalidate them all. */
   const activeStates = new Set();
 
@@ -229,14 +232,7 @@ export function apply(ctx, config) {
     // binding. The model must list/claim again after the extension reconnects.
     connectionEpoch += 1;
     for (const state of activeStates) {
-      for (const entry of state.tabs.values()) {
-        // In-flight approvals still hold this entry, even after a new claim
-        // reuses its tab id. Only mark snapshots actually retired here.
-        if (entry.snapshotId) {
-          entry.snapshotLostOnDisconnect = true;
-          invalidateSnapshot(entry);
-        }
-      }
+      for (const entry of state.tabs.values()) invalidateSnapshot(entry);
       state.tabs.clear();
       state.activeTabId = null;
     }
@@ -273,24 +269,34 @@ export function apply(ctx, config) {
 
   // Bind the whole operation, including its individual CDP calls, to the
   // connection and claim used at preflight. Never wait for a replacement.
-  function bindTabRequests(agent, tabId, entry) {
+  function bindTabRequests(exec, tabId, entry) {
+    const agent = exec.agent;
     const epoch = connectionEpoch;
+    const current = () => isQueuedActionCurrent({
+      epoch, currentEpoch: connectionEpoch, tabId, entry, tabs: sessions.get(agent)?.tabs,
+    });
     function check() {
-      if (!isQueuedActionCurrent({ epoch, currentEpoch: connectionEpoch, tabId, entry, tabs: sessions.get(agent)?.tabs })) {
-        throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome tab binding changed. List and claim again. Do not repeat an uncertain write.');
+      if (!current()) {
+        throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome tab binding changed. List and claim again, then check the page before retrying.');
       }
     }
     const send = (method, params, options) =>
       request(method, params, { ...options, waitForConnectionMs: 0 }, check);
     return {
-      check, send, epoch, entry,
+      check, send, epoch, current,
       get connectionLost() { return epoch !== connectionEpoch; },
+      get claimChanged() { return epoch === connectionEpoch && !current(); },
+      get snapshotInvalidated() {
+        // A competing action may already have published a new snapshot,
+        // with or without replacing this claim. Only retire old evidence.
+        if (!snapshotInvalidations.has(exec) && !snapshotInvalidations.has(entry)) return false;
+        return epoch !== connectionEpoch || !sessions.get(agent)?.tabs.get(tabId)?.snapshotId;
+      },
     };
   }
 
   function invalidateSnapshot(entry, exec) {
-    const context = policyContext.get(exec);
-    if (context && entry.snapshotId) context.snapshotInvalidated = true;
+    if (entry.snapshotId) snapshotInvalidations.add(exec ?? entry);
     entry.snapshotId = null;
     entry.refs = null;
     entry.loaderId = null;
@@ -361,7 +367,7 @@ export function apply(ctx, config) {
   function tabForExecution(exec, args) {
     const policy = policyContext.get(exec);
     const owned = ownedTab(exec.agent, policy?.tabId ?? currentTabId(exec.agent, args));
-    const binding = policy?.binding ?? bindTabRequests(exec.agent, owned.tabId, owned.entry);
+    const binding = policy?.binding ?? bindTabRequests(exec, owned.tabId, owned.entry);
     binding.check();
     return { ...owned, binding };
   }
@@ -373,21 +379,22 @@ export function apply(ctx, config) {
     }
     const state = stateOf(agent);
     const previous = state.tabs.get(tab.tabId);
-    const samePage = previous?.url === tab.url ? previous : null;
+    const refsInvalidated = Boolean(previous && previous.url !== tab.url);
+    if (refsInvalidated) invalidateSnapshot(previous);
     const entry = {
       tabId: tab.tabId,
       created: previous?.created ?? Boolean(created),
       mark: previous?.mark ?? null,
       url: tab.url,
       title: tab.title,
-      snapshotId: samePage?.snapshotId ?? null,
-      refs: samePage?.refs ?? null,
-      loaderId: samePage?.loaderId ?? null,
+      snapshotId: previous?.snapshotId ?? null,
+      refs: previous?.refs ?? null,
+      loaderId: previous?.loaderId ?? null,
     };
     state.tabs.set(tab.tabId, entry);
     state.activeTabId = tab.tabId;
     tabOwners.set(tab.tabId, { agent, created: entry.created });
-    return entry;
+    return { entry, refsInvalidated };
   }
 
   function releaseTab(agent, tabId) {
@@ -485,7 +492,8 @@ export function apply(ctx, config) {
       tabId: context?.tabId,
       connectionEpoch: binding?.epoch ?? connectionEpoch,
       connectionLost: binding?.connectionLost || undefined,
-      snapshotInvalidated: context?.snapshotInvalidated ?? binding?.entry.snapshotLostOnDisconnect,
+      claimChanged: binding?.claimChanged || undefined,
+      snapshotInvalidated: binding?.snapshotInvalidated || undefined,
     });
   }
 
@@ -506,7 +514,8 @@ export function apply(ctx, config) {
           return value;
         } catch (error) {
           const context = policyContext.get(exec);
-          if (context?.binding?.connectionLost || context?.snapshotInvalidated || error?.code === 'STALE_REF') {
+          const binding = context?.binding;
+          if ((binding && !binding.current()) || binding?.snapshotInvalidated || error?.code === 'STALE_REF') {
             await audit(exec, {
               origin: context?.origin, actionClass: context?.actionClass ?? auditFieldsFor(exec).actionClass,
               decision: 'error', reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
@@ -849,7 +858,7 @@ export function apply(ctx, config) {
     }
 
     const entry = state.tabs.get(tabId);
-    const binding = bindTabRequests(exec.agent, tabId, entry);
+    const binding = bindTabRequests(exec, tabId, entry);
     const context = { actionClass, tabId, binding };
     policyContext.set(exec, context);
     let tab;
@@ -1070,7 +1079,7 @@ export function apply(ctx, config) {
         const url = typeof args.url === 'string' && args.url.length > 0 ? args.url : 'about:blank';
         const result = await request('tabs.create', { url, active: args.active !== false }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
         if (!result?.tab) throw new ChromeBridgeError('INTERNAL', 'Chrome bridge returned no tab for tabs.create');
-        const entry = registerTab(agent, result.tab, true);
+        const { entry } = registerTab(agent, result.tab, true);
         return { ok: true, tab: result.tab, summary: `Created tab ${result.tab.tabId} (${entry.url || 'about:blank'}). It belongs to this Session.` };
       }
 
@@ -1079,10 +1088,8 @@ export function apply(ctx, config) {
         const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
         const tab = (listed?.tabs ?? []).find((item) => item.tabId === tabId);
         if (!tab) throw new ChromeBridgeError('TAB_NOT_FOUND', `Exposed tab ${tabId} was not found. Run chrome_tabs list again.`);
-        const existing = tabOwners.get(tabId);
-        if (existing && existing.agent !== agent) throw new ChromeBridgeError('TAB_NOT_OWNED', `Tab ${tabId} belongs to another Session.`);
-        const entry = registerTab(agent, tab, false);
-        return { ok: true, tab, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.` };
+        const { entry, refsInvalidated } = registerTab(agent, tab, false);
+        return { ok: true, tab, refsInvalidated, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.` };
       }
 
       if (action === 'release') {
