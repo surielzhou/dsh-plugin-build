@@ -318,9 +318,10 @@ chrome_* tool call
 - `siteGrants`: `{ [origin]: { createdAt, lastUsedAt } }`（对象 map；不是数组）
 - `allowAllSites`: `boolean`（Elevated Risk 当前是否开启）
 - `blockedOrigins`: `[origin]`
-- `audit` 是环形缓冲，条目形状为 `{ at, sessionId, callId?, tabId?: number, connectionEpoch?: number, connectionLost?: boolean, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。默认最多保留 1000 条、30 天，先到先删。禁止记录页面正文、截图、cookie、密码、token 或本地文件路径。`autoDenied: true` 只表示没有 userQuestions UI 时的自动拒绝。
+- `audit` 是环形缓冲，条目形状为 `{ at, sessionId, callId?, tabId?: number, connectionEpoch?: number, connectionLost?: boolean, claimChanged?: boolean, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。默认最多保留 1000 条、30 天，先到先删。禁止记录页面正文、截图、cookie、密码、token 或本地文件路径。`autoDenied: true` 只表示没有 userQuestions UI 时的自动拒绝。
 - 页面操作在预检时绑定连接和标签页，以 `tabId` 记录目标。省略标签页编号时也沿用授权时的目标。单页失效只影响该页。实际断连时，Host 先令所有旧绑定失效，再清空归属，旧调用不得在新连接发送命令。
 - `connectionEpoch` 为当前 Host 的连接计数，从 0 开始，每次已就绪的连接关闭时加 1。页面调用记录预检绑定时的编号，其他调用记录审计时的编号。`connectionLost: true` 表示绑定的连接已失效。旧快照确实被清除时同一条目另有 `snapshotInvalidated: true`。
+- `claimChanged: true` 表示原连接仍在，但预检时的标签页归属已释放或被替换。重新认领会作废原审批。若 URL 变化，成功的 `chrome_tabs claim` 在结果元数据标记 `refsInvalidated: true`，只清除该标签页的旧证据。URL 相同可保留快照，使用引用前仍须检查文档。
 - `snapshotInvalidated` 仅在 Host 确认并清除原快照时为 `true`，包括换页、同 URL 重载或执行可能修改页面的操作后丢弃快照。该标记仅为布尔值。单纯引用笔误和已被新快照取代的旧操作不能使当前快照失效。
 - 写路径用 `withFileLock`；`domain.close()` 在插件卸载时调用；profile 缺失时退化为内存模式并明确告警。
 - 落盘文件是`storageDomain` 封套：`$DSH_HOME/storages/dsh_chrome_bridge_<sha256(profileContext.dir).slice(0,16)>.json`，内容 `{ unit: { name: "dsh_chrome_bridge_<suffix>", version: 1 }, global: <state>, tables: {} }`。直接写裸 state 会导致 `storageDomain` 解析失败并被 `SiteStore.load()` 降级为内存态；runner 必须写完整封套或通过同一 domain 写。
@@ -334,7 +335,7 @@ chrome_* tool call
 
 ### 9.3 工具调用审计 + 审批审计
 
-- Host 通过 profile 的 `global.audit` 记录策略决策和快照失效证据，以 `sessionId`、`callId` 关联 `tool/result`。成功调用的页面信息来自工具的 `presentationMeta`。抛错的工具可能没有结果元数据，发现绑定的连接断开、快照失效或执行中发现旧引用时，Host 在清理后、抛出原错误前写入 `decision: error` 和原因码。预检拒绝使用 `deny`。两类记录都能携带失效标记。进入执行后的调试器连接和上传文件复查也在清理范围内。
+- Host 通过 profile 的 `global.audit` 记录策略决策和快照失效证据，以 `sessionId`、`callId` 关联 `tool/result`。成功调用的页面信息来自工具的 `presentationMeta`。抛错的工具可能没有结果元数据，发现绑定的连接断开、标签页归属变化、快照失效或执行中发现旧引用时，Host 在清理后、抛出原错误前写入 `decision: error` 和原因码。预检拒绝使用 `deny`。两类记录都能携带失效标记。进入执行后的调试器连接和上传文件复查也在清理范围内。
 - 走 `ctx.approval` 的调用另有 `approval/asked` 和 `approval/decided`。用同一调用的审计记录核对站点和动作，执行错误不增加授权交互次数。
 - `ctx.userQuestions` 的四选项路径没有自动 approval 审计 → 必须自己写 grant 变更 + audit 条目。
 - 默认保留 1000 条 / 30 天；`/chrome-sites clear-audit` 清除；/chrome-sites list 可见当前 grants/blocklist。

@@ -27,10 +27,11 @@
 - 显式 `navigate`、`back`、`forward` 以及 `click` 的 anchor `href` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
 - turn 结束时清理未标记的 Session 自建 tab（用户 claim 的 tab 只释放控制不关闭；`mark deliverable/handoff` 的创建 tab 保留）；同一 tab 的 `chrome_act` 写入按到达顺序排队串行。
 - 桥断连后，所有 Session 的标签页归属和旧引用失效。快照、截图、页面动作、JS 求值、CDP 和上传都绑定授权时的连接和标签页。即使重连后标签页编号相同，也不能沿用未执行的旧审批。扩展在断连后 2 秒快速重试一次，之后回落到 30 秒 alarm。重连后请重新 `chrome_tabs list/claim` 并获取快照，先核实上次写入结果再决定是否重试。
+- 同一连接内重新 `claim` 同一标签页，先前获批但尚未执行的调用会报 `CONNECTION_LOST`。如果 URL 已变，请重新取快照。URL 相同且文档未变时，原引用仍可用于新调用。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
 - `/chrome-sites`：`list` / `revoke <origin>` / `revoke-all`（关闭 Allow for all sites）/ `block <origin>` / `unblock <origin>` / `clear-audit`。
-- 基础审计在 profile 中最多保留 1000 条、30 天。记录时间 `at`、工具 `tool`、动作 `actionClass`、决策 `decision`、站点 `origin`、原因 `reasonCode`、`sessionId`、`callId` 和可选的 `autoDenied`、`tabId?: number`、`snapshotInvalidated?: boolean`。只有 Host 实际清除原快照时才标记失效。审计不含页面正文或文件路径。
-- `connectionEpoch?: number` 标识本次 Host 运行中的连接，`connectionLost?: boolean` 表示该调用绑定的连接已经断开。评测据此清除断开连接的所有页面证据，保留重连后新获取的快照。连接正常时仍按标签页处理失效。
+- 基础审计在 profile 中最多保留 1000 条、30 天，不含页面正文或文件路径。条目字段为 `{ at, sessionId, callId?, tabId?: number, connectionEpoch?: number, connectionLost?: boolean, claimChanged?: boolean, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。
+- `connectionEpoch` 标识连接。回放遇到 `connectionLost` 时清除该连接的所有页面证据。同一连接内标签页归属变化时，`claimChanged` 仅涉及该页。Host 清除原快照时记录 `snapshotInvalidated`。旧调用报错不会清除重新认领后仍有效的快照。
 - 子 Agent 不暴露 `chrome_*` 工具（`agent/created` 时 restrict + `tools/pre-execute` 再检查）。
 - Host `Config`（带默认）：`snapshot.maxChars` / `maxNodes`、`timeouts.*`、`approvalTimeoutMs`、`audit.*`、`connection.*`。
 - 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`upload`/`download`/`eval`/`cdp` 均已接入 Host 决策）。
@@ -64,7 +65,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119375031) 通过插件加载、真实 Chrome 小红书 smoke 和 baseline-v9。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119802096) 通过插件加载、真实 Chrome 小红书 smoke 和 baseline-v10（`1b631e3`）。
 
 1. **注册 native host**：
    ```bash
@@ -94,7 +95,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v9 用例集的校验与 L1 批量运行命令。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
+[评测入口](evals/README.md) 提供当前 v10 用例集的校验与 L1 批量运行命令。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 
