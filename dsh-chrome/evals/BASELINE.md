@@ -4,8 +4,8 @@
 
 ## Baseline 状态
 
-- 本轮使用 **baseline-v9，待 dsh 完整实测**。[`cb00a76` 的 baseline-v8](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8118208107) 在 caseset v6 上通过 55/55。另行复现的 #49、#50 仍需复测，v8 结果保留在 PR 评论中。
-- 当前用例集为 [v7](casesets/v7.json)，SHA-256 `fa622fc4a2df336d94f72b61ec8ce7bb4bbd5d57ecc02f693a011b1ca842c94d`。更新 `l1-host-actions` 与 `l1-eval-trace`，覆盖执行失败后的快照失效、选择与上传前重载。14 条 Agent 用例与 v6 一致。旧清单须在相应历史提交运行。
+- 最近实测为 [`cb00a76` 的 baseline-v8](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8118208107)，caseset v6 上 55/55 通过。**baseline-v9 受 #53 阻塞，尚未运行**。[dsh 在 `8d017b9` 的 smoke](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8118812012) 因 DSH 0.4.0-rc.1 跳过插件而失败，Chrome 工具调用为 0。先复核真实加载，待 smoke 通过后再采集。
+- 当前用例集为 [v8](casesets/v8.json)，SHA-256 `266a3d05483e1aaf37382886f4ce677bc13903d42293b531828cfa50595beb48`。相对 v7 仅更新 `l1-host-actions` 和 `l1-eval-trace`，覆盖执行初期失败、分标签页失效与按下和释放配对。14 条 Agent 用例保持不变。旧清单须在相应历史提交运行。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 

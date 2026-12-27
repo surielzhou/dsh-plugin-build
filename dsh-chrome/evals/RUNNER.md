@@ -15,9 +15,9 @@
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 从 `dsh-chrome/` 运行。当前用例集为 v7，`baseline-v9` 待实测。先完成 smoke 并核对评测 profile 的插件路径和当前检出目录一致。
-  - `run.mjs --caseset v7 --label baseline-v9 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v7 --label smoke` 单独检查小红书用例，结果不计分。
+- 从 `dsh-chrome/` 运行。当前用例集为 v8。[#53](https://github.com/surielzhou/dsh-plugin-build/issues/53) 仍阻塞 `baseline-v9`。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
+  - `run.mjs --caseset v8 --label baseline-v9 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v8 --label smoke-xhs-v8 --require-clean` 单独检查小红书用例，结果不计分。
   - `report.mjs --label baseline-v9` 生成新基线报告。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v9` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
@@ -45,11 +45,12 @@
 - run 结束后**不再读活页面**（`onTurnStopping` + headless exit 都会结束它）。断言只用已冻结的浏览器证据做确定性比较。DSH `session.v4` 的 `tool/result` 记录里，模型可见文本在 `data.message.content`；**结构化证据在 `data.meta`（来自工具 `output.presentationMeta`，不发给模型、零 token）**。
   - `chrome_snapshot` meta：`tabId / url / title / mode / truncated / truncatedBy (nodes|chars|null) / elementCount / snapshotId`；`text_contains` 用该结果的 `data.message.content` 文本。
   - `chrome_act` meta（**动作完成后的最新 url/title**）：`tabId / action / url / title / refsInvalidated`，用于 flow / URL / title 断言。
-  - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。
+  - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。成功的 `close` 和 `release` 返回实际目标 `tabId`，省略参数时也能定位。
   - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
-  - URL/title 的 `stateEvidence` 取**最后一次成功 `chrome_snapshot` 或 `chrome_act` 的 meta**（seq 最大者）。`text_contains` 取最后一次成功 `chrome_snapshot` 的 content，且它必须晚于最后一次会让 ref 失效的 act（否则是过期证据）；没有合法证据 → fail。
+  - 以结果的 `seq` 为序，最后一次成功的 `chrome_snapshot` 或 `chrome_act` 选定断言页和 URL、标题。`text_contains` 只使用同页最新有效快照，不能借用其他页的正文。当前页失效后不回退到其他页。成功的 eval、CDP、上传、关闭、释放以及标记 `refsInvalidated` 的动作只清理其目标页。动作返回的新状态仍可断言。
+  - 按 `meta.tabId`、同一调用审计的 `tabId`、显式参数 `tabId` 的顺序确定目标。旧记录都缺失时沿用最近的断言页。成功调用也处理预检发现的失效，先清除该页旧证据，再读本次结果。换页后的截图不会沿用旧快照，新快照可立即生效。
   - `wait.for` 派发后失败时，trace 缺少完成后的页面证据，清除旧 URL、标题和快照。预检授权拒绝保留原证据。Host 另行核对文档，超时时仅在加载标识和 URL 均未变的情况下保留可用引用。
-  - 工具失败时，按同一会话的 `callId` 检查 Host 审计。只要有 `snapshotInvalidated: true` 就清除旧 URL、标题和快照正文，适用于 `INVALID_ARGS`、`ACTION_FAILED`、`STALE_REF` 等错误及缺少错误码的情况。预检会记录 `deny`，执行期间清除快照后抛错则记录 `error`。没有失效证据的引用笔误或过期编号保留当前快照。错误计数与审计缺口照常记录。
+  - 工具失败时，按同一会话的 `callId` 检查 Host 审计。只要有 `snapshotInvalidated: true` 就清除该标签页的旧 URL、标题和快照正文，适用于 `INVALID_ARGS`、`DEBUGGER_BUSY`、`ACTION_FAILED`、`STALE_REF` 等错误及缺少错误码的情况。预检会记录 `deny`，执行期间清除快照后抛错则记录 `error`。没有失效证据的引用笔误或过期编号保留当前快照。错误计数与审计缺口照常记录。
   - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。带查询词的 AX 标题可以以日期结尾，单独的作者日期行不作为结果。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
 
@@ -84,4 +85,4 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 复现入口
 
-- [v7 清单](casesets/v7.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。
+- [v8 清单](casesets/v8.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。

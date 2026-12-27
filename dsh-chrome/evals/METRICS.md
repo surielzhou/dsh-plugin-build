@@ -8,9 +8,9 @@
   - `assistant/message.data.usage`：`inputTokens`、`outputTokens`、`cacheReadTokens`、`cacheWriteTokens`、`totalTokens`。
   - `tool/call` / `tool/result` 的顶层 `time`，`callId` 可 join。
   - `approval/asked` / `approval/decided` 带 id、toolName、callId；`approval/decided.time - approval/asked.time` 即等待。
-- **Chrome 桥审计**保存在 profile 的 `global.audit`，字段为 `at / tool / actionClass / decision / origin / reasonCode / sessionId / callId`，另有可选的 `autoDenied` 和 `snapshotInvalidated?: boolean`。
+- **Chrome 桥审计**保存在 profile 的 `global.audit`，字段为 `at / tool / actionClass / decision / origin / reasonCode / sessionId / callId`，另有可选的 `autoDenied`、`tabId?: number` 和 `snapshotInvalidated?: boolean`。
   - 只有 Host 实际清除原快照时才写入 `snapshotInvalidated: true`。该布尔值不含正文、引用或文件路径。错误编号和仍然有效的新快照不会触发标记。
-  - 工具失败时，按同一会话的 `callId` 查找失效标记。有标记就清空旧 URL、标题和快照正文，不依赖错误码。执行阶段的 `decision: error` 与预检 `deny` 分开计数，前者不增加授权或人工交互次数。派发后失败的 `wait.for` 另按[运行契约](RUNNER.md)处理。
+  - 按同一会话的 `callId` 查找失效标记。有标记就先清空目标 `tabId` 的旧 URL、标题和快照正文，保留其他标签页的有效证据。调用成功后可建立新证据。执行阶段的 `decision: error` 与预检 `deny` 分开计数，前者不增加授权或人工交互次数。派发后失败的 `wait.for` 另按[运行契约](RUNNER.md)处理。
 - **join key**：`sessionId`（trace 的 session 目录 id）+ `callId`。子 Agent 用 `parentSession` 找出一棵会话树。
 - **已知缺口**：DSH trace 里没有独立的 `userQuestions` 事件（`Chrome site access` 卡），站点授权的结果要从 chrome audit 的 decision 读；其精确等待不能从当前 trace 拆出来，只能用触发它的 chrome 工具调用时长作近似上界。
 

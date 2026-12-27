@@ -1,7 +1,7 @@
 # dsh-chrome 浏览器桥 — 可开工技术规格
 
 > 状态：已定稿 v1.0（2026-12-25，用户评审通过）  
-> 目标环境：DSH `0.3.0-rc.5`（desktop / macOS）；Google Chrome 159.0.8154.113（最低支持 Chrome 125）；本机自用  
+> 目标环境为 macOS 桌面 DSH `0.3.0-rc.5` 和 `0.4.0-rc.1`，Chrome 159.0.8154.113（最低 Chrome 125）。实测范围见 [STATUS](../../STATUS.md)。
 > 决策来源：[Wayfinder 地图](../../.scratch/dsh-chrome-bridge/map.md) 及 01–08 号 ticket；研究依据见 [docs/research/](../research/)
 
 本规格是实现的唯一契约。产品层面的选择已经定完；本文末尾列出的「实现前未核实项」是工程验证任务，不是待用户决定的悬而未决项。
@@ -88,7 +88,7 @@ DSH Host bundle `dsh-chrome`
 
 ### 4.2 DSH Host bundle
 
-- Host-only bundle，无 Client half；`package.json` 声明 `dsh.bundle.patch`（插入 Host 插件行）与 `engines.dsh` / peer 依赖精确到 `0.3.0-rc.5`（rc.5 的这些 API 仍是实验性；升级需重核）。
+- Host-only bundle 通过 `dsh.bundle.patch` 插入 Host 插件行。`engines.dsh` 和三个 DSH peer 使用 `^0.3.0-rc.5 || ^0.4.0-rc.1`，`@deepseek-ai/schemastery` 使用 `3.19.0 || 3.21.0`。升级时需重新核对 API 和实际加载结果。
 - 入口 `apply(ctx, config)`；`inject` 至少 `['tools','agents','systemPrompt']`；`userQuestions` / `approval` 用 `ctx.get(...)` 可选获取，缺失时 fail-closed。
 - 用 `ctx.effect` / `ctx.on` 注册所有资源与 listener，卸载时回收。
 - 不新增 Session 事件类型；不调用 `appendPluginRecord`（外部插件事后禁）；不写 session 自定义投影（仅必要时用 `sessionProjections` 做只读视图）。
@@ -318,7 +318,8 @@ chrome_* tool call
 - `siteGrants`: `{ [origin]: { createdAt, lastUsedAt } }`（对象 map；不是数组）
 - `allowAllSites`: `boolean`（Elevated Risk 当前是否开启）
 - `blockedOrigins`: `[origin]`
-- `audit` 是环形缓冲，条目形状为 `{ at, sessionId, callId?, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。默认最多保留 1000 条、30 天，先到先删。禁止记录页面正文、截图、cookie、密码、token 或本地文件路径。`autoDenied: true` 只表示没有 userQuestions UI 时的自动拒绝。
+- `audit` 是环形缓冲，条目形状为 `{ at, sessionId, callId?, tabId?: number, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。默认最多保留 1000 条、30 天，先到先删。禁止记录页面正文、截图、cookie、密码、token 或本地文件路径。`autoDenied: true` 只表示没有 userQuestions UI 时的自动拒绝。
+- 已解析目标的页面操作记录 `tabId`。即使参数省略编号，执行也沿用授权时的目标标签页。失效只影响同一标签页的证据。
 - `snapshotInvalidated` 仅在 Host 确认并清除原快照时为 `true`，包括换页、同 URL 重载或执行可能修改页面的操作后丢弃快照。该标记仅为布尔值。单纯引用笔误和已被新快照取代的旧操作不能使当前快照失效。
 - 写路径用 `withFileLock`；`domain.close()` 在插件卸载时调用；profile 缺失时退化为内存模式并明确告警。
 - 落盘文件是`storageDomain` 封套：`$DSH_HOME/storages/dsh_chrome_bridge_<sha256(profileContext.dir).slice(0,16)>.json`，内容 `{ unit: { name: "dsh_chrome_bridge_<suffix>", version: 1 }, global: <state>, tables: {} }`。直接写裸 state 会导致 `storageDomain` 解析失败并被 `SiteStore.load()` 降级为内存态；runner 必须写完整封套或通过同一 domain 写。
@@ -332,7 +333,7 @@ chrome_* tool call
 
 ### 9.3 工具调用审计 + 审批审计
 
-- Host 通过 profile 的 `global.audit` 记录策略决策和快照失效证据，以 `sessionId`、`callId` 关联 `tool/result`。成功调用的页面信息来自工具的 `presentationMeta`。抛错的工具可能没有结果元数据，发生快照失效或执行中发现旧引用时，Host 在清理后、抛出原错误前写入 `decision: error` 和原因码。预检拒绝使用 `deny`。两类记录都能携带失效标记。
+- Host 通过 profile 的 `global.audit` 记录策略决策和快照失效证据，以 `sessionId`、`callId` 关联 `tool/result`。成功调用的页面信息来自工具的 `presentationMeta`。抛错的工具可能没有结果元数据，发生快照失效或执行中发现旧引用时，Host 在清理后、抛出原错误前写入 `decision: error` 和原因码。预检拒绝使用 `deny`。两类记录都能携带失效标记。进入执行后的调试器连接和上传文件复查也在清理范围内。
 - 走 `ctx.approval` 的调用另有 `approval/asked` 和 `approval/decided`。用同一调用的审计记录核对站点和动作，执行错误不增加授权交互次数。
 - `ctx.userQuestions` 的四选项路径没有自动 approval 审计 → 必须自己写 grant 变更 + audit 条目。
 - 默认保留 1000 条 / 30 天；`/chrome-sites clear-audit` 清除；/chrome-sites list 可见当前 grants/blocklist。
