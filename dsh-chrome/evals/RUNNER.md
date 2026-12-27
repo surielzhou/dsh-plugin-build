@@ -15,10 +15,10 @@
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 从 `dsh-chrome/` 运行。当前用例集为 v4，`baseline-v6` 待实测。先完成 smoke 并核对评测 profile 的插件路径和当前检出目录一致。
-  - `run.mjs --caseset v4 --label baseline-v6 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v4 --label smoke` 单独检查小红书用例，结果不计分。
-  - `report.mjs --label baseline-v6` 生成新基线报告。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v6` 配对。
+- 从 `dsh-chrome/` 运行。当前用例集为 v5，`baseline-v7` 待实测。先完成 smoke 并核对评测 profile 的插件路径和当前检出目录一致。
+  - `run.mjs --caseset v5 --label baseline-v7 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v5 --label smoke` 单独检查小红书用例，结果不计分。
+  - `report.mjs --label baseline-v7` 生成新基线报告。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v7` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -27,8 +27,9 @@
 ## 一个 run 的采集步骤
 
 1. 创建 `evals/runs/<run-id>/`，按 label、case、轮次、UTC 时间和 PID 区分各次运行。记录 `batchId`、提交、用例集哈希和本次尝试号，结束后补齐实测配置。
-   - 逐条读取 DSH 会话中的 `request/header`、预设、权限模式、沙箱和审批策略。`toolSettings` 只保存权限配置和按工具名排序的工具参数定义的 SHA-256，不写入原始定义。会话缺证据或运行中切换配置时标注 `runtime_metadata_unavailable`，禁止正式配对。
+   - 逐条读取 DSH 会话中的 `request/header`、预设、权限模式、沙箱和审批策略。`toolSettings` 只保存权限配置和按工具名排序的工具参数定义的 SHA-256，不写入原始定义。会话缺证据或首个请求后发生配置切换时（包括最后一次请求之后的变更及切换后恢复）标注 `runtime_metadata_unavailable`，禁止正式配对。
    - Chrome 扩展的五个实时开关不在该摘要内。dsh 须另行确认并记录其状态，自动矩阵要求全关。
+   - 成本配对逐条核对 Agent 的 `provenance`。`loadedPluginMatchesRunner` 必须为 `true`，runner 和加载插件的提交必须与该条 summary 的提交一致，两边工作树都须干净。缺少证据记 `provenance_missing`，冲突记 `loaded_plugin_mismatch` 或 `git_not_clean`，对应批次不输出配对比例。
 2. 保存当前 dsh-chrome state 快照，按 case `setup` 复位 siteGrants / allowAllSites / blockedOrigins / tabs；pilot 的 5 个 capability switches 默认全关（需要开开关的 case 是人工 gate，55 次自动运行 不带）。跑完恢复原 state。
    - **评估 profile 的 state 文件不能用通配符（review #9）**：`SiteStore` 的 key 是 `sha256(<profileContext.dir>).slice(0,16)`。runner 必须用 `dsh-chrome-eval` profile 的规范化绝对路径算出同一个 suffix（当前机器上该路径 → `2bbb8f95413340c0`），只读写 `$DSH_HOME/storages/dsh_chrome_bridge_<suffix>.json`；不能碰 desktop 的 `...074ab9a96b6cfb65.json`。preflight 打印目标 hash。
    - **磁盘封套不能写成裸 state（review #15）**：`storageDomain` 落盘是 `{ "unit": { "name": "dsh_chrome_bridge_<suffix>", "version": 1 }, "global": <state>, "tables": {} }`，其中 `<state>` 才是 `{ version:1, siteGrants:{<origin>:{createdAt,lastUsedAt}}, allowAllSites:false, blockedOrigins:[], audit:[] }`。runner 的初始化/复位 helper 必须写这一层封套（或打开同一 storageDomain 写入），不能把内层 state 当 JSON 根节点；每次 run 后检查日志无 `profile state unavailable; using memory only`，并读回确认 `global.siteGrants`/`global.audit` 持久化成功（否则 `infra_error`）。
@@ -47,8 +48,8 @@
   - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。
   - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
   - URL/title 的 `stateEvidence` 取**最后一次成功 `chrome_snapshot` 或 `chrome_act` 的 meta**（seq 最大者）。`text_contains` 取最后一次成功 `chrome_snapshot` 的 content，且它必须晚于最后一次会让 ref 失效的 act（否则是过期证据）；没有合法证据 → fail。
-  - `wait.for` 执行中遇到未授权跳转时清除旧 URL、标题和快照。审计表明在派发前被拒时保留原页面证据。
-  - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
+  - `wait.for` 派发后失败时，trace 缺少完成后的页面证据，清除旧 URL、标题和快照。预检授权拒绝保留原证据，`STALE_REF` 表示引用失效。Host 另行核对文档，超时时仅在加载标识和 URL 均未变的情况下保留可用引用。
+  - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。带查询词的 AX 标题可以以日期结尾，单独的作者日期行不作为结果。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
 
 ## L1 `kind:"script"`（review #10）
@@ -82,4 +83,4 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 复现入口
 
-- [v4 清单](casesets/v4.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。
+- [v5 清单](casesets/v5.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。

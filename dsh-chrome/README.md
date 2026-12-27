@@ -20,7 +20,8 @@
 - `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。
 - `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
 - `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
-- 本轮分支已通过本地回归，待 dsh 实测。`wait` 和 `scroll` 检测到 URL 或主文档变化后需要重新取快照。动态跳转到已授权站点会在同一调用中补记目标站点审计。未获授权时隐藏目标页标题和 URL。断连时旧动作停止向新连接发请求，重新认领前先核对页面，避免重复写入。
+- 同 URL 重载后，带引用的 `chrome_act` 和 `chrome_upload` 会在使用节点前核对主文档。遇到 `STALE_REF` 请重新获取快照。文本等待超时时，只有确认原文档未变才可继续用旧引用。上述行为已通过内存桥回归，待 dsh 在真实 Chrome 复测。
+- 动态跳转到已授权站点会在同一调用中补记目标站点审计。未获授权时隐藏目标页标题和 URL。断连后旧动作停止向新连接发请求，重新认领时先核对页面，避免重复写入。
 - `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
 - 显式 `navigate`、`back`、`forward` 以及 `click` 的 anchor `href` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
 - turn 结束时清理未标记的 Session 自建 tab（用户 claim 的 tab 只释放控制不关闭；`mark deliverable/handoff` 的创建 tab 保留）；同一 tab 的 `chrome_act` 写入按到达顺序排队串行。
@@ -91,7 +92,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v4 用例集的校验与 L1 批量运行命令。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
+[评测入口](evals/README.md) 提供当前 v5 用例集的校验与 L1 批量运行命令。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

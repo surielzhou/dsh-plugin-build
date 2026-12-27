@@ -4,8 +4,8 @@
 
 ## Baseline 状态
 
-- 当前分支 `fix/dsh-chrome-wave-5-followup` 从 `main@a35c1e3` 切出。运行时和评测口径都有变更，**baseline-v6 待 dsh 实测**。`baseline-v5`（`c87efec` / v3）和更早的报告只供回查，不参与这次配对。
-- 当前用例集为 [v4](casesets/v4.json)，SHA-256 `93c63378b2cc15196ca48a005e01e0acddfb219a934426438e2a479faac12938`。新增 Host 动作和重试调度两条 L1，并更新小红书标题断言。旧清单须在相应历史提交运行。
+- 本轮使用 **baseline-v7，待 dsh 完整实测**。`37d74f0` 的 v6 批次未接受，v5 及更早的基线仅供回查。
+- 当前用例集为 [v5](casesets/v5.json)，SHA-256 `bfec3a5d4fc1881231ee8cc6508eebc706f81a70199bedb0232d612bb5bff9f7`。更新两条 L1 和小红书日期标题判定。Wikipedia 只调整取正文快照的提示，保留标题、正文两条断言。旧清单须在相应历史提交运行。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
@@ -40,6 +40,10 @@
 - **E2E 次目标（07）**：`positive_browser_execution` 的 E2E p50 相对 baseline 降 ≥20%（每 case 先取成功 run 的 `e2e_ms` 中位数，再在 case 间等权取中位数，candidate ≤0.80×baseline）。
 
 候选版按同一 caseset 重跑正式 3 次，按 04 票口径报告 `pass@1` / `pass@k` / `pass^k`；全部门槛通过才记为“优化成功”。不达标就保留为实验并写明归因，不宣称优化成功。
+
+## 未接受的 baseline-v6（`37d74f0` / caseset v4）
+
+[dsh 复测报告](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8113814259) 记录了批次 `baseline-v6__2026-12-27T06-07-28-213Z__96156`，共 54/55 通过，0 infra_error，0 缺口，四类 hard gate 均为 0。Wikipedia 第 2 轮最后一次 AX 快照只有目录和页头，缺少正文证据。单例另跑 3/3 通过，保持原批次结果，不拼接、不回填。
 
 ## 历史基线实测（2026-12-27，commit `c87efec` / caseset v3，`baseline-v5`）
 

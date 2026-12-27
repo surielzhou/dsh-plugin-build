@@ -8,8 +8,8 @@
 
 ## Current
 
-- `fix/dsh-chrome-wave-5-followup` 从 `main@a35c1e3` 切出，覆盖 #10、#18、#20、#23、#28、#32、#34、#36 和 Gemini 新提的 #41。本地回归通过，9 条均待复测与评审。见[逐单清单](evals/REVIEW-WAVE-5.md)。
-- caseset v4 包含 13 个 L1 和 14 个 Agent 用例。baseline-v6 待测，v5 及以往报告仅供回查。原 `Usable` 阶段适用于已验收范围。
+- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上继续修复。dsh 在 `37d74f0` 确认 #10、#18、#32、#34、#36、#41 关键回归通过。#28、#20、#23 的残余问题和来源校验见 #43–#46，修复后待 dsh 复测和 Gemini 独立评审。见[逐单清单](evals/REVIEW-WAVE-5.md)。
+- baseline-v6 在 caseset v4 上实测 54/55，未接受。当前 caseset v5 包含 13 个 L1 和 14 个 Agent 用例，baseline-v7 待测。原 `Usable` 阶段适用于已验收范围。
 
 ## 历史进展
 
@@ -30,7 +30,8 @@
 
 ## Done
 
-- [x] 本轮分支补齐动态跳转授权审计、同源换页和断连后的引用失效、重试泄漏停批，以及批次可比性、缺失用量和小红书标题判定。同步 v4 清单、命令和协作约定。
+- [x] #43 在引用解析和动作执行前检查主文档，补齐等待失败路径，验证原页面仍可操作。#44 检测最后一次请求后的配置变化。#45 接受带日期的查询命中标题。#46 逐条检查两侧加载插件的来源。补记评审协作决策，更新 v5 清单与命令。
+- [x] `37d74f0` 分支补齐动态跳转授权审计、同源换页和断连后的引用失效、重试泄漏停批，以及批次可比性、缺失用量和小红书标题判定。同步 v4 清单、命令和协作约定。
 
 - [x] Wayfinder 与可开工规格（01–09 全部 resolved；[dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md) 396 行已获评审）— 历史详见 git 与 [map.md](.scratch/dsh-chrome-bridge/map.md)
 - [x] **M1 Host 插件**（`index.js` + `lib/`）：
@@ -74,25 +75,32 @@
 
 ## Next
 
-1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证待测提交，记录结果并用干净检出重建 baseline-v6。Gemini 复核代码和证据。Codex 在原分支跟进未通过项。
+1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证待测提交，记录结果并用干净检出重建 baseline-v7。Gemini 复核代码和证据。Codex 在原分支跟进未通过项。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v4` 检查清单覆盖。
+3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v5` 检查清单覆盖。
 
 ## Blockers / Decisions needed
 
-- 当前评测 profile 指向另一份检出目录，正式实测前需确认 runner 与加载插件目录、提交一致。本轮未改 profile 或安装状态。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
+- dsh 复测所用检出与其评测 profile 一致。Codex 的独立工作区与该 profile 路径不同，仅做离线回归，未变更安装和配置。新一轮实测需核对分支头、实际加载路径和五个开关。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
 
-### Wave 5 合入后修复分支（2026-12-27）
+### PR #42 复测后修复（2026-12-27）
+
+- [dsh 首轮回报](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8113814259) 记录了真实 Chrome smoke 1/1 通过，baseline-v6 共 54/55，0 infra_error、0 缺口、硬性权限检查无违规。Wikipedia 第 2 轮最后一次快照没有正文。单例补跑 3/3 保持独立，未替换失败样本。
+- 使用 DSH Node v24.22.3 运行 `evals/runner/run.mjs --validate --caseset v5` 校验 27 条，清单 SHA-256 `bfec3a5d4fc1881231ee8cc6508eebc706f81a70199bedb0232d612bb5bff9f7`。运行 `evals/runner/run.mjs --caseset v5 --only-bucket l1_script --label smoke-followup-v5-l1`，13/13 通过。核对 README 和 RUNNER 中 7 条命令的参数、清单、桶与用例 ID。
+- Host 用内存桥验证同 URL 重载、等待超时、保留有效引用、授权和审计写入前同步失效，以及模拟上传前的重载。评测器补测末尾配置切换、来源缺失或冲突、小红书日期标题、Wikipedia 最后快照证据。
+- 只读重放 v6 的 42 条 Agent 记录，配置与用量逐条吻合，99 项断言中 98 项通过，原 Wikipedia 失败仍可复现。新提示仅适用于后续运行。真实 Chrome、人工授权、双站跳转、断连时序及新基线均待 dsh 复测。
+
+### Wave 5 合入后首轮分支（2026-12-27，`37d74f0`）
 
 - 在 `dsh-chrome/` 使用 DSH 内置 Node v24.22.3，`evals/runner/run.mjs --validate --caseset v4` 通过 27 条，哈希 `93c63378…`。运行 `evals/runner/run.mjs --caseset v4 --only-bucket l1_script --label smoke-wave5-l1`，13/13 通过，包含注册工具的 Host 测试、真实调度循环、临时目录清理标记和本机桥回环。
 - 只读重放 baseline-v5 的 42 条 Agent 存档，99 项断言均通过，3 条小红书样本均匹配，168 条助手消息用量完整。旧 summary 缺少预设和工具配置，不能与新批次正式配对。没有覆盖历史报告。
 - 从评测 README 与 RUNNER 提取 7 条运行示例，离线核对参数、清单、桶名和单例 ID 均通过。100 token 基线下，合成样本的 50、显式 0、缺失三组比例分别为 0.5、0、空值。
-- 未运行新分支的真实 Chrome、正式基线或人工授权验收。真实页面、断连时序、五项能力开关和额外主文档检查的性能开销由 dsh 核实。
+- 此处为首轮离线结果。后续 dsh 实测与限制见上方 PR #42 复测记录。
 
 ### Review wave 5 + baseline-v5（2026-12-27，commit `c87efec`）
 
