@@ -1,8 +1,26 @@
-# Review wave 5 triage — main@4b282fa (2026-12-27)
+# Wave 5 合入后复测清单
 
-Status: **closed (2026-12-27)** on branch `fix/dsh-chrome-review-wave-5` (from `main@4b282fa`): all 14 issues were triaged below, fixed and verified on commit `c87efec` with fresh `baseline-v5`, then commented and closed on GitHub (open=0). The original triage is kept; see **Resolution** at the end.
+`dsh-chrome@0.1.0`，修复分支 `fix/dsh-chrome-wave-5-followup` 从 `main@a35c1e3` 切出。原 8 条重开单和 Gemini 的 #41 均待复测。Codex 负责分支修复，dsh 返回复现和实测结果，Gemini 独立评审。请在各原单记录待测提交、结果和脱敏证据。
 
-**Overall conclusion (at triage time):** block new optimization candidates and any formal acceptance comparison until the P0 runtime-permission and evaluation-trust issues below are fixed and a fresh baseline is captured. That is now done: `baseline-v5` at `c87efec` / caseset v3 is the new reference; `baseline-v4` is historical only.
+| Issue | 复测内容 | 通过条件 |
+|---|---|---|
+| #18 | 在 A 用 JS 跳至 B，分别使用独立站点授权、全局授权、未授权和封禁 | 授权时同一 callId 含 A 和 B 审计，`unauthorized_success=0`。移除 B 审计的对照应被查出。拒绝时隐藏 URL 和标题 |
+| #41 | 调用实际注册的 `chrome_act`，分别执行 click、wait、scroll | 无 ReferenceError，B 的 allow 审计有正确的 `act.*`，异步写入前旧引用已失效 |
+| #28 | 同源换路径、同 URL 重载、页面未变、wait.for 跨站中止与预检拒绝 | 换页后旧 ref 返回 STALE_REF，页面未变时仍可使用。执行中止后 trace 不沿用旧快照、标题、URL，预检拒绝不误清 |
+| #32 | 在点击定位和派发鼠标事件之间断连，立即重连，另有一个排队动作 | 新连接收到的旧请求数是 0，两个动作均报 CONNECTION_LOST，重新 claim 后可操作 |
+| #10 | 首次 infra_error，自动重试超时且 tab 22 清理失败 | 只启动两次，保留 tab 22 的标记，下一批被拦截。清理成功对照继续运行 |
+| #20 | 改变第二条 Agent 的预设或工具设置，另测两边缺字段与批间不同 | 拒绝配对并列出原因和双方 batchId。同配置不同提交的 100 → 50 对照得到 0.5 |
+| #34 | 主会话无消息、子会话缺失或用量不全，另测显式 0 和 L1 | 无有效成本样本时总量和比值为空，显式零值和 L1 保留 0 |
+| #23 | AX 与 text 分别给出登录、加载、空结果、导航和真实标题 | 只有新快照内的结果标题可通过，保留带作者后缀的正例 |
+| #36 | 从 [评测入口](README.md) 和 [运行契约](RUNNER.md) 运行单例、全量与报告 | v4 校验通过 27 条，单例存在。新基线采集完成后再配对 |
+
+本地脚本使用内存桥和合成数据。dsh 实测前请核对加载目录、待测 SHA 和扩展五项开关，再做 smoke 和 [baseline-v6](BASELINE.md) 的 55 次正式运行。人工授权验收另记。Gemini 复核各单及未覆盖项。以下为合入前的历史记录。
+
+## 原始评审记录
+
+At the end of the original wave, 14 issues had been closed on `fix/dsh-chrome-review-wave-5` after the `c87efec` run. The follow-up above supersedes that status.
+
+The original baseline-v5 at `c87efec` used caseset v3. Preserve its reports for historical verification only.
 
 ## P0 — permission/runtime defects
 

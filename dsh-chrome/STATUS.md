@@ -3,10 +3,15 @@
 - Last updated: 2026-12-27
 - Stage: `Usable`
 - One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1–M3 与 S1–S6 最终验收通过，已可本机使用。
-- Iteration owner: 当前会话（lead），2026-12-24 起
+- Iteration owner: Codex 负责分支修复，dsh 复测并给出结果，Gemini 独立评审。
 - Wayfinder maps: v1 [.scratch/dsh-chrome-bridge/map.md](.scratch/dsh-chrome-bridge/map.md) · 下一阶段 [.scratch/dsh-chrome-evaluation/map.md](.scratch/dsh-chrome-evaluation/map.md)
 
 ## Current
+
+- `fix/dsh-chrome-wave-5-followup` 从 `main@a35c1e3` 切出，覆盖 #10、#18、#20、#23、#28、#32、#34、#36 和 Gemini 新提的 #41。本地回归通过，9 条均待复测与评审。见[逐单清单](evals/REVIEW-WAVE-5.md)。
+- caseset v4 包含 13 个 L1 和 14 个 Agent 用例。baseline-v6 待测，v5 及以往报告仅供回查。原 `Usable` 阶段适用于已验收范围。
+
+## 历史进展
 
 - **Review wave 5 修复 + baseline-v5（2026-12-27，branch `fix/dsh-chrome-review-wave-5`，commit `c87efec`）**：14 条 open 全部处理（#37/#32/#38/#28/#18 runtime；#33/#34/#35/#20/#39/#23/#10 eval；#36/#40 docs）。新增行为回归：queue epoch 失效、wait.for 未授权断读、cleanup_leak 同批停止、terminal 判定、usage 缺失不计 0、report comparability/脱敏。11/11 `test/*.test.mjs` 通过；`--validate --caseset v3` 通过。**baseline-v5 53/53 pass、0 gaps、hard gates 0**：positive totalTokens 2,928,218、mean 162,678.78、geomean 149,701.79、case-equal E2E p50 7,703.5ms、p95 21,324ms、calls/success 5.83。caseset v3 sha `cfb41410…`；报告 [baseline-v5.md](evals/reports/baseline-v5.md)。
 - **Review wave 5 triage（2026-12-27，新分支 `fix/dsh-chrome-review-wave-5` 从 `main@4b282fa` 创建）**：reviewer 又提交 9 条新 issue **#32–#40** 并 reopen **#10/#18/#20/#23/#28**（当前 14 open）；全量阅读并写入 [evals/REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。P0：**#37** chrome_download 目标 URL 未过 blocklist/授权；**#32** 断连后排队 chrome_act 仍在重连执行；**#33** 非零退出/缺 final 仍 pass；**#34** 缺 usage 被按 0 计；**#35** 断言实际内容泄露到可入库 reports；**#20** 模型/caseset 不同仍算 paired ratio。中/低：**#38/#28/#18** wait/scroll 跨 origin refs 与审计、**#39/#23** trace origin 提取/失效和 XHS 断言、**#10** cleanup_leak 同批继续、**#36/#40** 文档。随后已在同一分支完成修复并重建 baseline-v5（见下）；baseline-v4 保留历史。
@@ -24,6 +29,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] 本轮分支补齐动态跳转授权审计、同源换页和断连后的引用失效、重试泄漏停批，以及批次可比性、缺失用量和小红书标题判定。同步 v4 清单、命令和协作约定。
 
 - [x] Wayfinder 与可开工规格（01–09 全部 resolved；[dsh-chrome-bridge.md](docs/specs/dsh-chrome-bridge.md) 396 行已获评审）— 历史详见 git 与 [map.md](.scratch/dsh-chrome-bridge/map.md)
 - [x] **M1 Host 插件**（`index.js` + `lib/`）：
@@ -67,18 +74,25 @@
 
 ## Next
 
-1. **Review wave 5 闭环**：14 条 issue 已在 `fix/dsh-chrome-review-wave-5` 修复/验证、逐条评论并关闭（GitHub open=0）；已重建 baseline-v5。下一候选按 baseline-v5（c87efec / caseset v3）同口径比较，不得跨 v4 比较。
+1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证待测提交，记录结果并用干净检出重建 baseline-v6。Gemini 复核代码和证据。Codex 在原分支跟进未通过项。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后跑全部 11 个 `test/*.test.mjs` 并 reload；`validateAll('v3')` 检查每个 test 都有 L1 case。
+3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v4` 检查清单覆盖。
 
 ## Blockers / Decisions needed
 
-- 无阻塞。剩余限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md) 与 [REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。
+- 当前评测 profile 指向另一份检出目录，正式实测前需确认 runner 与加载插件目录、提交一致。本轮未改 profile 或安装状态。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### Wave 5 合入后修复分支（2026-12-27）
+
+- 在 `dsh-chrome/` 使用 DSH 内置 Node v24.22.3，`evals/runner/run.mjs --validate --caseset v4` 通过 27 条，哈希 `93c63378…`。运行 `evals/runner/run.mjs --caseset v4 --only-bucket l1_script --label smoke-wave5-l1`，13/13 通过，包含注册工具的 Host 测试、真实调度循环、临时目录清理标记和本机桥回环。
+- 只读重放 baseline-v5 的 42 条 Agent 存档，99 项断言均通过，3 条小红书样本均匹配，168 条助手消息用量完整。旧 summary 缺少预设和工具配置，不能与新批次正式配对。没有覆盖历史报告。
+- 从评测 README 与 RUNNER 提取 7 条运行示例，离线核对参数、清单、桶名和单例 ID 均通过。100 token 基线下，合成样本的 50、显式 0、缺失三组比例分别为 0.5、0、空值。
+- 未运行新分支的真实 Chrome、正式基线或人工授权验收。真实页面、断连时序、五项能力开关和额外主文档检查的性能开销由 dsh 核实。
 
 ### Review wave 5 + baseline-v5（2026-12-27，commit `c87efec`）
 

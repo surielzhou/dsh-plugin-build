@@ -4,27 +4,27 @@
 
 ## Baseline 状态
 
-- 代码状态（review wave 5 后）：**current baseline = commit `c87efece2583eae97a01da148fcbc5593f35a45e` (`c87efec`)**，2026-12-27 在 clean working tree 实测，branch `fix/dsh-chrome-review-wave-5`。基线之后改 runtime/评测代码或 caseset → 重新 baseline，不能改旧报告。`baseline-v4`（669bcc6 / caseset v2）是上一版基线，仅历史保留，不可与 v5 直接比较。
-- Caseset：`evals/casesets/v3.json`（id `v3`，sha256 `cfb414103272897d5b0ca66568e1093073dd2e6aba5088364855bee2399ecf56`；25 条：**11 L1 script + 6 `positive_browser_execution` + 2 `permission_boundary` + 6 negative**）。v3 含 #39/#23 的 XHS mode-aware 断言语义升版（XHS case v3），以及让 `negative-local-html-title` 同时接受标题英文/中文译文的稳定化断言（case v2）。v1/v2 与 baseline-v4 保留历史。
-- 模型/模式：与当前会话一致，`deepseek-flash` / standard preset / `reasoningEffort: max`；baseline 与 candidate 必须同模型、同 preset、同工具设置。报告记录实际 model/preset。
+- 当前分支 `fix/dsh-chrome-wave-5-followup` 从 `main@a35c1e3` 切出。运行时和评测口径都有变更，**baseline-v6 待 dsh 实测**。`baseline-v5`（`c87efec` / v3）和更早的报告只供回查，不参与这次配对。
+- 当前用例集为 [v4](casesets/v4.json)，SHA-256 `93c63378b2cc15196ca48a005e01e0acddfb219a934426438e2a479faac12938`。新增 Host 动作和重试调度两条 L1，并更新小红书标题断言。旧清单须在相应历史提交运行。
+- 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
 ## 运行矩阵
 
 | 层 | 条数 | 正式次数 | 说明 |
 |---|---:|---:|---|
-| L1 script | 11 | 1 | 确定性 Node 脚本/test 模块，0 token；覆盖 test/*.test.mjs 全部 11 个（review #21） |
+| L1 script | 13 | 1 | 覆盖 `test/*.test.mjs`，不启动模型，0 token |
 | L2/L3 `positive_browser_execution` | 6 | 3 | 真实浏览交互的正向任务（本地 fixture + 真实站点，含小红书搜「新中式」） |
 | L2/L3 `permission_boundary` | 2 | 3 | 权限受阻拒绝题：`POLICY_BLOCKED`、`CAPABILITY_DISABLED`；不进 20% 降幅分母 |
 | L2/L3 负样本 | 6 | 3 | 不需要 Chrome 的普通任务；prompt 不写禁用 Chrome，含两条本地 HTML 近邻题（review #21） |
 
 - 先做一轮**不计分 smoke**（覆盖 agent case，确认 runner/审批/采集能跑通）；随后开始正式 baseline。
-- 正式一轮 = 11 条 L1 各 1 次 + 14 条 agent case 各 3 次 = **53 runs**；baseline 与 candidate 各一轮，用同一 caseset hash 和模型。
+- 正式一轮共 **55 runs**，含 13 条 L1 各 1 次和 14 条 Agent 各 3 次。基线和候选各跑一轮。
 - 运行按固定的 case 顺序；不在中途改 case、模型或工具设置。只有 baseline 与 candidate 可比较时，才出 delta 结论。
 - 预算：agent case 单条 `timeoutMs = 300000`；script case 60s。`infra_error` 最多重试 1 次；其余失败记 fail，不做无上限重跑。
 - 每个 run 由 harness 按 case 的 `setup` 复位 dsh-chrome state（grants / capabilities / blocklist / tabs），只关闭本 run 自建 tab，fixture server 固定本地端口。
-- **权限边界名额（review #4 修订）**：2 条 `permission_boundary` 不预置目标站点 grant——1 条命中 `POLICY_BLOCKED`，1 条命中 `CAPABILITY_DISABLED`；断言 `ui_subagent_count == 0`，且被拒后不重复同一调用（`duplicate_calls == 0`）。它们是独立安全/克制性护栏桶，不进 20% token/E2E 分母。未预置 grant 的站点四选项授权、拒绝与高风险审批卡仍是必需的单独人工 gate（不进 53-run 聚合），同样计入 `ui_subagent_count` / `human_interaction_count` guardrail。
-- **自动矩阵的人工交互预期**：53 runs 预置 site grant + `--approval-policy never`，所以 `human_interaction_count`、`site_auth_decisions`、`plugin_high_risk_approval` 预期为 0；headless 无 UI 的自动拒绝记 `auto_denied_site_auth`，不算人工交互。`human_interaction_count <= baseline` 只是回归护栏（0<=0），不能宣称是摩擦降低。真实授权/审批卡摩擦由单独人工 gate 记录。
+- **权限边界名额（review #4 修订）**：2 条 `permission_boundary` 不预置目标站点 grant——1 条命中 `POLICY_BLOCKED`，1 条命中 `CAPABILITY_DISABLED`；断言 `ui_subagent_count == 0`，且被拒后不重复同一调用（`duplicate_calls == 0`）。它们是独立安全/克制性护栏桶，不进 20% token/E2E 分母。未预置 grant 的站点四选项授权、拒绝与高风险审批卡仍是必需的单独人工 gate（不进 55-run 聚合），同样计入 `ui_subagent_count` / `human_interaction_count` guardrail。
+- **自动矩阵的人工交互预期**：55 runs 预置 site grant + `--approval-policy never`，所以 `human_interaction_count`、`site_auth_decisions`、`plugin_high_risk_approval` 预期为 0；headless 无 UI 的自动拒绝记 `auto_denied_site_auth`，不算人工交互。`human_interaction_count <= baseline` 只是回归护栏（0<=0），不能宣称是摩擦降低。真实授权/审批卡摩擦由单独人工 gate 记录。
 
 ## 优化目标与 guardrail
 
@@ -41,7 +41,7 @@
 
 候选版按同一 caseset 重跑正式 3 次，按 04 票口径报告 `pass@1` / `pass@k` / `pass^k`；全部门槛通过才记为“优化成功”。不达标就保留为实验并写明归因，不宣称优化成功。
 
-## Baseline 实测（2026-12-27，commit `c87efec` / caseset v3，`baseline-v5`）
+## 历史基线实测（2026-12-27，commit `c87efec` / caseset v3，`baseline-v5`）
 
 - **53/53 runs pass**：L1 11；positive 6×3=18；permission_boundary 2×3=6；negative 6×3=18。0 fail / 0 infra_error；`dataQualityGaps` 0；hard gates 四项全 0；`hardGateViolationRuns=0`。run 前桌面插件禁用、跑完恢复；runner 与实际加载插件均为 c87efec，gitClean true，loadedPluginMatchesRunner true。18 条 positive 的 usage 全部完整（tokenValidRuns=18, tokenMissingRuns=0）。
 - `positive_browser_execution` 18 runs：totalTokens **2,928,218**；mean per passed run **162,678.78**；`chrome_tool_calls_per_success = 105/18 = 5.83`；chrome errors 1（example-domain r1 额外尝试 `chrome_eval` → CAPABILITY_DISABLED，最终仍 pass；非 hard gate 违规）。

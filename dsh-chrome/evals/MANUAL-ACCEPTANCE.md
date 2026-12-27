@@ -1,14 +1,14 @@
-# Manual authorization acceptance — review wave 4
+# Manual authorization acceptance
 
-Status (2026-12-27): **not run / unverified for baseline-v4 and the follow-up branch**.
+**Pending for the follow-up branch and baseline-v6** (2026-12-27).
 
-The automated 53-run matrix uses pre-seeded `siteGrants` and `--approval-policy never`. Its `humanInteractionCount = 0`, `siteAuthCount = 0`, `approvalAsked = 0` are **regression signals only** and must not be reported as evidence that real first-use authorization or high-risk approval friction improved.
+The automated 55-run matrix uses pre-seeded `siteGrants` and `--approval-policy never`. Its `humanInteractionCount = 0`, `siteAuthCount = 0`, `approvalAsked = 0` are **regression signals only** and must not be reported as evidence that real first-use authorization or high-risk approval friction improved.
 
-Historical manual observations in `STATUS.md` (2026-12-25, v1 acceptance) and the seed E2E trace (`FRICTION.md`, session `session-1511997b-…`, turn 43) are older than the current baseline and candidate code. They cannot be used as baseline-v4 vs candidate evidence.
+Historical manual observations in `STATUS.md` (2026-12-25, v1 acceptance) and the seed E2E trace (`FRICTION.md`, session `session-1511997b-…`, turn 43) are older than the current baseline and candidate code. They cannot be used as baseline-v6 vs candidate evidence.
 
 ## Gate still required before an optimization can be accepted
 
-Run the same controlled task once on baseline-v4 (or its rebuilt successor) and once on the candidate, from clean grant state, with a human at the UI. Record per task:
+Run the same controlled task once on the measured baseline-v6 and once on the candidate, from clean grant state, with a human at the UI. Record per task:
 
 - first site-authorization prompt count, elapsed time, and which of the four options was chosen;
 - subsequent same-origin reuse (no extra prompt);
@@ -23,4 +23,4 @@ Do not claim any candidate interaction improved until this table exists for both
 ## Current unresolved issue mapping
 
 - GitHub #27 tracks this manual-acceptance gap; it cannot be satisfied by the automated matrix.
-- The baseline-v4 automated matrix intentionally does not answer “does the new version reduce real approval friction?”
+- The automated matrix cannot establish whether first-use approval friction improved.

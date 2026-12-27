@@ -4,6 +4,12 @@
 
 进入本插件时的阅读顺序：[README.md](README.md) → [STATUS.md](STATUS.md) → [Wayfinder map](.scratch/dsh-chrome-bridge/map.md)。
 
+## 评审修复分工（2026-12-27 起）
+
+- Codex 先查 GitHub 所有开放 Issue 及最新复现证据，包括 Gemini 新提的问题。从最新 `main` 建修复分支，补回归测试、记录本地验证，推送分支并在 PR 关联原单。同一根因可共用修复，分别列出验收条件。
+- dsh 在待测提交复现、测试，按 Issue 回报提交号、环境、步骤、预期与实测、脱敏证据和未覆盖项。需要重建基线时由 dsh 执行并报告批次。
+- Gemini 继续独立评审代码和证据。在原单补充问题，独立问题按根规范开新单。Codex 根据结果在同一分支跟进。待复测和评审期间保留原单，不直接合入 `main`。
+
 ## 当前已定范围（用户 2026-12-24 确认）
 
 - 本机自用（macOS，DSH 0.3.0-rc.5，Chrome 159）

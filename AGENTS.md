@@ -39,11 +39,12 @@
 3. **开工前记账**：把 `STATUS.md` 的 `Current` 更新为下一步要做的具体事项（可以在开始时就写，也可与结果一起提交）。
 4. **做最小可用增量**：一次只推进一个可验证的增量；涉及实现时遵循第 3 节；写测试/验证脚本或记录手动验收证据。
 5. **验证并记录**：把真实结果、命令、限制、未验证项写进 `STATUS.md` 的 `Verification`，功能变化更新 `README.md`。
-6. **收尾**：更新 `STATUS.md` 的 `Done` / `Next` / `Blockers`、根 `PLUGINS.md` 对应行；提交并 push 到 `origin main`，保持工作树干净。没有新决定就留 `Current` 空白，不要保留误导性的“进行中”。
+6. **收尾**：更新 `STATUS.md` 的 `Done` / `Next` / `Blockers`、根 `PLUGINS.md` 对应行；按第 5 节提交并推送，默认目标为 `origin main`，保持工作树干净。没有新决定就留 `Current` 空白，不要保留误导性的“进行中”。
 
 ## 5. Git 与协作
 
 - 主分支 `main` 是共享主线；不要 force-push、不要改写已推送历史。每个连贯增量一个 Conventional Commit，scope 用插件名：`feat(dsh-chrome): ...`、`docs(dsh-chrome): ...`、`fix(dsh-chrome): ...`。
+- `dsh-chrome` 的评审修复由 Codex 从最新 `main` 新建分支并推送到同名远端分支，保留 PR 供复测和评审。详见[该插件的协作约定](dsh-chrome/AGENTS.md)。
 - 文档改动与代码改动一起记录进度；不要留下未提交的“半截状态”。
 - Wayfinder 的 `research/*` 是一次性分支：只放研究产出，不合并进 main、不开 PR；结论/链接由主会话回收进 ticket 与地图。
 - 密钥、token、本机凭据、用户隐私数据不进仓库；临时大文件/下载/构建产物用后删除，不入库。
@@ -69,7 +70,7 @@
 从 2026-12-26 起，本仓库所有插件（不只 dsh-chrome）的实质版本迭代都必须有「优化 + 评测」闭环，并接受其他 Agent 的版本评审。
 
 - **评测**：按插件自己的评估方案建立 baseline 与指标，至少覆盖权限、工具调用、成本、性能、成功率；改版本前后用同一口径对比。没有 baseline/评测结果不能宣称优化。
-- **每版本评审**：每个待评审版本（`package.json` version + commit）都安排其他 Agent 评审。发现问题以 **GitHub Issue** 提交；reviewer 只提 issue，不改插件代码或配置。**修复、验证、关闭由该插件的主 dsh 会话负责。**
+- **每版本评审**：每个待评审版本（`package.json` version + commit）都安排其他 Agent 评审。发现问题以 **GitHub Issue** 提交；reviewer 只提 issue，不改插件代码或配置。默认由插件主 dsh 会话负责修复、验证和关闭。`dsh-chrome` 由 Codex 修复、dsh 复现测试并回报结果、Gemini 独立评审。
 - **issue 必须说清**：是什么 plugin、什么 version（含 commit）、哪个 feature/tool、哪个评估维度、可能是什么问题、怎么复现、证据和严重度。标题统一：
   `review(<plugin>@<version>): [<dimension>] <一句话问题>`，并加 label `review`。
 - 可用维度名：`permission`、`tool-calls`、`cost`、`performance`、`success-rate`、`correctness`；其它用 `other` 并说明。

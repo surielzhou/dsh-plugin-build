@@ -9,16 +9,16 @@
 - 为使 headless 使用当前已有登录，在**本地 eval profile 的 overlay** 里启用官方文档的三行（不复制 secret）：`credentials`、`authorization`、`deepseek-account` disabled: false；model 对齐 desktop：`provider: deepseek-account`、`model: deepseek-flash`、`reasoningEffort: max`。
 - 单桥约束：同一 `DSH_HOME` 只能有一个 active bridge。跑批量前由操作者临时 `set_plugin include:dsh-chrome enabled=false`（当前桌面 Session），跑完恢复 true。runner preflight 发现 live socket / current.json 就直接退出，不能抢 socket。
 - **冷启动握手（review #8）**：每次新 headless 进程都会新建 bridge；首个 `chrome_*` request 先有界等待扩展 `bridge.hello`，等待窗 = `connection.initialRetryDelayMs × connection.initialRetryCount`（eval profile 设 2000 × 20 = 40s）。扩展断连后的 2s quick retry 从 1 次延长到 15 次（约 30s），30s alarm 做兜底。**连续 one-shot smoke 的首轮 `chrome_tabs list` 不得以 `NOT_CONNECTED` 假失败。**
-- headless 没有 live approval-response 通道：正式自动 runs 统一 `--approval-policy never` + 按 case 预置需要的 siteGrants；需要人回答的站点授权/拒绝/高风险审批卡是单独的人工 gate，不进 53-run 自动聚合。权限边界 case 用 `POLICY_BLOCKED` / `CAPABILITY_DISABLED`，不依赖审批卡。
+- headless 没有 live approval-response 通道：正式自动 runs 统一 `--approval-policy never` + 按 case 预置需要的 siteGrants；需要人回答的站点授权/拒绝/高风险审批卡是单独的人工 gate，不进 55-run 自动聚合。权限边界 case 用 `POLICY_BLOCKED` / `CAPABILITY_DISABLED`，不依赖审批卡。
 - 执行顺序：固定 case 顺序，**串行**（全局锁 `evals/runs/.runner.lock`）；不并发，防止 Chrome/bridge state 互相污染。
 
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 入口（实现时遵守此形状）：
-  - `run.mjs --caseset v2 --label baseline-v4 --repeats 3 --require-clean`（批量）
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v2 --label smoke`（单条；smoke 不计分）
-  - `report.mjs --label <label> [--baseline baseline-v4]`（按 04 口径生成 baseline/candidate 对比）
+- 从 `dsh-chrome/` 运行。当前用例集为 v4，`baseline-v6` 待实测。先完成 smoke 并核对评测 profile 的插件路径和当前检出目录一致。
+  - `run.mjs --caseset v4 --label baseline-v6 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v4 --label smoke` 单独检查小红书用例，结果不计分。
+  - `report.mjs --label baseline-v6` 生成新基线报告。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v6` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -26,11 +26,13 @@
 
 ## 一个 run 的采集步骤
 
-1. 创建 `evals/runs/<run-id>/`（`run-id = <label>__<caseset>__<case-id>__r<repeat>__<UTC时间>`），写 `metadata.json`（case/caseset-hash/label/commit/model/preset/startedAt/timeoutMs/attempt）。
-2. 保存当前 dsh-chrome state 快照，按 case `setup` 复位 siteGrants / allowAllSites / blockedOrigins / tabs；pilot 的 5 个 capability switches 默认全关（需要开开关的 case 是人工 gate，automated 44 不带）。跑完恢复原 state。
+1. 创建 `evals/runs/<run-id>/`，按 label、case、轮次、UTC 时间和 PID 区分各次运行。记录 `batchId`、提交、用例集哈希和本次尝试号，结束后补齐实测配置。
+   - 逐条读取 DSH 会话中的 `request/header`、预设、权限模式、沙箱和审批策略。`toolSettings` 只保存权限配置和按工具名排序的工具参数定义的 SHA-256，不写入原始定义。会话缺证据或运行中切换配置时标注 `runtime_metadata_unavailable`，禁止正式配对。
+   - Chrome 扩展的五个实时开关不在该摘要内。dsh 须另行确认并记录其状态，自动矩阵要求全关。
+2. 保存当前 dsh-chrome state 快照，按 case `setup` 复位 siteGrants / allowAllSites / blockedOrigins / tabs；pilot 的 5 个 capability switches 默认全关（需要开开关的 case 是人工 gate，55 次自动运行 不带）。跑完恢复原 state。
    - **评估 profile 的 state 文件不能用通配符（review #9）**：`SiteStore` 的 key 是 `sha256(<profileContext.dir>).slice(0,16)`。runner 必须用 `dsh-chrome-eval` profile 的规范化绝对路径算出同一个 suffix（当前机器上该路径 → `2bbb8f95413340c0`），只读写 `$DSH_HOME/storages/dsh_chrome_bridge_<suffix>.json`；不能碰 desktop 的 `...074ab9a96b6cfb65.json`。preflight 打印目标 hash。
    - **磁盘封套不能写成裸 state（review #15）**：`storageDomain` 落盘是 `{ "unit": { "name": "dsh_chrome_bridge_<suffix>", "version": 1 }, "global": <state>, "tables": {} }`，其中 `<state>` 才是 `{ version:1, siteGrants:{<origin>:{createdAt,lastUsedAt}}, allowAllSites:false, blockedOrigins:[], audit:[] }`。runner 的初始化/复位 helper 必须写这一层封套（或打开同一 storageDomain 写入），不能把内层 state 当 JSON 根节点；每次 run 后检查日志无 `profile state unavailable; using memory only`，并读回确认 `global.siteGrants`/`global.audit` 持久化成功（否则 `infra_error`）。
-   - **startUrl / tab 生命周期（review #10）**：`setup.startUrl` 不是预建 Tab；runner 把 `Start URL: <url>\n\n` 作为同一 user prompt 的前缀（或多条 prompt 字段合成一条），让模型自己 `chrome_tabs create`/导航。`onTurnStopping` 会关闭未 mark 的自建 Tab（这是正常的，L3 不再读活页）；若 turn 没走到 `turn-stopping` 就被 300s SIGTERM，runner 用 trace 里本 run 的 `chrome_tabs create` tabId 记录 + macOS Chrome AppleScript 清理该 run 的自建 tab，若无法清理写 `cleanup_leak` 并在下一 run 的 preflight 失败。
+   - **startUrl / tab 生命周期（review #10）**：`setup.startUrl` 不是预建 Tab；runner 把 `Start URL: <url>\n\n` 作为同一 user prompt 的前缀（或多条 prompt 字段合成一条），让模型自己 `chrome_tabs create`/导航。`onTurnStopping` 会关闭未 mark 的自建 Tab（这是正常的，L3 不再读活页）；若 turn 没走到 `turn-stopping` 就被 300s SIGTERM，runner 用 trace 里本 run 的 `chrome_tabs create` tabId 记录 + macOS Chrome AppleScript 清理该 run 的自建 tab，若首次或重试清理失败，立即停批并保留首个 `.cleanup-leak.json`。后续 Agent 批次在 preflight 拦截，直至操作者核实已清理并移除标记。
 3. spawn headless；按 case `timeoutMs` 计（agent 300s、script 60s），超时先 SIGTERM，再记 `TIMEOUT`（按 04 口径算 fail）。只对 `infra_error` 允许 1 次重试，重试另记 attempt 并在 metadata 留父子关系。
 4. 进程结束后，从 `--json` 的 `session` / `final` 事件取 `sessionId`，按该 id 在 `$DSH_HOME/sessions/*/<sessionId>/session.v4.jsonl.zstd` 定位 trace（不靠猜 cwd slug）。**zstd 原始文件复制到 `raw/`** 后再解压解析；原文件丢失/解压失败 → `dataQualityGaps` + `infra_error`，不得把缺失指标当 0。
 5. `raw/audit.jsonl`：从 **eval profile 的精确 state 文件**（第 2 步的 hash 路径）`global.audit` 筛出本次 `sessionId` 且在 run 时间窗内的条目；同时保留 run 前的审计基线以便证明筛选未吞记录。
@@ -45,12 +47,14 @@
   - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。
   - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
   - URL/title 的 `stateEvidence` 取**最后一次成功 `chrome_snapshot` 或 `chrome_act` 的 meta**（seq 最大者）。`text_contains` 取最后一次成功 `chrome_snapshot` 的 content，且它必须晚于最后一次会让 ref 失效的 act（否则是过期证据）；没有合法证据 → fail。
+  - `wait.for` 执行中遇到未授权跳转时清除旧 URL、标题和快照。审计表明在派发前被拒时保留原页面证据。
+  - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
 
 ## L1 `kind:"script"`（review #10）
 
 - `run.mjs` 对 `kind:"script"` **不 spawn headless**、不读 session trace。case 的 `scriptFile` 指向一个 Node ESM test/脚本（可用 `@deepseek-ai/dsh` 的测试 helper 或在 Node 中 import 插件纯逻辑）；用 `ELECTRON_RUN_AS_NODE` 子进程运行，exit 0 = pass，否则 fail。
-- 结果写同形 `summary.json`：`layer: "L1"`、`outcome`、`durationMs`、`tokens: 0`、`sessionId: null`；不参与 LLM token/E2E 分位数，不计入 44-run 的 12 个 agent case 聚合。11 条 L1 script 各 1 次。
+- 13 条 L1 各运行 1 次，摘要保留 `layer: "L1"`、`outcome`、`tokens: 0`、`sessionId: null`。14 条 Agent 的 token 和 E2E 指标单独聚合。
 
 ## 产物布局
 
@@ -76,6 +80,6 @@ dsh-chrome/evals/reports/<label>.md
 - baseline 锁定（review #12）：`metadata.commit = git rev-parse HEAD` 且工作树必须 clean；baseline = review 修复完成后的 feature commit（不是 main 06b9de9）。baseline 之后改代码或数据 → 新 label / 重新 baseline，不能改旧报告。
 - 每次 run 的 metadata 必须能回查 caseId → sessionId → trace seq / audit callId；缺失数据用 null/n-a，不补零。
 
-## 不在本票范围
+## 复现入口
 
-- 具体 case 断言实现、`casesets/v2.json` 的 25 条内容（历史 v1 保留）和 `report.mjs` 聚合实现（后续实现步骤；本票只定契约）。
+- [v4 清单](casesets/v4.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。

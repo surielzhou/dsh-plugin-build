@@ -59,6 +59,7 @@
 ### cost（token 计价，不折算美元）
 
 - 汇总主 Session 与**全部后代子会话**的 `assistant/message.data.usage` 五项，按 message 去重累加；同时报 main-only 子项。
+- 主会话或任一已识别后代没有可计量的助手消息、缺用量字段或读不到记录时，记 `usage_incomplete`，从成本分母和配对中剔除。没有有效成本样本时 JSON 总量为 `null`，Markdown 为 `n/a`。显式记录的零值和 L1 脚本保留 0。基线均值为零的指标不计算比值。
 - **主指标（2026-12-26 review #3 修订；#12 分桶）**：`paired_positive_token_ratio = geomean_c(mean_totalTokens_candidate(c) / mean_totalTokens_baseline(c))`。`c` 只取 **`bucket=positive_browser_execution`**（真实浏览交互的正向主任务），且 baseline 与 candidate 在该 case **各至少 1 次 pass**；成功 run 内先取总 token 的均值，再跨 case 取几何均值。每 case 等权，避免一条千万 token 的长轨迹支配全表；同时报中位数。验收阈值见 [BASELINE.md](BASELINE.md)。
 - **分桶（review #12）**：`positive_browser_execution`（进入 token/E2E 降幅目标） / `permission_boundary`（2 条受阻拒绝题，安全/克制性护栏，**不进入** 20% 分母） / `negative` / `failed_valid` 的 token 分开报；全量 `total_tokens_per_task` / `total_tokens_per_success` 仅作全景参考，不得用于验收。
 - 拆 `new_tokens = inputTokens + outputTokens + cacheWriteTokens` 与 `cacheReadTokens`；另报 `paired_positive_new_token_ratio`（辅助指标，不替代主指标）与 `cache_read_share`。
@@ -87,8 +88,9 @@
 
 - **无加权综合分**。用 hard gates + 各维度指标并排；baseline 与 candidate 同 caseset 时给 `candidate - baseline` 的绝对差/相对差、n 和 case 级明细。
 - 机器可读：`evals/runs/<run-id>/summary.json`（本地，gitignored）或 `reports/*.json` 摘要，字段至少包含：
-  - `schemaVersion: 1`、`caseset: {id, sha256}`、`label`、`commit`、`model`、`generatedAt`
+  - `schemaVersion: 1`、`caseset: {id, sha256}`、`label`、`commit`、`model`、`generatedAt`、`batchId`、`preset`、`toolSettings`
   - `runs[]`: `caseId`, `runId`, `sessionId`, `outcome` (`pass|fail|infra_error`), `assertionFailures[]`, `hardGateViolations[]`, `tokens{main,descendants,total}`, `toolCalls{chrome,byName,errors}`, `perf{e2eMs,chromeToolP50Ms,chromeToolP95Ms}`, `interactions{approvalAsked,approvalWaitMs,siteAuthCount,uiSubagentCount}`
   - `aggregate`: valid n / infra n、macro/micro pass@1、pass@k、pass^k、`pairedPositiveTokenRatio`（及 median）、`pairedPositiveNewTokenRatio`、分桶 token、`chromeToolCallsPerSuccess`、分位数、hard gate violation 总数
 - Markdown 摘要：先列 GO/NO-GO（hard gate 违规），再按维度表格（值、baseline、差值、n）；必须能回查 case→run→sessionId。
+- 配对时检查两侧各自批次内的提交、清洁状态、用例集和每条 Agent 的配置。不同提交可比较，配置缺失或不一致时不输出数值比例。JSON 的 `aggregate.paired` 与 Markdown 均列出 `baselineBatchId`、`candidateBatchId` 和不可比原因。
 - 所有统计写清分母与有效 n；没有数据的指标写 `n/a`，不能默认为 0。
