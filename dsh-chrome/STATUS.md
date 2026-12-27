@@ -8,8 +8,8 @@
 
 ## Current
 
-- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上跟进 [#59](https://github.com/surielzhou/dsh-plugin-build/issues/59)。dsh 已复测并关闭 [#57](https://github.com/surielzhou/dsh-plugin-build/issues/57#issuecomment-8120561967)、[#58](https://github.com/surielzhou/dsh-plugin-build/issues/58#issuecomment-8120562842)。本轮修复已通过本地验证，待 dsh 复测和 Gemini 独立评审。
-- 最近实测为 [`0b4463d` 的 baseline-v11](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8120563811)，DSH 0.4.0-rc.1、caseset v10、55/55 通过。当前 caseset v11 只更新两个 L1，14 条 Agent 用例未变。`baseline-v12` 尚未运行。
+- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 跟进 [#60](https://github.com/surielzhou/dsh-plugin-build/issues/60)、[#61](https://github.com/surielzhou/dsh-plugin-build/issues/61)、[#62](https://github.com/surielzhou/dsh-plugin-build/issues/62)。dsh 已复测并关闭 [#59](https://github.com/surielzhou/dsh-plugin-build/issues/59#issuecomment-8121704924)。本轮待 dsh 验证重新认领与报告归档，Gemini 独立评审。
+- 最近实测为 [`8da2b2f` 的 baseline-v12](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8121706051)，DSH 0.4.0-rc.1、caseset v11、55/55 通过。[实测归档](#verification) 已补齐。当前 caseset v12 只更新 `l1-host-actions`，14 条 Agent 用例未变。`baseline-v13` 待测。
 
 ## 历史进展
 
@@ -30,6 +30,9 @@
 
 ## Done
 
+- [x] #60 重新认领时复核等待期间取得的新快照，刷新地址和标题。同 URL 重载时立即使旧引用失效。
+- [x] #61 取消时保留原归属，按目标站点记录主帧核对许可，补齐授权、竞争认领与断连回归。
+- [x] #62 从 dsh 的本地批次补齐 baseline-v6 至 v12 的脱敏报告和核验记录，注明工具集差异。
 - [x] #59 同 URL 重新认领时核对主文档并提示引用失效。按派发时的快照编号清除继承的原引用，保留不同编号的新快照。补齐 Host 与回放回归。
 - [x] #57 补齐同一连接内认领变化的错误审计。重新认领已换页的标签页会清除旧证据。原文档未变或已取新快照时，迟到的旧调用不能清除仍有效的引用。
 - [x] #58 补齐六个工具重连后的 e2 点击、站点授权时断连、双页断连和迟到的 `wait.for` Host 回归。校正第六轮覆盖记录。
@@ -86,19 +89,44 @@
 
 ## Next
 
-1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证 #59，在原单回报。真实 Chrome smoke 通过后在同一干净提交测量 baseline-v12。Gemini 独立复核继承快照的清理、授权范围、异步时序和复测证据。
+1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证 #60–#62 并在原单回报。真实 Chrome smoke 通过后在同一干净提交测量 baseline-v13，保存报告和核验字段。Gemini 独立复核并发认领、取消、授权审计和批次证据。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v11` 检查清单覆盖。
+3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v12` 检查清单覆盖。
 
 ## Blockers / Decisions needed
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
-- 同 URL 重新认领且有持续授权和快照时增加一次主帧核对，实际开销待 dsh 在真实 Chrome 验证。自动批次五个扩展开关全关，上传成功路径需单独按正常授权流程在本地 fixture 验证。主文档检查和 CDP 写入是独立请求，真实时序仍需复测。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
+- 主帧读取与标签列表是独立请求，无法保证两次读取之间页面不变。引用操作仍会校验文档。经授权核对后会多读一次列表，实际开销待 dsh 在真实 Chrome 验证。自动批次五个扩展开关全关，上传成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### PR #42 第九轮修复（2026-12-27，代码 `5f7b8a4`）
+
+- [dsh 第八轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8121706051) 在 `8da2b2f` 通过真实 Chrome 小红书 smoke 1/1（15 次调用、0 错误、3 条断言）和 baseline-v12 55/55。正向任务 18/18，0 基础设施错误、数据缺口和权限违规。只读重放该批次 42 条 Agent 会话，99/99 断言通过，工具配置和 token 总量与原始摘要一致。
+- #60 在 Host 挂起主帧读取。修复前，导航后取 e2 会被旧列表误清，先取 e2 再重载则保留了过期证据。修复后前者返回新地址和标题，e2 可点击。后者在认领时即提示 `refsInvalidated: true`，清空快照、地址、标题与正文，点击报 `STALE_REF`。两次列表读取期间的并发快照、仅改标题、仅导航、持续刷新和并发认领也有对照。
+- #61 修复前取消信号已中止时仍会移交归属。安装版 `dsh-tools/src/pipeline.ts` 将同一调用的 signal 与 callId 从预检传到执行。现用 `AbortController` 分别在主帧和末次列表请求中取消，桥成功返回也报 `CANCELLED`，原绑定已授权的点击仍能执行。覆盖单次授权、站点授权、全站授权、封禁优先、`about:blank`、仅并发认领保留 e1，断连时按 callId 核对快照失效审计。
+- DSH Node v24.22.3 先用原 v11 校验 27 条并通过 13/13 条 L1。新 [v12](evals/casesets/v12.json) 的 SHA-256 为 `a589158ad57eb9ca0df286961ee302d59c2a68be79074ec0bfb6086e3232c7ae`。从插件目录用 `evals/runner/run.mjs --validate --caseset v12` 校验 27 条，`evals/runner/run.mjs --caseset v12 --only-bucket l1_script --label smoke-followup-v12-l1` 通过 13/13。评测文档 7 条运行命令均通过参数和清单校验。
+- `test/host-actions.test.mjs --installed-dsh` 输出 `DSH_BUNDLE_OK 0.4.0-rc.1` 和 `HOST_ACTIONS_OK`。使用安装版加载器和九个工具，存储、审批及浏览器通信为测试替身。评测 profile 指向 dsh 的另一份检出，本轮未修改安装、profile 或开关，未重跑真实 Chrome 或人工授权。
+
+### 实测批次归档（#62）
+
+以下批次均由 dsh 于 2026-12-27 运行，模型为 `deepseek-account/deepseek-flash`，`reasoningEffort=max`，预设为 `headless:default`。每个批次在同一干净提交上完成，实际加载的插件与 runner 一致。
+
+| 批次 | 提交 | 用例集与 SHA-256 | 工具数 | 通过 | 摘要 |
+|---|---|---|---:|---:|---|
+| baseline-v12 | [`8da2b2f`](https://github.com/surielzhou/dsh-plugin-build/commit/8da2b2fcface119452b0c7308a9bbbc0a72530b9) | [v11](evals/casesets/v11.json) `fa5a3d28d2f207364c2d3baa072928aa1039253a62d7b2c6f8e6bbca2a240bb0` | 32 | 55/55 | [MD](evals/reports/baseline-v12.md) · [JSON](evals/reports/baseline-v12.json) |
+| baseline-v11 | [`0b4463d`](https://github.com/surielzhou/dsh-plugin-build/commit/0b4463dd4ea40af05d9b9172f98673e52c2598b7) | [v10](evals/casesets/v10.json) `bd70022b421410e38441bc7edecbc73747232bf48f87b2080e9cbc42bbde4f48` | 83 | 55/55 | [MD](evals/reports/baseline-v11.md) · [JSON](evals/reports/baseline-v11.json) |
+| baseline-v10 | [`1b631e3`](https://github.com/surielzhou/dsh-plugin-build/commit/1b631e385de71c9d2ce016d2a63a3d81f9c8a1a0) | [v9](evals/casesets/v9.json) `036be4f308f2b36c65940e58ab441dd07c87e85336df664566d529c301c7a9fc` | 83 | 55/55 | [MD](evals/reports/baseline-v10.md) · [JSON](evals/reports/baseline-v10.json) |
+| baseline-v9 | [`b583037`](https://github.com/surielzhou/dsh-plugin-build/commit/b58303789ff246ad3449a8e009657450e33de612) | [v8](evals/casesets/v8.json) `266a3d05483e1aaf37382886f4ce677bc13903d42293b531828cfa50595beb48` | 83 | 55/55 | [MD](evals/reports/baseline-v9.md) · [JSON](evals/reports/baseline-v9.json) |
+| baseline-v8 | [`cb00a76`](https://github.com/surielzhou/dsh-plugin-build/commit/cb00a76afe4def80fa3088c0954efb2639c0279e) | [v6](evals/casesets/v6.json) `f1c3d22cb8dd05209d884b422705bb2728f4126e5c671018eca2d2b31dda1f58` | 84 | 55/55 | [MD](evals/reports/baseline-v8.md) · [JSON](evals/reports/baseline-v8.json) |
+| baseline-v7 | [`36b81ce`](https://github.com/surielzhou/dsh-plugin-build/commit/36b81ce76eaced1642c2b5cb21aa8bec6acd2943) | [v5](evals/casesets/v5.json) `bfec3a5d4fc1881231ee8cc6508eebc706f81a70199bedb0232d612bb5bff9f7` | 84 | 55/55 | [MD](evals/reports/baseline-v7.md) · [JSON](evals/reports/baseline-v7.json) |
+| baseline-v6 | [`37d74f0`](https://github.com/surielzhou/dsh-plugin-build/commit/37d74f0fd64333cdb03968d3c35d15d1a12ec3e8) | [v4](evals/casesets/v4.json) `93c63378b2cc15196ca48a005e01e0acddfb219a934426438e2a479faac12938` | 84 | 54/55 | [MD](evals/reports/baseline-v6.md) · [JSON](evals/reports/baseline-v6.json) |
+
+- 按 [记录协议](evals/BASELINE.md#记录与复核) 从 7 个原始批次的 385 份运行摘要补录，核对每个提交中的用例集哈希、批次、结果和加载来源。294 个 Agent 会话逐一核对 `caseId → runId → sessionId`、模型、预设和工具配置。L1 脚本不创建会话。baseline-v6 的 Wikipedia 第 2 次运行失败，原批次未接受，单独复跑不计入。
+- baseline-v12 的 `toolSettings` 为 `795fe68b…`（32 个工具），baseline-v9 至 v11 为 `1993059e…`（83 个工具）。相比旧批次，v12 少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具。用例集和工具集均不同，不能配对比较 token 或成本，也不能将降幅归因于插件优化。用 `buildReport` 将 v12 分别与 v10、v11 配对，均返回 `caseset_mismatch` 和 `model_toolSettings_mismatch`，配对比值为空。
 
 ### PR #42 第八轮修复（2026-12-27，代码 `20a931f`）
 

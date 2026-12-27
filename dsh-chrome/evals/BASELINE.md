@@ -4,8 +4,9 @@
 
 ## Baseline 状态
 
-- 最近实测为 [`0b4463d` 的 baseline-v11](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8120563811)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v10 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,821,844 tokens，算术平均 156,769.11，几何平均 138,896.41，按用例等权的端到端耗时 p50 为 7,625.5 ms。原始运行保留在本地。
-- 当前用例集为 [v11](casesets/v11.json)，SHA-256 `fa5a3d28d2f207364c2d3baa072928aa1039253a62d7b2c6f8e6bbca2a240bb0`。相对 v10 只更新 `l1-host-actions` 与 `l1-eval-trace`，覆盖同 URL 重新认领、重载与旧调用清理继承快照。14 条 Agent 用例未变。**baseline-v12 待 dsh 实测**。配对比较须使用相同清单。要复现 v10，请在 `0b4463d` 运行。
+- 最近实测为 [`8da2b2f` 的 baseline-v12](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8121706051)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v11 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,104,901 tokens，算术平均 116,938.94，几何平均 103,784.78，按用例等权的端到端耗时 p50 为 7,552 ms。见 [Markdown](reports/baseline-v12.md) 和 [JSON](reports/baseline-v12.json)。
+- baseline-v12 的 `toolSettings` 为 `795fe68b…`（32 个工具），baseline-v9 至 v11 为 `1993059e…`（83 个工具）。相比旧批次，v12 少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具。用例集和工具集均不同，不能配对比较 token 或成本，也不能将降幅归因于插件优化。
+- 当前用例集为 [v12](casesets/v12.json)，SHA-256 `a589158ad57eb9ca0df286961ee302d59c2a68be79074ec0bfb6086e3232c7ae`。相对 v11 只更新 `l1-host-actions`，覆盖重新认领过程中的页面变化、取消和授权审计。14 条 Agent 用例未变。**baseline-v13 待 dsh 实测**。复现 v11 请使用 `8da2b2f`。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
@@ -43,7 +44,7 @@
 
 ## 未接受的 baseline-v6（`37d74f0` / caseset v4）
 
-[dsh 复测报告](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8113814259) 记录了批次 `baseline-v6__2026-12-27T06-07-28-213Z__96156`，共 54/55 通过，0 infra_error，0 缺口，四类 hard gate 均为 0。Wikipedia 第 2 轮最后一次 AX 快照只有目录和页头，缺少正文证据。单例另跑 3/3 通过，保持原批次结果，不拼接、不回填。
+[dsh 复测报告](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8113814259) 记录了批次 `baseline-v6__2026-12-27T06-07-28-213Z__96156`，共 54/55 通过，0 infra_error，0 缺口，四类 hard gate 均为 0。Wikipedia 第 2 轮最后一次 AX 快照只有目录和页头，缺少正文证据。单例另跑 3/3 通过，[原批次报告](reports/baseline-v6.md)保留失败结果，不拼接、不回填。
 
 ## 历史基线实测（2026-12-27，commit `c87efec` / caseset v3，`baseline-v5`）
 
@@ -59,4 +60,5 @@
 
 - baseline 与 candidate 的摘要分别放 `evals/reports/`（`*.json` + `*.md`），raw trace / 截图在 `evals/runs/`（本地 gitignored）。
 - 由插件主 dsh 会话运行并生成报告；另一个 Agent 按 review issue / 评审流程复核摘要与数据一致性。报告必须能回到 case → run → sessionId。
-- baseline 的提交、caseset hash、模型、日期与报告链接记入 `STATUS.md` 的 Verification；在任何优化实现前先锁定。
+- 把提交号、用例集 SHA-256、模型、日期与同一批次的两份报告链接写入 [STATUS.md 的 Verification](../STATUS.md#verification)，在任何优化实现前锁定。工具配置变化时在报告中记录 `toolSettings` 和可比性结论。PR 评论保留复测现场，报告与记录随分支提交。
+- 本轮按原始 `batchId` 补录 baseline-v6 至 v12。归档日期见 `generatedAt`，实际运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。

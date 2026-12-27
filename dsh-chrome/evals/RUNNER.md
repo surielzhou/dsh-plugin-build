@@ -15,10 +15,10 @@
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 从 `dsh-chrome/` 运行。当前用例集为 v11，`baseline-v12` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
-  - `run.mjs --caseset v11 --label baseline-v12 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v11 --label smoke-xhs-v11 --require-clean` 单独检查小红书用例，结果不计分。
-  - `report.mjs --label baseline-v12` 生成新基线报告。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v12` 配对。
+- 从 `dsh-chrome/` 运行。当前用例集为 v12，`baseline-v13` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
+  - `run.mjs --caseset v12 --label baseline-v13 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v12 --label smoke-xhs-v12 --require-clean` 单独检查小红书用例，结果不计分。
+  - `report.mjs --label baseline-v13` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v13` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -45,13 +45,14 @@
 - run 结束后**不再读活页面**（`onTurnStopping` + headless exit 都会结束它）。断言只用已冻结的浏览器证据做确定性比较。DSH `session.v4` 的 `tool/result` 记录里，模型可见文本在 `data.message.content`；**结构化证据在 `data.meta`（来自工具 `output.presentationMeta`，不发给模型、零 token）**。
   - `chrome_snapshot` meta：`tabId / url / title / mode / truncated / truncatedBy (nodes|chars|null) / elementCount / snapshotId`；`text_contains` 用该结果的 `data.message.content` 文本。
   - `chrome_act` meta（**动作完成后的最新 url/title**）：`tabId / action / url / title / refsInvalidated`，用于 flow / URL / title 断言。
-  - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。成功的 `close` 和 `release` 返回实际目标 `tabId`，省略参数时也能定位。 重新认领时若 URL 已变、同 URL 发生重载或无法核实原文档，`claim` 的元数据含 `tab.tabId` 和 `refsInvalidated: true`，直接清除该页旧证据。
+  - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。成功的 `close` 和 `release` 返回实际目标 `tabId`，省略参数时也能定位。重新认领时以最后核对的快照为准。若相对这份快照 URL 已变、同 URL 发生重载或无法核实当前文档，`claim` 的元数据含 `tab.tabId` 和 `refsInvalidated: true`，直接清除该页旧证据。
   - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
   - 以结果的 `seq` 为序，最后一次成功的 `chrome_snapshot` 或 `chrome_act` 选定断言页和 URL、标题。`text_contains` 只使用同页最新有效快照，不能借用其他页的正文。当前页失效后不回退到其他页。成功的 eval、CDP、上传、关闭、释放以及标记 `refsInvalidated` 的动作只清理其目标页。动作返回的新状态仍可断言。
   - 在同一会话内按结果顺序检查 Host 审计的 `connectionEpoch`。收到 `connectionLost: true` 时丢弃该连接上全部页面和标签页列表的证据。如果断连发生在两次调用之间，下一条包含更高编号的审计也会清除旧证据。迟到的旧连接结果仍参与错误计数，不能改写新连接的页面。历史记录缺少编号时沿用按标签页处理的规则，不能仅凭 `TAB_NOT_OWNED` 或 `CONNECTION_LOST` 推断断连。
   - 按 `meta.tabId`、`meta.tab.tabId`、同一调用审计的 `tabId`、显式参数 `tabId` 的顺序确定目标。旧记录都缺失时沿用最近的断言页。成功调用也处理预检发现的失效，先清除该页旧证据，再读本次结果。换页后的截图不会沿用旧快照，新快照可立即生效。
   - 绑定未变的 `wait.for` 派发后失败时，trace 缺少完成后的页面证据，清除旧 URL、标题和快照。未断连也未换页时，预检授权拒绝保留原证据。Host 另行核对文档，超时时仅在加载标识和 URL 均未变的情况下保留可用引用。
   - 同一连接内，旧调用绑定的标签页被释放或重新认领时，Host 在原 `callId` 记录 `claimChanged: true`。回放以最后一条带此标记的审计为准。若执行中的旧请求使继承的同一份快照失效，`snapshotInvalidated: true` 会清空该页旧 URL、标题和正文。文档已核实且旧请求不影响它，或已取得新编号快照时，迟到的错误只计数，不清除当前快照。
+  - 认领核对期间若快照发生变化，Host 会重新核对，最多三轮。`tabs.claim.verify` 记录每次核对许可。`CANCELLED` 或持续变化导致的 `ACTION_FAILED` 不移交归属，回放不得仅凭这两个错误清除快照。
   - 其他失败按同一会话的 `callId` 检查 Host 审计。有 `snapshotInvalidated: true` 就清除该页旧 URL、标题和正文，包括没有错误码的情况。预检拒绝记 `deny`，执行中发现绑定变化、失效或过期引用时记 `error` 并保留原错误码。没有失效证据的引用笔误或过期编号不影响当前快照。
   - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。带查询词的 AX 标题可以以日期结尾，单独的作者日期行不作为结果。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
@@ -87,4 +88,4 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 复现入口
 
-- [v11 清单](casesets/v11.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。
+- [v12 清单](casesets/v12.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。
