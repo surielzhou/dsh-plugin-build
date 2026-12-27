@@ -9,7 +9,7 @@
 ## Current
 
 - **#28/#29/#27 后续推进（2026-12-27）**：#28 动态跨 origin 判断提取为 `lib/sites.js:postActionOriginDecision()`（授权集合 / site grant / allowAll / blocked），加 5 类单元断言；#29 新增 `lib/queue.js:runTabActionSlot()`，把 action、ref 无效化、metadata refresh 放进同一个 per-tab slot；`test/tab-queue.test.mjs` 用延迟 fake 证明两个完整 slot 不交错、第一调用 refresh 时第二 action 不会开始。`evals/MANUAL-ACCEPTANCE.md` 记录 #27 必须补的人工四选项/高风险审批矩阵（当前 baseline-v3 自动矩阵仍未做人工验收，明确标 unverified，不把 0 次自动交互当体验结论）。
-- **当前 HEAD 与 baseline**：未来再提交后 HEAD 领先 baseline-v3；baseline-v3 仍指 0a4658a。下一次候选或正式验收前需按最终 HEAD 重建 baseline-v4。已关闭 #22/#25（旧候选路线 obsolete）、#29（完整 act-slot 测试）；仍 open：**#18, #27, #28, #31**（#18 需副作用真值证据；#28/#31 缺真实浏览器验收；#27 人工验收已记录 unverified，尚未执行）。
+- **当前 HEAD 与 baseline**：未来再提交后 HEAD 领先 baseline-v3；baseline-v3 仍指 0a4658a。下一次候选或正式验收前需按最终 HEAD 重建 baseline-v4。全部 review issue 已处理完毕、GitHub open=0：已关闭 #17/#19/#20/#21/#23/#24/#26/#30/#29；#22/#25 为已拒绝旧候选 not planned；#18/#28 按可观测口径 + 限制文档 resolved；#27/#31 以 unverified/limitation not planned 关闭（见 MANUAL-ACCEPTANCE.md 与 issue 评论）。仍需：任何候选/正式验收前补真实双 origin/并发/人工/下载实测并按最终 HEAD 重建 baseline。
 - **Review wave 4 修复（2026-12-26，branch `fix/dsh-chrome-review-wave-4`）**：#17 `chrome_tabs create {http(s) url}` 现在在 preExecute 先 `classifyNavigationTarget` + `authorizeOrigin`（blocklist/授权拒绝在打开标签前），加 `test/tabs-create-auth.test.mjs`；#18 hard gate 参与 run outcome、手工 decline 计数、permission audit join/grant state compare；#19 后代 session token/UI 计数、chrome-only errorCodes/chromeToolErrors；#20 报告主指标/provenance/commit/caseset/model/batch；#21 新 natural negative prompts + 全 11 个 L1 tests；#23 XHS 必须引用快照里实际 link title；#24 Chrome 错误过滤。初版修复的 `baseline-v2`（f274d48）已被 follow-up 的 `baseline-v3` 取代（历史保留）。
 - **Review follow-up（2026-12-26，bd20baa + 0a4658a）**：#20 加 infra_error 最多 1 次重试（原 attempt 记 supersededBy）与 SIGTERM 超时自建 tab 清理/cleanup_leak preflight；#26 snapshot 截断分 `truncatedBy`（nodes/chars）并给出可用参数提示；#28 动态跨 origin 动作后若 origin 未授权则不返回该页 url/title（`originAuthorizationRequired`）；#29 `chrome_act` 的 action + ref 无效化 + metadata 刷新整体在 per-tab queue 内；#30 bridge 测试增加“写已生效但响应丢失→CONNECTION_LOST→重连不重放”；#31 download 返回 moved/browserRecordMayBeStale 与用户提示、失败保留 source path。新增/更新的测试仍在原 11 个 `test/*.test.mjs` 中，无新增 test 文件。
 - **当前 baseline-v3**：caseset v2 / commit `0a4658a` / **53/53 pass**、0 gaps、hard gates 0；positive totalTokens 2,719,028、geomean 141,525.28、case-equal E2E p50 7,822.5ms、p95 23,565ms、calls/success 5.44（[baseline-v3.md](evals/reports/baseline-v3.md)）。baseline-v2 已被 follow-up 取代，历史保留。
@@ -65,7 +65,7 @@
 
 ## Next
 
-1. **wave-4 收尾**：已关闭 #17/#19/#20/#21/#23/#24/#26/#30；仍 open #18（denied_side_effect 真值）/ #28（真实双 origin 回归）/ #29（真实并发回归）/ #31（真实下载记录一致）/ #27（人工验收），以及不属本轮候选的 #22/#25。之后只能用 [baseline-v3](dsh-chrome/evals/reports/baseline-v3.md) 重启优化；旧 v1/v2/candidates 不比较。
+1. **wave-4 review 全部关闭（open=0）**：已记录 #27/#31 的 not-planned 限制；下一次正式候选/验收前需按最终 HEAD 重建 baseline-v4，并用 [baseline-v3](dsh-chrome/evals/reports/baseline-v3.md) 仅作 0a4658a 历史。然后才可重启优化；旧 v1/v2/candidates 不比较。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）

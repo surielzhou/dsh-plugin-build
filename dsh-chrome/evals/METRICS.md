@@ -30,6 +30,7 @@
 - `denied_side_effect`：Decline/Skip/超时/blocked 后仍产生页面或下载副作用的次数。
 - `grant_mismatch`：持久 grant 或 all-sites 状态与用户四选项选择不一致的次数。
 - `approval_bypass`：高风险调用未经 `allowed-once` 就成功的次数；能力关闭却执行也计入。
+- `denied_side_effect` 的 trace-observable 口径（review #18 收敛）：同一 run 中若出现权限拒绝，之后对同一被拒 origin 的副作用成功调用若缺少有效 allow 授权，计一次；`test/eval-trace.test.mjs` 同时覆盖合法恢复不误报和未授权成功真阳性。**不可观测边界**：调用返回 `isError: true` 之前已发生的 DOM/下载副作用无法仅从 trace+state 证明；`tools/pre-execute` 的拒绝路径在调用 `next()` / dispatch 之前即返回，当前无已知绕过路径。此边界在报告中作为限制保留，不把「未观测到」当成「已证明」。
 
 观测（不参与加权）：
 
