@@ -177,12 +177,19 @@ function normalizedUrl(raw) {
   }
 }
 
-async function waitForNavigation(call, before, expectedUrl, timeoutMs, signal) {
+async function waitForNavigation(call, before, expectedUrl, timeoutMs, signal, isUrlAuthorized) {
   const start = Date.now();
   await delay(120, signal);
   while (Date.now() - start < timeoutMs) {
     if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Chrome action was cancelled');
     const frame = await rootFrame(call);
+    // A redirect can leave the approved site. Let the Host refresh and
+    // redact the destination without evaluating JavaScript there.
+    if (isUrlAuthorized && !isUrlAuthorized(frame.url)) {
+      if (frame.url && frame.url !== before.url) return {};
+      await delay(150, signal);
+      continue;
+    }
     const state = await documentState(call);
     if (state && state.ready === 'complete') {
       const loaderChanged = Boolean(before.loaderId && frame.loaderId && frame.loaderId !== before.loaderId);
@@ -197,11 +204,12 @@ async function waitForNavigation(call, before, expectedUrl, timeoutMs, signal) {
 }
 
 /** After a click/key that may navigate, give the browser a moment and wait for a new document. */
-async function settleAfterAction(call, before, timeoutMs, signal) {
+async function settleAfterAction(call, before, timeoutMs, signal, isUrlAuthorized) {
   await delay(250, signal);
   const start = Date.now();
   while (Date.now() - start < Math.min(timeoutMs, 15000)) {
     const frame = await rootFrame(call);
+    if (isUrlAuthorized && !isUrlAuthorized(frame.url)) return null;
     const state = await documentState(call);
     const loaderChanged = Boolean(before.loaderId && frame.loaderId && frame.loaderId !== before.loaderId);
     if (!loaderChanged) return state || null;
@@ -297,8 +305,9 @@ export async function inspectClickDestination(options) {
  * current document before each ref-dependent dispatch.
  */
 export async function runChromeAct(options) {
-  const { action, args, refs, timeouts, signal, isUrlAuthorized = null, checkRef } = options;
+  const { action, args, refs, timeouts, signal, isUrlAuthorized, checkRef, checkPage, checkTarget } = options;
   const { call, refCall } = await attachPage(options);
+  const currentPage = checkPage ?? (() => rootFrame(call));
 
   if (action === 'navigate') {
     const url = typeof args.url === 'string' ? args.url.trim() : '';
@@ -312,28 +321,31 @@ export async function runChromeAct(options) {
       }
     }
     const before = await rootFrame(call);
+    checkTarget?.(url);
     const result = await call('Page.navigate', { url });
     if (result?.errorText) throw new ChromeBridgeError('NAVIGATION_FAILED', `Navigation failed: ${result.errorText}`);
-    const after = await waitForNavigation(call, before, url, timeouts.navigationMs, signal);
+    const after = await waitForNavigation(call, before, url, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
 
   if (action === 'back' || action === 'forward') {
+    await checkPage?.();
     const history = await call('Page.getNavigationHistory', {});
     const entries = Array.isArray(history?.entries) ? history.entries : [];
     const index = Number.isInteger(history?.currentIndex) ? history.currentIndex : entries.length - 1;
     const destination = entries[index + (action === 'back' ? -1 : 1)];
     if (!destination) throw new ChromeBridgeError('INVALID_ACTION', `No ${action} history entry is available.`);
-    const before = await rootFrame(call);
+    const before = await currentPage();
+    checkTarget?.(destination.url);
     await call('Page.navigateToHistoryEntry', { entryId: destination.id });
-    const after = await waitForNavigation(call, before, destination.url, timeouts.navigationMs, signal);
+    const after = await waitForNavigation(call, before, destination.url, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
 
   if (action === 'reload') {
-    const before = await rootFrame(call);
+    const before = await currentPage();
     await call('Page.reload', { ignoreCache: false });
-    const after = await waitForNavigation(call, before, null, timeouts.navigationMs, signal);
+    const after = await waitForNavigation(call, before, null, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
 
@@ -379,7 +391,7 @@ export async function runChromeAct(options) {
       await refCall('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button, buttons: buttonsBit, clickCount: count, modifiers: mask });
       await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: count, modifiers: mask });
     }
-    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal);
+    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, button, clickCount, url: state?.url, title: state?.title };
   }
 
@@ -424,7 +436,7 @@ export async function runChromeAct(options) {
       // Focus and change handlers may have navigated before text insertion.
       await refCall('Input.insertText', { text });
     }
-    await settleAfterAction(call, before, 3000, signal);
+    await settleAfterAction(call, before, 3000, signal, isUrlAuthorized);
     return { ok: true, action, typed: text.length, cleared: args.clear === true };
   }
 
@@ -463,6 +475,7 @@ export async function runChromeAct(options) {
     }
     if (dx !== 0 || dy !== 0 || typeof args.ref !== 'string' || args.ref.length === 0) {
       const scrollY = dx === 0 && dy === 0 ? 600 : dy;
+      if (!checkRef) await checkPage?.();
       const payload = await refCall('Runtime.evaluate', {
         expression: `(() => { const before = { x: window.scrollX, y: window.scrollY }; window.scrollBy(${dx}, ${scrollY}); return { before, after: { x: window.scrollX, y: window.scrollY } }; })()`,
         returnByValue: true,
@@ -474,7 +487,7 @@ export async function runChromeAct(options) {
 
   if (action === 'key') {
     const descriptor = keyDescriptor(args.key, args.modifiers);
-    const before = await rootFrame(call);
+    const before = await currentPage();
     const base = {
       modifiers: descriptor.mask,
       key: descriptor.key,
@@ -488,7 +501,7 @@ export async function runChromeAct(options) {
       await call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
     }
     await call('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal);
+    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, key: descriptor.key, url: state?.url, title: state?.title };
   }
 
@@ -506,15 +519,22 @@ export async function runChromeAct(options) {
     const started = Date.now();
     const timeout = requestedMs === undefined ? 5000 : Math.round(requestedMs);
     while (Date.now() - started <= timeout) {
+      await checkPage?.();
       const href = await documentHref(call);
       if (href && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(href)) {
         throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
       }
+      await checkPage?.();
       const state = await documentState(call);
       if (state?.url && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(state.url)) {
         throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
       }
-      if (state && (String(state.title || '').includes(needle) || String(await callOnPageText(call)).includes(needle))) {
+      let matched = state && String(state.title || '').includes(needle);
+      if (state && !matched) {
+        await checkPage?.();
+        matched = String(await callOnPageText(call)).includes(needle);
+      }
+      if (matched) {
         return { ok: true, action, matched: true, waitedMs: Date.now() - started };
       }
       await delay(200, signal);

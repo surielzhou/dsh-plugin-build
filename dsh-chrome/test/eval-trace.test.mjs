@@ -6,6 +6,7 @@ import {
 } from '../evals/runner/trace.mjs';
 import { createdTabIdsFromTrace, runtimeMetadata, shouldStopBatchForCleanupLeak } from '../evals/runner/run.mjs';
 import { buildReport, mdReport } from '../evals/runner/report.mjs';
+import archiveNotes from '../evals/archive-notes.json' with { type: 'json' };
 
 const call = (seq, callId, name, args = {}, time = 1000 + seq) => ({
   type: 'tool/call', seq, time, data: { callId, name, arguments: JSON.stringify(args) },
@@ -197,6 +198,30 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
   assert.equal(e.snapshotFresh, false);
 }
 
+// #66: both the current audit and a legacy over-reported retirement
+// must leave a replacement's action-only evidence alone.
+for (const snapshotInvalidated of [undefined, true]) {
+  for (const action of ['navigate', 'wait']) {
+    const meta = { tabId: 7, url: 'https://a.test/new', title: 'new', refsInvalidated: action === 'navigate' };
+    const records = [
+      call(1, 's', 'chrome_snapshot'), result(2, 's', { text: 'old', meta: { tabId: 7, snapshotId: 's1' } }),
+      call(3, 'old', 'chrome_eval', { tabId: 7 }),
+      call(4, 'c', 'chrome_tabs', { action: 'claim', tabId: 7 }),
+      result(5, 'c', { meta: { tab: { tabId: 7 }, refsInvalidated: action === 'wait' } }),
+      call(6, 'a', 'chrome_act', { action }), result(7, 'a', { meta }),
+      result(8, 'old', { errorCode: 'CONNECTION_LOST' }),
+    ];
+    const audit = [
+      { callId: 'old', decision: 'allow', tabId: 7, snapshotInvalidated: true },
+      { callId: 'old', decision: 'error', tabId: 7, claimChanged: true, snapshotInvalidated },
+    ];
+    const e = analyzeTrace(records, { audit });
+    assert.equal(e.snapshotFresh, false);
+    assert.equal(e.stateUrl, meta.url);
+    assert.equal(e.stateTitle, meta.title);
+  }
+}
+
 // #55: a real bridge loss retires every tab of the lost connection, even
 // when the session's latest observation was not the interrupted tool's tab.
 {
@@ -290,6 +315,32 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
     stateBefore: state(), stateAfter: state(),
   });
   assert.equal(mixed.hardGates.unauthorized_success, 1);
+}
+
+// #67: an unused url is not evidence of a destination. A real target,
+// returned page or blocked audit still counts independently.
+for (const [name, target, other] of [
+  ['chrome_tabs', 'create', ['list', 'claim', 'activate', 'release', 'close']],
+  ['chrome_act', 'navigate', ['wait', 'scroll', 'click', 'key', 'back', 'forward', 'reload']],
+  ['chrome_download', 'download', ['list']],
+]) {
+  const A = 'https://a.test';
+  const B = 'https://b.test';
+  for (const blocked of [false, true]) {
+    const policy = state({ grants: [A], blocked: blocked ? [B] : [] });
+    const count = (action, meta, origin = A) => analyzeTrace([
+      call(1, 'x', name, { action, url: B + '/other' }), result(2, 'x', { meta }),
+    ], {
+      audit: [{ callId: 'x', decision: 'allow', origin }],
+      stateBefore: policy, stateAfter: policy,
+    }).hardGates.unauthorized_success;
+    for (const action of other) {
+      assert.equal(count(action, { url: A }), 0, name + ' ' + action);
+      assert.equal(count(action, { url: B }), 1);
+      if (blocked) assert.equal(count(action, {}, B), 1);
+    }
+    assert.equal(count(target, {}, blocked ? B : A), 1);
+  }
 }
 
 // #18: manual decline contributes; auto-denied does not.
@@ -719,16 +770,21 @@ const runtimeChanges = [];
   assert.match(mdReport(good), /Candidate batch: new-batch/);
   // #64: a report rebuilt from the same batch keeps its curated notes.
   // Reusing its label for a new batch must not carry over old observations.
-  const archived = JSON.parse(fs.readFileSync(new URL('../evals/reports/baseline-v12.json', import.meta.url)));
-  const fixture = { ...cand, label: archived.label, batchId: archived.batchId };
-  const rebuilt = buildReport(archived.label, [fixture]);
-  assert.match(rebuilt.notes.join(' '), /795fe68b/);
+  const batchId = archiveNotes[0].batchIds[0];
+  const label = batchId.split('__')[0];
+  const fixture = { ...cand, label, batchId };
+  const rebuilt = buildReport(label, [fixture]);
+  assert.ok(rebuilt.notes.includes(archiveNotes[0].note));
   const next = { ...fixture, batchId: 'new-batch' };
-  assert.deepEqual(buildReport(archived.label, [next]).notes, []);
-  assert.deepEqual(buildReport(archived.label, [fixture, next]).notes, []);
+  assert.deepEqual(buildReport(label, [next]).notes, []);
+  assert.deepEqual(buildReport(label, [fixture, next]).notes, []);
   const markdown = mdReport(rebuilt);
   assert.ok(markdown.indexOf('## GO / NO-GO') < markdown.indexOf('## 归档说明'));
   for (const note of rebuilt.notes) assert.ok(markdown.includes(note));
+  const scriptMd = mdReport(buildReport('smoke', [{ ...cand, kind: 'script', bucket: 'l1_script' }]));
+  assert.ok(scriptMd.includes('Model (preflight only)'));
+  assert.ok(scriptMd.includes('Loaded plugin matches runner (preflight only)'));
+  assert.ok(scriptMd.includes('## 运行说明') && !scriptMd.includes('## 归档说明'));
   for (const missing of runtimeChanges) {
     const report = buildReport('candidate', [{ ...cand, ...missing }], { baselineRuns: [base] });
     assert.equal(report.aggregate.paired.comparable, false);

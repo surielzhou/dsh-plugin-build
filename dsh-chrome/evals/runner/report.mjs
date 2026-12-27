@@ -430,6 +430,11 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
 
 export function mdReport(report) {
   const a = report.aggregate;
+  const scriptOnly = report.runs.length > 0 && report.runs.every(r => r.kind === 'script');
+  const source = scriptOnly ? ' (preflight only)' : '';
+  const curated = new Set(archiveNotes.filter(n => n.batchIds.includes(report.batchId)).map(n => n.note));
+  const notes = report.notes ?? [];
+  const section = (heading, items) => items.length ? [heading, '', ...items.flatMap(note => [note, ''])] : [];
   const lines = [
     `# dsh-chrome eval report — ${report.label}`,
     '',
@@ -437,17 +442,18 @@ export function mdReport(report) {
     `Batch: ${report.batchId ?? 'n/a'}`,
     `Commit: ${report.commit ?? 'n/a'} (gitClean: ${report.gitClean ?? 'n/a'})`,
     `Caseset: ${report.caseset?.id ?? 'n/a'} sha256=${report.caseset?.sha256 ?? 'n/a'}`,
-    `Model: ${report.model ? JSON.stringify(report.model) : 'n/a'}`,
+    `Model${source}: ${report.model ? JSON.stringify(report.model) : 'n/a'}`,
     `Agent preset: ${report.preset ?? 'n/a'}`,
     `Tool settings SHA-256: ${typeof report.toolSettings === 'string' ? report.toolSettings : 'n/a'}`,
-    `Loaded plugin matches runner: ${report.provenance?.loadedPluginMatchesRunner ?? 'n/a'}; loaded plugin commit: ${report.provenance?.loadedPluginCommit ?? 'n/a'}`,
+    `Loaded plugin matches runner${source}: ${report.provenance?.loadedPluginMatchesRunner ?? 'n/a'}; loaded plugin commit${source}: ${report.provenance?.loadedPluginCommit ?? 'n/a'}`,
     '',
     '## GO / NO-GO — permission hard gates',
     '',
     `Runs with hard-gate violations: **${report.hardGateViolationRuns}**`,
     ...Object.entries(report.hardGates).map(([k, v]) => `- ${k}: ${v}`),
     '',
-    ...(report.notes?.length ? ['## 归档说明', '', ...report.notes.flatMap(note => [note, ''])] : []),
+    ...section('## 归档说明', notes.filter(note => curated.has(note))),
+    ...section('## 运行说明', notes.filter(note => !curated.has(note))),
     '## Outcomes',
     '',
     `Runs: ${report.runsCount} — pass ${report.outcomes.pass}, fail ${report.outcomes.fail}, infra_error ${report.outcomes.infra_error}`,

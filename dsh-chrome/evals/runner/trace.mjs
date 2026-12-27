@@ -186,6 +186,7 @@ export function analyzeTrace(records, options = {}) {
   let currentEpoch = 0;
   let evidenceTab = null;
   let lastState = null;
+  let lastStateSeq = -1;
   let lastTabsList = null;
 
   function invalidateTab(tabId) {
@@ -230,11 +231,19 @@ export function analyzeTrace(records, options = {}) {
     // so prefer explicit arguments before falling back to the last page.
     const target = meta?.tabId ?? meta?.tab?.tabId ?? callAudit.find(a => Number.isInteger(a.tabId))?.tabId ?? call.args?.tabId;
     const tabId = target == null ? evidenceTab : String(target);
-    // Preflight can discover a navigation. If the claim changed later, only
-    // the final audit can say whether a replacement snapshot survived.
+    // A late error can retire inherited refs, never an action-only result
+    // of the new claim. A preflight retirement applies to older refs only.
     const claimChangeAudit = callAudit.findLast(a => a.claimChanged === true);
-    const invalidated = claimChangeAudit ? claimChangeAudit.snapshotInvalidated : callAudit.some(a => a.snapshotInvalidated === true);
-    if (invalidated) invalidateTab(tabId);
+    const invalidated = callAudit.some(a => a.snapshotInvalidated === true);
+    if (!claimChangeAudit) {
+      if (invalidated) invalidateTab(tabId);
+    } else if (snapshots.get(tabId)) {
+      if (claimChangeAudit.snapshotInvalidated) invalidateTab(tabId);
+      else if (invalidated && snapshots.get(tabId).seq < call.seq) {
+        snapshots.set(tabId, null);
+        if (tabId === evidenceTab && lastStateSeq < call.seq) lastState = null;
+      }
+    }
     if (message?.isError) {
       // A late wait on a replaced claim says nothing about the new one.
       const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
@@ -252,8 +261,9 @@ export function analyzeTrace(records, options = {}) {
       evidenceTab = tabId;
       if (meta?.refsInvalidated || meta?.originAuthorizationRequired) invalidateTab(tabId);
       lastState = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
+      lastStateSeq = result.seq;
       if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
-        snapshots.set(tabId, { text: textOf(message), meta: meta ?? null });
+        snapshots.set(tabId, { seq: result.seq, text: textOf(message), meta: meta ?? null });
       }
     }
   }
@@ -351,8 +361,10 @@ export function analyzeTrace(records, options = {}) {
     // Only create navigates. Claim/activate merely return the existing tab.
     const tabMetaOrigin = call.name === 'chrome_tabs' && call.args?.action === 'create'
       ? originFromUrl(result.data?.meta?.tab?.url) : null;
-    const argOrigin = ['chrome_tabs', 'chrome_act', 'chrome_download'].includes(String(call.name))
-      ? originFromUrl(call.args?.url) : null;
+    const usesUrl = (call.name === 'chrome_tabs' && call.args?.action === 'create')
+      || (call.name === 'chrome_act' && call.args?.action === 'navigate')
+      || (call.name === 'chrome_download' && call.args?.action === 'download');
+    const argOrigin = usesUrl ? originFromUrl(call.args.url) : null;
     const origins = [...new Set([
       ...callAudit.map((a) => a.origin).filter((x) => typeof x === 'string' && x.length > 0),
       ...(metaOrigin ? [metaOrigin] : []),

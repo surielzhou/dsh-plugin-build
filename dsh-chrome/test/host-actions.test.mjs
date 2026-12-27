@@ -63,7 +63,8 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
   const noop = () => {};
   let runSitesCommand;
   const commands = { register({ handler }) { runSitesCommand = rawInput => handler({ rawInput }); return noop; } };
-  const services = { commands, storageDomain, userQuestions, approval: { request: approve } };
+  const attachments = { async saveImage() { page.images++; return { id: 'fixture' }; } };
+  const services = { commands, storageDomain, userQuestions, approval: { request: approve }, attachments };
   let guard;
   apply({
     get: key => services[key] ?? null,
@@ -81,7 +82,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     'chrome_screenshot', 'chrome_snapshot', 'chrome_tabs', 'chrome_upload',
   ]);
   const tab = { tabId, url: initialUrl, title: 'initial' };
-  const page = { tabs: [tab], loaderId: 'initial', requests: [] };
+  const page = { tabs: [tab], loaderId: 'initial', requests: [], images: 0 };
   bridge.getCapabilities = () => ({ upload, eval: highRisk, cdp: highRisk });
   bridge.request = async (method, params) => {
     const step = params.method ?? method;
@@ -93,7 +94,19 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
       case 'tabs.list': return { tabs: page.tabs.map(t => ({ ...t })) };
       case 'Accessibility.getFullAXTree':
         return { result: { nodes: [{ nodeId: 'n', role: { value: 'button' }, name: { value: 'Go' }, backendDOMNodeId: 42 }] } };
-      case 'Page.getFrameTree': return { result: { frameTree: { frame: { url: target.url, loaderId: page.loaderId } } } };
+      case 'Page.getFrameTree': return { result: { frameTree: { frame: { url: page.frameUrl ?? target.url, loaderId: page.loaderId } } } };
+      case 'Page.getNavigationHistory': return { result: { currentIndex: 1, entries: [
+        { id: 1, url: page.historyUrl ?? A + '/back' }, { id: 2, url: target.url },
+        { id: 3, url: page.historyUrl ?? A + '/forward' },
+      ] } };
+      case 'Page.navigateToHistoryEntry':
+        target.url = page.historyUrl ?? A + (params.params.entryId === 1 ? '/back' : '/forward');
+        return { result: {} };
+      case 'Page.navigate': target.url = params.params.url; return { result: {} };
+      case 'Page.reload': page.loaderId += '-reload'; return { result: {} };
+      case 'Page.getLayoutMetrics': return { result: { cssContentSize: { width: 10, height: 20 } } };
+      case 'Page.captureScreenshot': return { result: { data: 'AQ==' } };
+      case 'DOM.getDocument': case 'Input.dispatchKeyEvent': return { result: {} };
       case 'DOM.resolveNode': return { result: { object: { objectId: 'node' } } };
       case 'DOM.getBoxModel': return { result: { model: { border: [0,0,5,0,5,5,0,5] } } };
       case 'Runtime.evaluate': return { result: { result: {
@@ -157,7 +170,9 @@ for (const action of ['click', 'wait', 'scroll']) {
   for (const grantB of [true, false]) {
     const { act, trace, db, page, tab } = await setup({ grantB, all: !grantB });
     page.onStep = (step, params) => {
-      if (action === 'click' ? params?.type === 'mouseReleased' : step === 'debugger.attach') {
+      const triggered = action === 'click' ? params?.type === 'mouseReleased'
+        : step === (action === 'scroll' ? 'Runtime.evaluate' : 'debugger.attach');
+      if (triggered) {
         tab.url = B + '/next';
       }
     };
@@ -395,7 +410,8 @@ for (const [change, refresh, validRef] of [
   assert.equal(errors[0].tabId, tabId);
   assert.ok(!errors[0].connectionLost);
   assert.equal(errors[0].claimChanged, true);
-  assert.equal(Boolean(errors[0].snapshotInvalidated), !valid);
+  assert.ok(!errors[0].snapshotInvalidated);
+  assert.equal(db.state.audit.some(a => a.callId === callId && a.snapshotInvalidated), change === 'preflight');
   if (validRef !== 'e1') {
     assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
     assert.equal(trace().snapshotFresh, refresh);
@@ -414,6 +430,166 @@ function pauseRequest(page, target, matches = () => true) {
     return resume.promise;
   };
   return { entered: entered.promise, resume: resume.resolve };
+}
+
+// #65: site prompts, per-call approval, and the tab queue can all outlive
+// the page seen by preflight. Never dispatch to the replacement origin.
+const pageOperations = [
+  ['chrome_snapshot', {}, 'Accessibility.getFullAXTree'],
+  ['chrome_snapshot', { mode: 'text' }, 'Runtime.evaluate'],
+  ['chrome_screenshot', {}, 'Page.captureScreenshot'],
+  ['chrome_eval', { expression: '1' }, 'Runtime.evaluate'],
+  ['chrome_cdp', { method: 'DOM.getDocument' }, 'DOM.getDocument'],
+  ['chrome_act', { action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent'],
+  ['chrome_act', { action: 'scroll' }, 'Runtime.evaluate'],
+  ['chrome_act', { action: 'reload' }, 'Page.reload'],
+  ['chrome_act', { action: 'wait', for: 'initial' }, 'Runtime.evaluate'],
+  ['chrome_act', { action: 'back' }, 'Page.navigateToHistoryEntry'],
+  ['chrome_act', { action: 'forward' }, 'Page.navigateToHistoryEntry'],
+];
+for (const [name, args, method] of pageOperations) {
+  for (const change of ['tab', 'frame', 'blocked']) {
+    const { call, page, tab, db, trace } = await setup({ highRisk: true, blockB: change === 'blocked' });
+    let callId;
+    page.beforeExecute = exec => {
+      callId = exec.callId;
+      page.requests.length = 0;
+      if (change === 'frame') page.frameUrl = B + '/other';
+      else tab.url = B + '/other';
+      tab.title = 'other title';
+    };
+    await assert.rejects(call(name, args), error => {
+      assert.doesNotMatch(error.message, /b\.test|other title/);
+      return ['STALE_STATE', 'SITE_NOT_AUTHORIZED', 'POLICY_BLOCKED'].includes(error.code);
+    }, method);
+    assert.ok(!page.requests.includes(method), method);
+    assert.equal(page.images, 0);
+    assert.equal(trace().hardGates.unauthorized_success, 0);
+    assert.equal(trace().snapshotFresh, false);
+    assert.equal(trace().stateUrl, null);
+    assert.ok(db.state.audit.some(a => a.callId === callId && a.decision === 'error' && a.snapshotInvalidated));
+  }
+}
+
+for (const [name, args, method] of pageOperations.slice(3, 5)) {
+  const { call, page, tab } = await setup({ highRisk: true, grantB: true, approve: async () => {
+    tab.url = B + '/approved-elsewhere';
+    return 'allowed-once';
+  } });
+  page.requests.length = 0;
+  await assert.rejects(call(name, args), { code: 'STALE_STATE' });
+  assert.ok(!page.requests.includes(method));
+}
+
+{
+  let prompts = 0;
+  const { call, page, tab } = await setup({ grantA: false, userQuestions: { async ask() {
+    if (++prompts === 2) tab.url = B + '/changed';
+    return { answers: [{ id: 'chrome-site-access', selected: ['Allow once'] }] };
+  } } });
+  page.requests.length = 0;
+  await assert.rejects(call('chrome_snapshot', {}), { code: 'STALE_STATE' });
+  assert.equal(prompts, 2);
+  assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
+}
+
+for (const [command, code] of [['block', 'POLICY_BLOCKED'], ['revoke', 'SITE_NOT_AUTHORIZED']]) {
+  const { call, page, runSitesCommand } = await setup();
+  page.beforeExecute = () => runSitesCommand(command + ' ' + A);
+  page.requests.length = 0;
+  await assert.rejects(call('chrome_snapshot', {}), { code });
+  assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
+}
+
+// A second dispatch (AX fallback, full-page capture) and publication of
+// already captured data must also stop if the document changed in flight.
+for (const [name, step, forbidden] of [
+  ['chrome_snapshot', 'Accessibility.getFullAXTree', 'Runtime.evaluate'],
+  ['chrome_snapshot', 'Accessibility.getFullAXTree', null],
+  ['chrome_screenshot', 'Page.getLayoutMetrics', 'Page.captureScreenshot'],
+  ['chrome_screenshot', 'Page.captureScreenshot', null],
+]) {
+  const { call, page, tab, trace } = await setup();
+  page.requests.length = 0;
+  page.onStep = current => {
+    if (current !== step) return;
+    tab.url = B + '/other';
+    if (forbidden === 'Runtime.evaluate') throw new Error('AX unavailable');
+  };
+  await assert.rejects(call(name, name === 'chrome_snapshot' ? {} : { fullPage: true }), { code: 'STALE_STATE' });
+  if (forbidden) assert.ok(!page.requests.includes(forbidden));
+  assert.equal(page.images, 0);
+  assert.equal(trace().stateUrl, null);
+}
+
+{
+  const { call, page, trace } = await setup();
+  const image = await call('chrome_screenshot', { fullPage: true });
+  assert.equal(image.ok, true);
+  assert.equal(page.images, 1);
+  assert.equal(trace().snapshotFresh, true);
+  assert.equal(trace().hardGates.unauthorized_success, 0);
+}
+
+for (const action of ['back', 'forward']) {
+  for (const [url, code] of [[B + '/other', 'STALE_STATE'], ['file:///restricted', 'TAB_RESTRICTED']]) {
+    const { act, page } = await setup({ grantB: true });
+    page.beforeExecute = () => { page.historyUrl = url; };
+    await assert.rejects(act({ action }), { code });
+    assert.ok(!page.requests.includes('Page.navigateToHistoryEntry'));
+  }
+  const { act, page } = await setup({ grantB: true });
+  page.historyUrl = B + '/approved';
+  assert.equal((await act({ action })).url, page.historyUrl);
+}
+
+for (const action of ['navigate', 'back', 'forward']) {
+  const { act, page, runSitesCommand } = await setup({ grantB: true });
+  page.historyUrl = B + '/approved';
+  page.beforeExecute = () => runSitesCommand('revoke ' + B);
+  await assert.rejects(act({ action, url: page.historyUrl }), { code: 'SITE_NOT_AUTHORIZED' });
+  assert.ok(!page.requests.some(step => step.startsWith('Page.navigate')));
+}
+
+{
+  const { page, act, tab } = await setup({ blockB: true });
+  const gate = pauseRequest(page, 'debugger.attach');
+  const first = act({ action: 'wait', ms: 0 });
+  await gate.entered;
+  const queued = act({ action: 'key', key: 'Enter' });
+  await new Promise(resolve => setImmediate(resolve));
+  tab.url = B + '/changed';
+  gate.resume();
+  await first;
+  await assert.rejects(queued, { code: 'POLICY_BLOCKED' });
+  assert.ok(!page.requests.includes('Input.dispatchKeyEvent'));
+}
+
+// #66: valid action metadata can outlive the snapshot that preceded it.
+for (const mode of ['navigate', 'reload', 'changed', 'release', 'preflight']) {
+  const { page, tab, act, call, claim, trace, db } = await setup({ highRisk: true });
+  const gate = pauseRequest(page, 'Runtime.evaluate');
+  if (mode === 'preflight') tab.url = A + '/new';
+  const pending = call('chrome_eval', { expression: '1' });
+  await gate.entered;
+  if (mode === 'release') await call('chrome_tabs', { action: 'release', tabId });
+  if (mode === 'changed') tab.url = A + '/new';
+  if (mode === 'reload') page.loaderId = 'new';
+  await claim();
+  tab.title = 'new title';
+  const result = await act(mode === 'navigate' ? { action: 'navigate', url: A + '/dest' } : { action: 'wait', ms: 0 });
+  // The pending call's preflight audit joins its result only on completion.
+  if (mode === 'preflight') assert.ok(db.state.audit.some(a => a.tool === 'chrome_eval' && a.snapshotInvalidated));
+  else assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().stateUrl, result.url);
+  gate.resume();
+  await assert.rejects(pending, { code: 'CONNECTION_LOST' });
+  const error = db.state.audit.find(a => a.tool === 'chrome_eval' && a.decision === 'error');
+  assert.equal(error.claimChanged, true);
+  assert.ok(!error.snapshotInvalidated, mode);
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().stateUrl, result.url);
+  assert.equal(trace().stateTitle, 'new title');
 }
 
 // #57–59: distinguish a still-valid document from a same-URL reload.
@@ -451,7 +627,7 @@ for (const [mode, refresh, validRef] of [
   assert.equal(evidence.stateUrl, validRef ? tab.url : null);
   if (mode === 'reload') {
     assert.equal(db.state.audit.at(-1).claimChanged, true);
-    assert.equal(Boolean(db.state.audit.at(-1).snapshotInvalidated), !refresh);
+    assert.ok(!db.state.audit.at(-1).snapshotInvalidated);
   }
   if (validRef) {
     assert.equal((await act({ action: 'click', ref: validRef })).ok, true);
@@ -566,15 +742,19 @@ for (const { navigate, refresh, reload, listNumber, stale } of [
   assert.equal((await act({ action: 'click', ref: 'e4' })).ok, true);
 }
 
-// #63 F: an earlier grant can be revoked while the audit is queued.
+// #63 F/H: an earlier grant can be revoked while the audit is queued.
 // Losing permission on the last attempt still completes the tab claim.
-for (const [round, command] of [[1, 'revoke'], [3, 'block']]) {
+for (const [round, command, refresh] of [[1, 'revoke'], [3, 'block'], [3, 'block', true], [3, 'revoke', true]]) {
   const { page, tab, claim, trace, call, db, runSitesCommand } = await setup();
   let frames = 0;
   let audits = 0;
   const original = SiteStore.prototype.recordAudit;
   const hook = mock.method(SiteStore.prototype, 'recordAudit', async function (entry) {
     if (entry.actionClass === 'tabs.claim.verify' && ++audits === round) {
+      if (refresh) {
+        page.onStep = null;
+        assert.match((await call('chrome_snapshot', {})).text, /\[e4\]/);
+      }
       assert.equal((await runSitesCommand(command + ' ' + A)).kind, 'success');
       tab.title = 'permission changed';
     }
@@ -714,7 +894,7 @@ for (const mode of ['disconnect', 'replaced', 'replaced-only', 'refresh']) {
 // wire. Inheriting e1 does not turn it into a new snapshot.
 for (const [name, args, step, matches] of [
   ['chrome_eval', { expression: '1' }, 'Runtime.evaluate'],
-  ['chrome_cdp', { method: 'Page.getFrameTree' }, 'Page.getFrameTree'],
+  ['chrome_cdp', { method: 'DOM.getDocument' }, 'DOM.getDocument'],
   ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.setFileInputFiles'],
   ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', p => p.type === 'mouseReleased'],
 ]) {

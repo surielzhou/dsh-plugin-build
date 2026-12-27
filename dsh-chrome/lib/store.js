@@ -213,7 +213,7 @@ export class SiteStore {
 
   // A queued authorization may expire before the write. Evaluate its optional
   // guard against the serialized state. The guard itself is never persisted.
-  async recordAudit({ when, ...entry }) {
+  async recordAudit({ shouldRecord, ...entry }) {
     const at = typeof entry.at === 'number' ? entry.at : Date.now();
     const clean = {
       at,
@@ -237,7 +237,7 @@ export class SiteStore {
     let recorded = false;
     try {
       await this.mutate((state) => {
-        if (when && !when(state)) return state;
+        if (shouldRecord && !shouldRecord(state)) return state;
         recorded = true;
         const cutoff = Date.now() - this.retentionMs;
         const kept = state.audit.filter((item) => item.at >= cutoff);
