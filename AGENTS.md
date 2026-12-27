@@ -24,7 +24,7 @@
 
 ## 3. 建设 DSH 插件的硬规则
 
-- **先加载 `dsh-doc` skill 再做任何 DSH 插件工作**。DSH 的事实以**当前运行安装版**的文档、源码与 `cordis_inspect` 为准（本机 0.3.0-rc.5）；不要凭记忆、别的版本或网上片段猜 API。
+- **先加载 `dsh-doc` skill 再做任何 DSH 插件工作**。DSH 的事实以**当前运行安装版**的文档、源码与 `cordis_inspect` 为准（本机版本以安装包的 `@deepseek-ai/dsh/package.json` 为准）；不要凭记忆、别的版本或网上片段猜 API。
 - **以 bundle 交付**：在 workspace 里编写插件包，用 `plugin_manager` 的 `install_bundle` 安装/启用；**绝不手改** profile 的 `package.json`、`cordis.patch.yml` 或在 `$DSH_HOME` 里手写包。`plugin_manager` 的写操作需要用户授权/审批，按工具要求走。
 - **按 `dsh-doc` 的插件规范完成元数据**：唯一包名与版本、`dsh.bundle.patch`（或 Host/Client exports）、`locale` 元数据（title/description/detail）、原创或合规的 icon、`files` 列表、以及声明的 `engines.dsh`。缺展示资源或拷贝模板文案不算完成。
 - **遵守 DSH 架构原则**：session log 是唯一事实来源；不新增 Session 事件类型；注册/清理用 `ctx.effect` 或 context 所有权；可调参数放 `Config`；UI 只通过 slot 和 host theme token，不自写 DOM、不依赖 Client 包内部模块；长操作要有进度与取消；工具输出要克制、可回查。

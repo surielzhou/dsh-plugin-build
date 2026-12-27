@@ -8,8 +8,8 @@
 
 ## Current
 
-- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上跟进 #43、#49、#52、#53、#54。[dsh 第四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8118812012) 已关闭 #50、#51。#43 等待 #49 的执行初期失败路径复测，详见[逐单清单](evals/REVIEW-WAVE-5.md)。
-- 最近实测为 [`cb00a76` 的 baseline-v8](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8118208107)，caseset v6 上 55/55 通过。当前 caseset v8 更新两个 L1，14 条 Agent 用例未变。**baseline-v9 受 #53 阻塞，尚未运行**。`Usable` 仅适用于此前验收的环境，DSH 0.4.0-rc.1 的真实桌面和 Chrome 仍待验证。
+- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上跟进 [#55](https://github.com/surielzhou/dsh-plugin-build/issues/55)。dsh 已关闭 #43、#49、#52、#53、#54，重复单 #56 已归入 #55。断连修复及重连对照已通过本地验证，等待 dsh 复测和 Gemini 独立评审。
+- 最近实测为 [`b583037` 的 baseline-v9](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119375031)，DSH 0.4.0-rc.1、caseset v8、55/55 通过。当前 caseset v9 只更新两个 L1，14 条 Agent 用例未变。`baseline-v10` 尚未运行。
 
 ## 历史进展
 
@@ -29,6 +29,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] #55 给预检通过的页面调用绑定原连接和标签页，断连时记录失效，防止旧请求在重新认领的同编号标签页执行。trace 清除断开连接的证据，保留新连接已取得的快照。
 
 - [x] 本分支补齐 #49、#43 的调试器连接和文件复查失败清理。#52 在 Host 审计中标识目标标签页，trace 按标签页保留快照。#53 更新版本范围并增加可选的安装版加载检查。#54 明确点击检查点并校准基线链接。
 
@@ -81,19 +83,27 @@
 
 ## Next
 
-1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)核实 #53 的真实加载，验证 #49、#43、#52、#54，在原单回报。小红书和全量 smoke 通过后，在同一干净提交采集 baseline-v9。Gemini 独立评审代码和证据。Codex 在原分支继续跟进。
+1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证 #55 的断连时序、重连后同编号标签页和普通拒绝对照，在原单回报。真实 Chrome smoke 通过后使用同一干净提交测量 baseline-v10。Gemini 独立复核连接检查、审计和回放。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v8` 检查清单覆盖。
+3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v9` 检查清单覆盖。
 
 ## Blockers / Decisions needed
 
-- #53 第四轮 `8d017b9` 的 `smoke-xhs-v7` 有 3 项断言失败，Chrome 工具调用为 0，stderr 记录跳过插件，`list_bundles` 报 `incompatible-version`。需确认真实 profile 已指向待测提交，加载无版本错误且实际调用到工具。未使用版本豁免。
+- [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。当前限制是 #55 尚未验证真实断连和重连时序。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。
 - 待 dsh 用同一份干净检出完成真实 Chrome 测试和 Gemini 独立评审。自动批次五个扩展开关全关，上传成功路径需单独按正常授权流程在本地 fixture 验证。主文档检查和 CDP 写入是独立请求，真实时序仍需复测。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### PR #42 第六轮修复（2026-12-27，代码 `3635837`）
+
+- [dsh 第五轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119375031) 在 `b583037` 通过 DSH 0.4.0-rc.1 实际加载、小红书 smoke 1/1（14 次 Chrome 调用）及 baseline-v9 55/55。正向任务 18/18，无基础设施错误、数据缺口或权限违规。当前代码只读重放 42 条 Agent 存档，99/99 断言通过，模型、预设、工具设置和 token 总量与原摘要一致。未更改原始数据。
+- 核对安装版 `@deepseek-ai/dsh-tools/src/pipeline.ts` 的预检、guard 和 execute 调用顺序。在 `test/host-actions.test.mjs` 的 `beforeExecute` 断连，修复前 eval、CDP、上传和点击均保留旧 URL 和正文，错误审计为 0。另在执行前断连、重新认领同编号标签页并取得新快照，旧 eval 仍发送了 `Runtime.evaluate`。
+- 修复后原四个场景均清除旧快照，原错误码保留，同一 callId 各写一条执行错误审计。六个页面工具分别覆盖直接断连和重新认领。新连接上旧调用发送请求 0 次，e1 失效，e2 可点击。另测拒绝审批、空闲断连、调试器连接中断及多页回放。普通拒绝不误清，旧连接迟到的错误不影响新页面。
+- 使用 DSH Node v24.22.3 执行 `evals/runner/run.mjs --validate --caseset v9`，27 条通过，SHA-256 `036be4f308f2b36c65940e58ab441dd07c87e85336df664566d529c301c7a9fc`。`evals/runner/run.mjs --caseset v9 --only-bucket l1_script --label smoke-followup-v9-l1` 通过 13/13。核对 7 条运行示例参数和审计字段说明。
+- `test/host-actions.test.mjs --installed-dsh` 得到 `DSH_BUNDLE_OK 0.4.0-rc.1` 和 `HOST_ACTIONS_OK`。可选检查单独验证安装版加载器接口。存储、审批和浏览器通信使用测试替身。评测 profile 指向 dsh 的另一份检出，本轮未修改安装、profile 或开关，未运行真实 Chrome。
 
 ### PR #42 第五轮修复（2026-12-27，代码 `b08b703`）
 

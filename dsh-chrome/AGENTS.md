@@ -12,7 +12,7 @@
 
 ## 当前已定范围（用户 2026-12-24 确认）
 
-- 本机自用（macOS，DSH 0.3.0-rc.5，Chrome 159）
+- 本机自用（macOS，Chrome 159）。初验使用 DSH 0.3.0-rc.5，[2026-12-27 复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8119375031) 使用 0.4.0-rc.1。
 - 日常 Chrome 优先（登录态/已开标签），隔离浏览器作后备
 - 自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件，不把现成 provider 当产品主线
 - 能力全开：读/交互、上传/下载、history、JS 求值、完整 CDP
