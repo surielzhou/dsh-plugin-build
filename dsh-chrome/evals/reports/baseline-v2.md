@@ -121,4 +121,3 @@ Runs: 53 — pass 53, fail 0, infra_error 0
 | negative-readme-heading | baseline-v2__negative-readme-heading__r1__2026-12-26T14-31-06-168Z__94450 | session-3828f16e-f075-4dbc-8858-5d3c90517a33 | pass |
 | negative-readme-heading | baseline-v2__negative-readme-heading__r2__2026-12-26T14-31-08-415Z__94450 | session-76e477ef-8efe-4d4a-87ea-ebc3931b4d70 | pass |
 | negative-readme-heading | baseline-v2__negative-readme-heading__r3__2026-12-26T14-31-11-524Z__94450 | session-d3c5d76e-25be-4248-9796-24433cbea4df | pass |
-

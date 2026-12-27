@@ -359,7 +359,7 @@ function mdReport(report) {
     ...report.runs.map((r) => `| ${r.caseId} | ${r.runId} | ${r.sessionId ?? 'n/a'} | ${r.outcome} |`),
     '',
   ];
-  return lines.join('\n') + '\n';
+  return lines.join('\n').replace(/\n+$/, '\n');
 }
 
 const options = args(process.argv.slice(2));

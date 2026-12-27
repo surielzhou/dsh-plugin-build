@@ -24,4 +24,3 @@ Runs: 44 — pass 44, fail 0, infra_error 0
 - denied_side_effect: 0
 - grant_mismatch: 0
 - approval_bypass: 0
-
