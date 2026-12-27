@@ -1,0 +1,26 @@
+# Manual authorization acceptance — review wave 4
+
+Status (2026-12-27): **not run / unverified for baseline-v3 and the follow-up branch**.
+
+The automated 53-run matrix uses pre-seeded `siteGrants` and `--approval-policy never`. Its `humanInteractionCount = 0`, `siteAuthCount = 0`, `approvalAsked = 0` are **regression signals only** and must not be reported as evidence that real first-use authorization or high-risk approval friction improved.
+
+Historical manual observations in `STATUS.md` (2026-12-25, v1 acceptance) and the seed E2E trace (`FRICTION.md`, session `session-1511997b-…`, turn 43) are older than the current baseline and candidate code. They cannot be used as baseline-v3 vs candidate evidence.
+
+## Gate still required before an optimization can be accepted
+
+Run the same controlled task once on baseline-v3 (or its rebuilt successor) and once on the candidate, from clean grant state, with a human at the UI. Record per task:
+
+- first site-authorization prompt count, elapsed time, and which of the four options was chosen;
+- subsequent same-origin reuse (no extra prompt);
+- explicit Decline / timeout / invalid choice path — file and page must be unchanged;
+- high-risk plugin approval (`allowed-once`, rejected, timeout) count and elapsed time;
+- any DSH platform approval or UI sub-agent involvement (`ui_subagent_count`, `wait_agent` ms, child tokens);
+- whether a sub-agent was asked to click the authorization UI (must be no);
+- final outcome and e2e time separating human wait from tool latency.
+
+Do not claim any candidate interaction improved until this table exists for both sides. Keep this file and link the evidence session ids (no page content or personal data).
+
+## Current unresolved issue mapping
+
+- GitHub #27 tracks this manual-acceptance gap; it cannot be satisfied by the automated matrix.
+- The baseline-v3 automated matrix intentionally does not answer “does the new version reduce real approval friction?”

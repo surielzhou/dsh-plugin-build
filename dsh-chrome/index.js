@@ -14,7 +14,7 @@ import { compressAxTree, compressPageText } from './lib/snapshot.js';
 import { runChromeAct, actionInvalidatesRefs, inspectClickDestination } from './lib/act.js';
 import { checkCdpMethod } from './lib/cdp-policy.js';
 import { boundJsonValue } from './lib/bound.js';
-import { createTabActionQueue } from './lib/queue.js';
+import { createTabActionQueue, runTabActionSlot } from './lib/queue.js';
 import { registerSystemPromptSection } from './lib/lifecycle.js';
 import { isAutoDeniedSiteAuthError } from './lib/site-auth.js';
 import {
@@ -1144,37 +1144,43 @@ export function apply(ctx, config) {
       // Keep the action, ref invalidation, and metadata refresh under one
       // per-tab queue slot. Otherwise a second action could commit newer refs
       // while the first call is still fetching its post-action metadata.
-      await withTabActionQueue(tabId, async () => {
-        try {
-          result = await runChromeAct({
-            request,
-            tabId,
-            action,
-            args,
-            refs: entry.refs,
-            timeouts: {
-              toolDefaultMs: DEFAULTS.toolTimeoutMs,
-              attachMs: DEFAULTS.attachTimeoutMs,
-              navigationMs: DEFAULTS.actionTimeoutMs,
-            },
-            signal: exec.signal,
-          });
-        } finally {
-          if (mutating) {
-            entry.snapshotId = null;
-            entry.refs = null;
+      const slot = await runTabActionSlot(withTabActionQueue, tabId, {
+        run: async () => {
+          try {
+            return await runChromeAct({
+              request,
+              tabId,
+              action,
+              args,
+              refs: entry.refs,
+              timeouts: {
+                toolDefaultMs: DEFAULTS.toolTimeoutMs,
+                attachMs: DEFAULTS.attachTimeoutMs,
+                navigationMs: DEFAULTS.actionTimeoutMs,
+              },
+              signal: exec.signal,
+            });
+          } finally {
+            if (mutating) {
+              entry.snapshotId = null;
+              entry.refs = null;
+            }
           }
-        }
-
-        // Refresh metadata from the live Chrome tab; a missing tab is an
-        // error, not a silent success.
-        const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-        tab = Array.isArray(listed?.tabs) ? listed.tabs.find((item) => item.tabId === tabId) : undefined;
-        if (!tab) {
-          releaseTab(agent, tabId);
-          throw new ChromeBridgeError('TAB_NOT_FOUND', `Tab ${tabId} is no longer exposed after the action; list/claim a tab again.`);
-        }
+        },
+        refresh: async () => {
+          // Refresh metadata from the live Chrome tab; a missing tab is an
+          // error, not a silent success.
+          const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+          const current = Array.isArray(listed?.tabs) ? listed.tabs.find((item) => item.tabId === tabId) : undefined;
+          if (!current) {
+            releaseTab(agent, tabId);
+            throw new ChromeBridgeError('TAB_NOT_FOUND', `Tab ${tabId} is no longer exposed after the action; list/claim a tab again.`);
+          }
+          return current;
+        },
       });
+      result = slot.result;
+      tab = slot.metadata;
 
       entry.url = tab.url;
       entry.title = tab.title;

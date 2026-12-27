@@ -42,6 +42,11 @@ const dlList = downloadPresentationMeta({ action: 'list' }, {
   action: 'list', downloadDirectory: '/tmp/dl', downloads: [{ filename: '/tmp/dl/a.txt', bytes: 5, modifiedAt: 1 }], count: 1,
 });
 assert.equal(dlList.downloads[0].filename, '/tmp/dl/a.txt');
+const dlMoved = downloadPresentationMeta({ action: 'download' }, {
+  action: 'download', filename: '/tmp/dl/final.txt', bytes: 5, moved: true, browserRecordMayBeStale: true,
+});
+assert.equal(dlMoved.moved, true);
+assert.equal(dlMoved.browserRecordMayBeStale, true);
 
 const shot = screenshotPresentationMeta({}, { tabId: 9, url: 'https://example.com/', title: 'Example', width: 800, height: 600, fullPage: false });
 assert.equal(shot.url, 'https://example.com/');

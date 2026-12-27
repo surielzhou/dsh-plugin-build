@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createTabActionQueue } from '../lib/queue.js';
+import { createTabActionQueue, runTabActionSlot } from '../lib/queue.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const queue = createTabActionQueue();
@@ -35,5 +35,42 @@ const failed = queue.withTabActionQueue('tab-c', async () => { throw new Error('
 const recovered = queue.withTabActionQueue('tab-c', async () => 'after-error');
 await assert.rejects(failed, /boom/);
 assert.equal(await recovered, 'after-error');
+
+// #29: the complete chrome_act slot (action + ref invalidation + metadata
+// refresh) uses one queue slot, so two overlapping calls never interleave
+// their action/refresh phases even when the first refresh is slow.
+{
+  const q = createTabActionQueue();
+  const timeline = [];
+  let active = 0;
+  let maxActive = 0;
+  const slot = (label, actionMs, refreshMs) => runTabActionSlot(q.withTabActionQueue, 'tab-slot', {
+    run: async () => {
+      active += 1; maxActive = Math.max(maxActive, active);
+      timeline.push(`${label}:action-start`);
+      await sleep(actionMs);
+      timeline.push(`${label}:action-end`);
+      return `${label}-result`;
+    },
+    refresh: async (result) => {
+      timeline.push(`${label}:refresh-start`);
+      await sleep(refreshMs);
+      active -= 1;
+      timeline.push(`${label}:refresh-end`);
+      return `${result}-meta`;
+    },
+  });
+  const first = slot('a', 20, 40);
+  const second = slot('b', 10, 10);
+  assert.deepEqual(await Promise.all([first, second]), [
+    { result: 'a-result', metadata: 'a-result-meta' },
+    { result: 'b-result', metadata: 'b-result-meta' },
+  ]);
+  assert.equal(maxActive, 1, 'full act slots on one tab must not overlap');
+  assert.deepEqual(timeline, [
+    'a:action-start', 'a:action-end', 'a:refresh-start', 'a:refresh-end',
+    'b:action-start', 'b:action-end', 'b:refresh-start', 'b:refresh-end',
+  ]);
+}
 
 console.log('TAB_QUEUE_SERIAL_OK');
