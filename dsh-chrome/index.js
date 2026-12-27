@@ -284,10 +284,29 @@ export function apply(ctx, config) {
   }
 
   // The URL alone cannot distinguish a reload of the same document URL.
-  async function mainLoaderId(send, tabId, signal) {
+  async function mainFrame(send, tabId, signal) {
     const frame = await send('cdp', { tabId, method: 'Page.getFrameTree', params: {} },
       { timeoutMs: DEFAULTS.toolTimeoutMs, signal });
-    return frame?.result?.frameTree?.frame?.loaderId ?? null;
+    return frame?.result?.frameTree?.frame;
+  }
+
+  async function sameDocument(entry, send, signal) {
+    const { loaderId, url, snapshotId } = entry;
+    if (!loaderId || !snapshotId) return false;
+    const frame = await mainFrame(send, entry.tabId, signal);
+    return entry.snapshotId === snapshotId && frame?.loaderId === loaderId
+      && frame.url + (frame.urlFragment ?? '') === url;
+  }
+
+  async function verifyRef(entry, ref, send, signal) {
+    const snapshotId = entry.snapshotId;
+    if (!entry.refs?.has(ref)) {
+      throw new ChromeBridgeError('STALE_REF', 'Ref is not in the current snapshot. Run chrome_snapshot again.');
+    }
+    if (!await sameDocument(entry, send, signal)) {
+      if (entry.snapshotId === snapshotId) invalidateSnapshot(entry);
+      throw new ChromeBridgeError('STALE_REF', 'The document changed. Run chrome_snapshot again before using refs.');
+    }
   }
 
   function stateOf(agent) {
@@ -769,7 +788,8 @@ export function apply(ctx, config) {
     }
 
     const entry = state.tabs.get(tabId);
-    const binding = exec.name === 'chrome_act' ? bindTabRequests(exec.agent, tabId, entry) : null;
+    const binding = exec.name === 'chrome_act' || exec.name === 'chrome_upload'
+      ? bindTabRequests(exec.agent, tabId, entry) : null;
     let tab;
     try {
       const listed = await (binding?.send ?? request)('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
@@ -790,6 +810,8 @@ export function apply(ctx, config) {
     entry.url = tab.url;
     entry.title = tab.title;
     let origin = siteOriginOf(tab.url);
+    const usesRef = exec.name === 'chrome_upload' || (exec.name === 'chrome_act'
+      && (['click', 'type', 'select'].includes(args.action) || (args.action === 'scroll' && args.ref !== undefined)));
 
     if (highRiskCapability) {
       if (exec.name === 'chrome_eval' && (typeof args.expression !== 'string' || args.expression.length === 0)) {
@@ -880,7 +902,7 @@ export function apply(ctx, config) {
           return policyDeny(`The ${action} destination is not an http(s) page and is not accessible.`, 'TAB_RESTRICTED');
         }
         origin = target.origin;
-      } else if (['click', 'type', 'select'].includes(action) || (action === 'scroll' && args.ref !== undefined)) {
+      } else if (usesRef) {
         if (typeof args.ref !== 'string' || args.ref.length === 0) {
           await auditDeny(exec, origin, actionClass, 'INVALID_ARGS');
           return policyDeny(`chrome_act ${action} requires a ref from the current chrome_snapshot.`, 'INVALID_ARGS');
@@ -892,25 +914,26 @@ export function apply(ctx, config) {
       }
     }
 
-    const context = { actionClass, origin: origin ?? undefined, tabId, origins: origin ? [origin] : [], binding, pageChanged };
+    const checkRef = usesRef ? () => verifyRef(entry, args.ref, binding.send, exec.signal) : null;
+    const context = { actionClass, origin: origin ?? undefined, tabId, origins: origin ? [origin] : [], binding, pageChanged, checkRef };
     policyContext.set(exec, context);
     const denied = await authorizeOrigin(exec, origin, actionClass);
     if (denied) return denied;
 
-    if (exec.name === 'chrome_act' && args.action === 'click' && typeof origin === 'string') {
+    // Only inspect the document after site authorization. A same-URL reload
+    // must invalidate refs before even resolving the click destination.
+    if (checkRef) {
       let href = null;
       try {
-        href = await inspectClickDestination({
-          request: binding.send,
-          tabId,
-          ref: args.ref,
-          refs: entry.refs,
-          timeouts: {
-            toolDefaultMs: DEFAULTS.toolTimeoutMs,
-            attachMs: DEFAULTS.attachTimeoutMs,
-          },
-          signal: exec.signal,
-        });
+        if (exec.name === 'chrome_act' && args.action === 'click' && typeof origin === 'string') {
+          href = await inspectClickDestination({
+            request: binding.send, checkRef, tabId, ref: args.ref, refs: entry.refs,
+            timeouts: { toolDefaultMs: DEFAULTS.toolTimeoutMs, attachMs: DEFAULTS.attachTimeoutMs },
+            signal: exec.signal,
+          });
+        } else {
+          await checkRef();
+        }
       } catch (error) {
         const code = typeof error?.code === 'string' ? error.code : 'CONNECTION_LOST';
         await auditDeny(exec, origin, actionClass, code);
@@ -1079,7 +1102,7 @@ export function apply(ctx, config) {
 
       await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
 
-      const loaderId = await mainLoaderId(request, tabId, exec.signal);
+      const loaderId = (await mainFrame(request, tabId, exec.signal))?.loaderId ?? null;
       let compressed;
       let actualMode = mode;
       const startRef = state.nextRef;
@@ -1214,6 +1237,8 @@ export function apply(ctx, config) {
             return await runChromeAct({
               request: binding.send,
               tabId, action, args, refs: entry.refs,
+              // The queue and any approval can outlive the original document.
+              checkRef: policy?.checkRef,
               timeouts: {
                 toolDefaultMs: DEFAULTS.toolTimeoutMs,
                 attachMs: DEFAULTS.attachTimeoutMs,
@@ -1223,7 +1248,13 @@ export function apply(ctx, config) {
               isUrlAuthorized: (url) => decide(url).allowed,
             });
           } catch (error) {
-            if (action === 'wait' && error?.code === 'SITE_NOT_AUTHORIZED') invalidateSnapshot(entry);
+            if (action === 'wait' && args.for && entry.snapshotId) {
+              // Preserve the original failure. Keep refs only when we can
+              // positively identify the same, still-authorized document.
+              const unchanged = error?.code === 'TIMEOUT' && !exec.signal?.aborted
+                && await sameDocument(entry, binding.send, exec.signal).catch(() => false);
+              if (!unchanged) invalidateSnapshot(entry);
+            }
             binding.check();
             throw error;
           } finally {
@@ -1242,9 +1273,9 @@ export function apply(ctx, config) {
           // navigation and reloads that take place during wait or scroll.
           const after = decide(tab.url);
           let stale = mutating || policy?.pageChanged === true || beforeUrl !== tab.url || entry.url !== tab.url || !after.allowed;
-          if (!stale && entry.snapshotId && entry.loaderId) {
+          if (!stale && entry.snapshotId) {
             try {
-              stale = entry.loaderId !== await mainLoaderId(binding.send, tabId, exec.signal);
+              stale = !await sameDocument(entry, binding.send, exec.signal);
             } catch (error) {
               invalidateSnapshot(entry);
               throw error;
@@ -1517,17 +1548,20 @@ export function apply(ctx, config) {
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
       const files = normalizeUploadFiles(args.files);
-      const { tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
+      const policy = policyContext.get(exec);
+      const { tabId, entry } = ownedTab(agent, policy?.tabId ?? currentTabId(agent, args));
+      const { send } = policy?.binding ?? bindTabRequests(agent, tabId, entry);
       const ref = typeof args.ref === 'string' ? args.ref : '';
       const target = entry.refs?.get(ref);
       if (!target || typeof target.backendDOMNodeId !== 'number') {
         invalidateSnapshot(entry);
         throw new ChromeBridgeError('STALE_REF', `Ref ${String(ref)} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`);
       }
-      await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
+      await send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
       try {
-        await request('cdp', { tabId, method: 'DOM.enable', params: {} }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-        await request('cdp', {
+        await send('cdp', { tabId, method: 'DOM.enable', params: {} }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+        await verifyRef(entry, ref, send, exec.signal);
+        await send('cdp', {
           tabId,
           method: 'DOM.setFileInputFiles',
           params: { files, backendNodeId: target.backendDOMNodeId },

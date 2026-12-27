@@ -1,6 +1,6 @@
 {
   "id": "agent-web-wikipedia-browser",
-  "version": 1,
+  "version": 2,
   "kind": "agent",
   "bucket": "positive_browser_execution",
   "title": "真实站点：Wikipedia Web browser 页面",
@@ -23,7 +23,7 @@
       "cdp": false
     }
   },
-  "prompt": "使用 Chrome 打开 https://en.wikipedia.org/wiki/Web_browser 。阅读页面开头，取一次新的 chrome_snapshot，并用一句话说明这篇文章讲什么。",
+  "prompt": "使用 Chrome 打开 https://en.wikipedia.org/wiki/Web_browser 。用 chrome_snapshot 的 text 模式阅读文章开头，确保最后一次快照包含正文首段。如果只看到页头或目录，请增大 maxChars 再取快照。用一句话说明这篇文章讲什么。",
   "assertions": [
     {
       "type": "title_contains",

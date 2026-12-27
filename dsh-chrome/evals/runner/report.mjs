@@ -210,6 +210,19 @@ function metadataSignature(runs) {
   };
 }
 
+function provenanceProblem(run) {
+  const p = run.provenance;
+  if (p?.loadedPluginMatchesRunner === false) return 'loaded_plugin_mismatch';
+  if (p?.loadedPluginMatchesRunner !== true
+    || ![p.runnerCommit, p.loadedPluginCommit].every(id => typeof id === 'string' && id.trim())
+    || typeof p.gitClean !== 'boolean' || typeof p.loadedPluginGitClean !== 'boolean') {
+    return 'provenance_missing';
+  }
+  if (p.runnerCommit !== run.commit || p.loadedPluginCommit !== p.runnerCommit) return 'loaded_plugin_mismatch';
+  if (!p.gitClean || !p.loadedPluginGitClean) return 'git_not_clean';
+  return null;
+}
+
 function batchMetadataProblems(runs, side) {
   const problems = [];
   if (!runs.length) return [`${side}:no_runs`];
@@ -222,7 +235,8 @@ function batchMetadataProblems(runs, side) {
     if (r.batchId !== runs[0].batchId || r.commit !== runs[0].commit) problems.push(`${side}:internal_batch_mismatch`);
     if (r.gitClean !== true) problems.push(`${side}:git_not_clean`);
     if (r.kind === 'script') continue;
-    if (r.provenance?.loadedPluginMatchesRunner === false) problems.push(`${side}:loaded_plugin_mismatch`);
+    const problem = provenanceProblem(r);
+    if (problem) problems.push(`${side}:${problem}`);
     const actual = metadataSignature([r]);
     if (!actual.provider || !actual.model || !actual.reasoningEffort) problems.push(`${side}:missing_model`);
     if (actual.provider !== sig.provider || actual.model !== sig.model || actual.reasoningEffort !== sig.reasoningEffort) problems.push(`${side}:internal_model_mismatch`);

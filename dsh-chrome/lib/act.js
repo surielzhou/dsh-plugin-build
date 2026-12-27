@@ -265,10 +265,11 @@ async function resolveActionRef(request, tabId, refs, ref, timeoutMs, signal) {
 }
 
 /** Read an anchor href for a click target (used for same-origin/cross-origin gating). */
-export async function inspectClickDestination({ request, tabId, ref, refs, timeouts, signal }) {
+export async function inspectClickDestination({ request, tabId, ref, refs, timeouts, signal, checkRef }) {
   if (typeof ref !== 'string' || ref.length === 0) return null;
   const call = (method, params) => cdp(request, tabId, method, params, timeouts.toolDefaultMs, signal);
   await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
+  if (checkRef) await checkRef();
   const { objectId } = await resolveRefObject(call, refs, ref);
   const result = await callOn(
     call,
@@ -282,9 +283,10 @@ export async function inspectClickDestination({ request, tabId, ref, refs, timeo
  * Run one chrome_act action. `request` is the Host bridge request function;
  * `refs` is the latest snapshot's ref map for the tab.
  */
-export async function runChromeAct({ request, tabId, action, args, refs, timeouts, signal, isUrlAuthorized = null }) {
+export async function runChromeAct({ request, tabId, action, args, refs, timeouts, signal, isUrlAuthorized = null, checkRef = null }) {
   const call = (method, params) => cdp(request, tabId, method, params, timeouts.toolDefaultMs, signal);
   await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
+  if (checkRef) await checkRef();
 
   if (action === 'navigate') {
     const url = typeof args.url === 'string' ? args.url.trim() : '';

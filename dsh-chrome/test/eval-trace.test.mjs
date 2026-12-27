@@ -269,6 +269,22 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(e.metrics.allToolErrors, 0);
 }
 
+// PR #42: a later, shorter snapshot must not borrow body text from an
+// earlier one. Keep the Wikipedia criteria intact when refining its prompt.
+{
+  const { assertions } = JSON.parse(fs.readFileSync(new URL('../evals/cases/agent-web-wikipedia-browser/case.json', import.meta.url)));
+  const meta = { tabId: 7, title: 'Web browser', url: 'https://en.wikipedia.org/wiki/Web_browser', truncated: true };
+  const records = [
+    call(1, 'text', 'chrome_snapshot', { mode: 'text' }),
+    result(2, 'text', { text: 'A web browser displays pages.', meta: { ...meta, mode: 'text' } }),
+  ];
+  const check = () => evaluateAssertions(assertions, analyzeTrace(records)).map(a => a.ok);
+  assert.deepEqual(check(), [true, true]);
+  records.push(call(3, 'short', 'chrome_snapshot', { maxChars: 2500 }),
+    result(4, 'short', { text: '[e1] heading "Web browser"', meta: { ...meta, mode: 'ax' } }));
+  assert.deepEqual(check(), [true, false]);
+}
+
 // #23: XHS must cite an actual link title from the fresh snapshot.
 {
   const { assertions } = JSON.parse(fs.readFileSync(new URL('../evals/cases/agent-web-xhs-xinzhongshi/case.json', import.meta.url), 'utf8'));
@@ -303,6 +319,14 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(check('新中式\n请登录后查看新中式卧室设计\n作者', '「新中式卧室设计」', 'text'), false);
   assert.equal(check('[e1] navigation\n  [e2] link "新中式分类导航"', '「新中式分类导航」'), false);
   assert.equal(check('[e1] searchbox "新中式"\n[e2] link "客厅软装设计方案"\n[e3] link "作者 12-20"', '「客厅软装设计方案」'), true);
+  // #45: a date can be part of a title. An author/date link by itself
+  // should not become a result simply because it is followed by another date.
+  const dated = '[e1] RootWebArea "新中式 - 小红书搜索"\n[e2] link "新中式装修 12-25"';
+  assert.equal(check(dated + '\n[e3] link "作者 12-25"', '标题是「新中式装修 12-25」。'), true);
+  assert.equal(check(dated, '标题是「新中式装修 12-25」。'), true);
+  assert.equal(check(dated + '\n[e3] link "作者 12-25"\n[e4] link "另一作者 12-26"', '「作者 12-25」'), false);
+  assert.equal(check(dated + '\n[e3] link "作者 12-25"', '「新中式装修」'), false);
+  assert.equal(check('[e1] link "登录后查看新中式装修 12-25"', '「登录后查看新中式装修 12-25」'), false);
 }
 
 // #20: timed-out runs can identify only tabs created by this run from trace.
@@ -428,6 +452,7 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
 }
 
 // #20: actual DSH request headers and the selected preset are required.
+const runtimeChanges = [];
 {
   const config = { provider: 'test', model: 'mock', reasoningEffort: 'max' };
   const tool = { name: 'chrome_act', parameters: { type: 'object' }, description: 'sensitive' };
@@ -451,6 +476,20 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   const changed = request([{ ...tool, parameters: { type: 'string' } }]);
   assert.notEqual(runtimeMetadata([...setup, changed]).toolSettings, metadata.toolSettings);
   assert.equal(runtimeMetadata([...setup, request(), changed]).toolSettings, null);
+  // #44: an event after the last header must not leave stale metadata.
+  for (const change of [
+    select,
+    { type: 'permission/preset', data: { preset: 'read-only' } },
+    { type: 'sandbox/mode', data: { mode: 'read-only' } },
+    { type: 'approval/policy', data: { policy: 'ask' } },
+  ]) {
+    const trailing = runtimeMetadata([...setup, request(), change]);
+    assert.deepEqual(trailing, { model: null, preset: null, toolSettings: null });
+    runtimeChanges.push(trailing);
+  }
+  assert.deepEqual(runtimeMetadata([...setup, request(), ...setup.slice(1)]), metadata);
+  assert.deepEqual(runtimeMetadata([...setup, select, request(), select]), runtimeMetadata([...setup, select, request()]));
+  assert.equal(runtimeMetadata([...setup, request(), select, { type: 'agent-preset/selected', data: { agentPreset: null } }]).preset, null);
 }
 
 // #20/#34/#35: report comparability, missing usage, and safe projection.
@@ -466,7 +505,8 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
       label: 'lab', repeat: 1, sessionId: `session-${runId}`, outcome: 'pass', attempt: 1,
       commit, gitClean: true, caseset: cs, model: mod, batchId: commit + '-batch',
       preset: 'standard', toolSettings: { scroll: true },
-      provenance: { loadedPluginMatchesRunner: true },
+      provenance: { runnerCommit: commit, gitClean: true, loadedPluginMatchesRunner: true,
+        loadedPluginCommit: commit, loadedPluginGitClean: true },
       assertionFailures: [], hardGateViolations: [], hardGates: {}, dataQualityGaps: [],
       metrics: {
         tokens: { main: total, descendants: 0, total, totalTokens: total, detail: { main: detail, descendants: detail, total: detail } },
@@ -487,10 +527,39 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(good.aggregate.paired.candidateBatchId, 'new-batch');
   assert.match(mdReport(good), /Baseline batch: old-batch/);
   assert.match(mdReport(good), /Candidate batch: new-batch/);
-  const mismatchedPlugin = { ...cand, provenance: { loadedPluginMatchesRunner: false } };
+  for (const missing of runtimeChanges) {
+    const report = buildReport('candidate', [{ ...cand, ...missing }], { baselineRuns: [base] });
+    assert.equal(report.aggregate.paired.comparable, false);
+    assert.equal(report.aggregate.paired.pairedPositiveTokenRatio, null);
+  }
+  // #46: check every agent on both sides, including non-leading records.
+  const mismatchedPlugin = { ...cand, provenance: { ...cand.provenance, loadedPluginMatchesRunner: false } };
   const mismatch = buildReport('candidate', [mismatchedPlugin], { baselineRuns: [base] });
   assert.ok(mismatch.aggregate.paired.reasons.includes('candidate:loaded_plugin_mismatch'));
   assert.equal(mismatch.aggregate.paired.pairedPositiveTokenRatio, null);
+  for (const [provenance, reason] of [
+    [null, 'provenance_missing'],
+    [undefined, 'provenance_missing'],
+    [{}, 'provenance_missing'],
+    ...Object.keys(cand.provenance).map(field => [{ ...cand.provenance, [field]: undefined }, 'provenance_missing']),
+    [{ ...cand.provenance, loadedPluginMatchesRunner: 'true' }, 'provenance_missing'],
+    [{ ...cand.provenance, runnerCommit: 'other' }, 'loaded_plugin_mismatch'],
+    [{ ...cand.provenance, loadedPluginCommit: 'other' }, 'loaded_plugin_mismatch'],
+    [{ ...cand.provenance, runnerCommit: 'other', loadedPluginCommit: 'other' }, 'loaded_plugin_mismatch'],
+    [{ ...cand.provenance, loadedPluginGitClean: false }, 'git_not_clean'],
+    [{ ...cand.provenance, gitClean: false }, 'git_not_clean'],
+  ]) {
+    const changed = { ...cand, runId: 'changed', provenance };
+    const { paired } = buildReport('candidate', [cand, changed], { baselineRuns: [base] }).aggregate;
+    assert.equal(paired.comparable, false);
+    assert.ok(paired.reasons.includes('candidate:' + reason), JSON.stringify(paired.reasons));
+    assert.equal(paired.pairedPositiveTokenRatio, null);
+    assert.equal(paired.pairedPositiveNewTokenRatio, null);
+    assert.equal(paired.pairedPositiveTokenRatioMedian, null);
+  }
+  const legacy = buildReport('candidate', [cand], { baselineRuns: [{ ...base, provenance: null }] });
+  assert.ok(legacy.aggregate.paired.reasons.includes('baseline:provenance_missing'));
+  assert.match(mdReport(legacy), /baseline:provenance_missing/);
   for (const [key, changed] of [['toolSettings', { scroll: false }], ['preset', 'different']]) {
     const changedRun = { ...cand, runId: 'changed', [key]: changed };
     for (const [baselineRuns, runs, reason] of [

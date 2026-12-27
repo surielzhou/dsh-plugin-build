@@ -1,6 +1,6 @@
 {
   "id": "agent-web-xhs-xinzhongshi",
-  "version": 4,
+  "version": 5,
   "kind": "agent",
   "bucket": "positive_browser_execution",
   "title": "真实站点：小红书搜索「新中式」",

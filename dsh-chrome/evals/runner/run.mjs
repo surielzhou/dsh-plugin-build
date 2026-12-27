@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v6 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v7 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -163,6 +163,13 @@ function readModelInfo() {
   };
 }
 
+const runtimeSettings = new Map([
+  ['agent-preset/selected', ['preset', 'agentPreset']],
+  ['permission/preset', ['permissions', 'preset']],
+  ['sandbox/mode', ['sandbox', 'mode']],
+  ['approval/policy', ['approval', 'policy']],
+]);
+
 // DSH 0.3.0-rc.5 initializes its agentPreset projection from the session
 // header and folds agent-preset/selected. The permission preset is separate.
 // Use the actual request, never the intended overlay, for comparisons.
@@ -170,14 +177,21 @@ export function runtimeMetadata(records) {
   const session = records.find(r => r.type === 'session');
   const missing = { preset: null, toolSettings: null, model: null };
   if (!session) return missing;
-  let preset = session.agentPreset ?? null;
-  let permissions, sandbox, approval, observed;
+  const live = { preset: session.agentPreset ?? null };
+  let observed;
   for (const { type, data } of records) {
-    if (type === 'agent-preset/selected') preset = data?.agentPreset;
-    if (type === 'permission/preset') permissions = data?.preset;
-    if (type === 'sandbox/mode') sandbox = data?.mode;
-    if (type === 'approval/policy') approval = data?.policy;
+    const setting = runtimeSettings.get(type);
+    if (setting) {
+      const [key, field] = setting;
+      const value = data?.[field];
+      // Once the first request has run, even a temporary or trailing
+      // change invalidates the run. Repeated identical events are harmless.
+      if (observed && value !== live[key]) return missing;
+      live[key] = value;
+      continue;
+    }
     if (type !== 'request/header') continue;
+    const { preset, permissions, sandbox, approval } = live;
     const { tools, config } = data?.header ?? {};
     if (!config || !Array.isArray(tools) || !tools.length || !permissions || !sandbox || !approval
       || preset === undefined || tools.some(t => !t?.name || !t.parameters)) return missing;

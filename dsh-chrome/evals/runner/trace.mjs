@@ -203,11 +203,12 @@ export function analyzeTrace(records, options = {}) {
       if (String(call.name).startsWith('chrome_')) {
         const code = result.data?.error?.code ?? result.data?.error?.info?.code;
         if (code) errorCodes.push(String(code));
-        // A preflight denial never dispatched. An authorized wait.for that
-        // subsequently lost authorization has left the old document.
+        // A failed wait.for has no post-action page evidence. A policy
+        // refusal never ran it, but STALE_REF itself reports a stale snapshot.
         const deniedBeforeDispatch = auditByCall.get(call.callId)?.some(a => a.decision === 'deny');
-        if (call.name === 'chrome_act' && call.args?.action === 'wait' && call.args.for
-          && code === 'SITE_NOT_AUTHORIZED' && !deniedBeforeDispatch) {
+        const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
+          && call.args.for && !deniedBeforeDispatch;
+        if (failedWait || code === 'STALE_REF') {
           lastStateSeq = result.seq ?? call.seq;
           lastState = null;
           lastInvalidatingSeq = Math.max(lastInvalidatingSeq, lastStateSeq);
@@ -590,7 +591,10 @@ function citedResultTitle(evidence, { minLength = 6, query = '' } = {}) {
       }
     }
     for (const [i, title] of links.entries()) {
-      if (!date.test(title) && matches(title, date.test(links[i + 1] ?? ''))) return title;
+      // A date suffix disqualifies a possible author link only on the
+      // date-based fallback. It can also be part of a query-matching title.
+      const followedByAuthor = !date.test(title) && date.test(links[i + 1] ?? '');
+      if (matches(title, followedByAuthor)) return title;
     }
   }
   return null;

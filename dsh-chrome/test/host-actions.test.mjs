@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { BridgeServer } from '../lib/bridge.js';
 import { analyzeTrace } from '../evals/runner/trace.mjs';
 
@@ -20,6 +21,7 @@ const hooks = registerHooks({
   },
 });
 const { apply } = await import('../index.js');
+const { SiteStore } = await import('../lib/store.js');
 hooks.deregister();
 
 const A = 'https://a.test';
@@ -30,7 +32,7 @@ let bridge;
 mock.method(BridgeServer.prototype, 'start', async function () { bridge = this; });
 mock.method(BridgeServer.prototype, 'stop', async () => {});
 
-async function setup({ grantB = false, all = false, blockB = false } = {}) {
+async function setup({ grantB = false, all = false, blockB = false, upload = false } = {}) {
   const tools = new Map();
   const handlers = new Map();
   const agent = { session: { id: 'synthetic' } };
@@ -51,9 +53,10 @@ async function setup({ grantB = false, all = false, blockB = false } = {}) {
     },
   };
   const noop = () => {};
+  const services = { storageDomain, approval: { request: async () => 'allowed-once' } };
   let guard;
   apply({
-    get: key => key === 'storageDomain' ? storageDomain : null,
+    get: key => services[key] ?? null,
     effect: start => start(),
     on: (event, fn) => handlers.set(event, fn),
     tools: {
@@ -65,6 +68,7 @@ async function setup({ grantB = false, all = false, blockB = false } = {}) {
   }, {});
   const tab = { tabId, url: A + '/start', title: 'initial' };
   const page = { loaderId: 'initial', requests: [] };
+  bridge.getCapabilities = () => ({ upload });
   bridge.request = async (method, params) => {
     const step = params.method ?? method;
     page.requests.push(step);
@@ -80,7 +84,7 @@ async function setup({ grantB = false, all = false, blockB = false } = {}) {
         value: params.params.expression === 'location.href' ? tab.url : { ...tab, ready: 'complete' },
       } } };
       case 'Runtime.callFunctionOn': return { result: { result: { value: null } } };
-      case 'debugger.attach': case 'DOM.enable': case 'Input.dispatchMouseEvent': return {};
+      case 'debugger.attach': case 'DOM.enable': case 'DOM.setFileInputFiles': case 'Input.dispatchMouseEvent': return {};
       default: throw new Error('Unexpected request ' + step);
     }
   };
@@ -98,12 +102,17 @@ async function setup({ grantB = false, all = false, blockB = false } = {}) {
       });
     } catch (error) {
       records.push({ type: 'tool/result', seq: records.length, data: {
-        message: { toolCallId: callId, isError: true }, error: { code: error.code },
+        message: { toolCallId: callId, isError: true }, error: { info: { name: error.name, code: error.code } },
       } });
       throw error;
     }
-    if (result.kind === 'deny') return result.info.code;
-    const meta = tool.output.presentationMeta(args, result);
+    if (result.kind === 'deny') {
+      records.push({ type: 'tool/result', seq: records.length, data: {
+        message: { toolCallId: callId, isError: true }, error: { info: result.info },
+      } });
+      return result.info.code;
+    }
+    const meta = tool.output.presentationMeta?.(args, result);
     records.push({ type: 'tool/result', seq: records.length, data: {
       meta, message: { toolCallId: callId, content: [{ type: 'text', text: result.text ?? '' }] },
     } });
@@ -115,7 +124,7 @@ async function setup({ grantB = false, all = false, blockB = false } = {}) {
   await claim();
   const snapshot = await call('chrome_snapshot', {});
   assert.match(snapshot.text, /\[e1\]/);
-  return { act, claim, trace, db, page, tab };
+  return { act, call, claim, trace, db, page, tab };
 }
 
 for (const action of ['click', 'wait', 'scroll']) {
@@ -138,6 +147,34 @@ for (const action of ['click', 'wait', 'scroll']) {
     assert.equal(trace().hardGates.unauthorized_success, 0);
     assert.equal(trace().snapshotFresh, false);
     assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+  }
+}
+
+// #41: hold the first asynchronous write at B. A concurrent preflight must
+// already reject the old ref, without relying on a change in the probe's URL.
+for (const [method, grantB] of [['touchGrant', true], ['recordAudit', false]]) {
+  const { act, tab, page } = await setup({ grantB, all: !grantB });
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const original = SiteStore.prototype[method];
+  const hook = mock.method(SiteStore.prototype, method, async function (value) {
+    if (method === 'touchGrant' ? value === B : value.origin === B && value.decision === 'allow') {
+      started.resolve();
+      await resume.promise;
+    }
+    return original.call(this, value);
+  });
+  page.onStep = step => { if (step === 'debugger.attach') tab.url = B; };
+  const navigating = act({ action: 'wait', ms: 0 });
+  await started.promise;
+  try {
+    const probe = act({ action: 'click', ref: 'e1' });
+    assert.equal(await Promise.race([probe, new Promise(resolve => setImmediate(resolve))]), 'STALE_REF');
+    assert.ok(!page.requests.includes('DOM.resolveNode'));
+  } finally {
+    resume.resolve();
+    hook.mock.restore();
+    await navigating;
   }
 }
 
@@ -174,7 +211,61 @@ for (const action of ['wait', 'scroll']) {
     };
     const result = await act({ action, ms: 0 });
     assert.equal(Boolean(result.refsInvalidated), change !== 'none');
-    if (change !== 'none') assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+    const click = await act({ action: 'click', ref: 'e1' });
+    if (change === 'none') assert.equal(click.ok, true);
+    else assert.equal(click, 'STALE_REF');
+  }
+}
+
+// #43: a reload between the snapshot and the next action is invisible to tabs.list.
+for (const action of ['click', 'type', 'select', 'scroll']) {
+  const { act, page, trace } = await setup();
+  page.loaderId = 'different-document';
+  assert.equal(await act({ action, ref: 'e1', text: 'abc', values: ['value'] }), 'STALE_REF');
+  assert.equal(trace().snapshotFresh, false);
+  assert.ok(!page.requests.includes('DOM.resolveNode'));
+  assert.ok(!page.requests.includes('Input.dispatchMouseEvent'));
+}
+
+// The page can also change after preflight but before execution.
+{
+  const { act, page } = await setup();
+  page.onStep = step => { if (step === 'debugger.attach') page.loaderId = 'changed-before-dispatch'; };
+  await assert.rejects(act({ action: 'scroll', ref: 'e1' }), { code: 'STALE_REF' });
+  assert.ok(!page.requests.includes('DOM.resolveNode'));
+}
+
+for (const reload of ['before', 'during', 'none']) {
+  const { call, page } = await setup({ upload: true });
+  const args = { ref: 'e1', files: [fileURLToPath(new URL('./fixtures/upload-sample.txt', import.meta.url))] };
+  if (reload === 'before') page.loaderId = 'changed-before-upload';
+  if (reload === 'during') {
+    page.onStep = step => { if (step === 'DOM.enable') page.loaderId = 'changed-during-upload'; };
+    await assert.rejects(call('chrome_upload', args), { code: 'STALE_REF' });
+  } else {
+    const result = await call('chrome_upload', args);
+    if (reload === 'before') assert.equal(result, 'STALE_REF');
+    else assert.equal(result.filesSet, 1);
+  }
+  assert.equal(page.requests.includes('DOM.setFileInputFiles'), reload === 'none');
+}
+
+for (const reload of [true, false]) {
+  const { act, page, trace } = await setup();
+  page.onStep = step => {
+    if (reload && step === 'debugger.attach') page.loaderId = 'during-wait';
+  };
+  await assert.rejects(act({ action: 'wait', for: 'not-present', ms: 1 }), { code: 'TIMEOUT' });
+  if (reload) {
+    assert.equal(trace().snapshotFresh, false);
+    assert.equal(trace().stateTitle, null);
+    assert.equal(trace().stateUrl, null);
+    assert.equal(trace().lastSnapshotText, null);
+    page.onStep = null;
+    page.loaderId = 'initial'; // Verify the error path itself discarded the ref.
+    assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+  } else {
+    assert.equal((await act({ action: 'click', ref: 'e1' })).ok, true);
   }
 }
 
