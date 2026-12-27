@@ -211,7 +211,9 @@ export class SiteStore {
     return this.mutate((state) => ({ ...state, audit: [] }));
   }
 
-  async recordAudit(entry) {
+  // A queued authorization may expire before the write. Evaluate its optional
+  // guard against the serialized state. The guard itself is never persisted.
+  async recordAudit({ when, ...entry }) {
     const at = typeof entry.at === 'number' ? entry.at : Date.now();
     const clean = {
       at,
@@ -232,15 +234,20 @@ export class SiteStore {
     for (const key of Object.keys(clean)) {
       if (clean[key] === undefined) delete clean[key];
     }
+    let recorded = false;
     try {
       await this.mutate((state) => {
+        if (when && !when(state)) return state;
+        recorded = true;
         const cutoff = Date.now() - this.retentionMs;
         const kept = state.audit.filter((item) => item.at >= cutoff);
         const next = [...kept, clean];
         return { ...state, audit: next.length > this.auditLimit ? next.slice(next.length - this.auditLimit) : next };
       });
+      return recorded;
     } catch (error) {
       console.warn('[dsh-chrome] failed to append audit entry', error);
+      return false;
     }
   }
 }

@@ -61,7 +61,8 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     },
   };
   const noop = () => {};
-  const commands = { register({ handler }) { db.sites = rawInput => handler({ rawInput }); return noop; } };
+  let runSitesCommand;
+  const commands = { register({ handler }) { runSitesCommand = rawInput => handler({ rawInput }); return noop; } };
   const services = { commands, storageDomain, userQuestions, approval: { request: approve } };
   let guard;
   apply({
@@ -149,7 +150,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
   await claim();
   const snapshot = await call('chrome_snapshot', {});
   assert.match(snapshot.text, /\[e1\]/);
-  return { act, call, claim, trace, db, page, tab };
+  return { act, call, claim, trace, db, page, tab, runSitesCommand };
 }
 
 for (const action of ['click', 'wait', 'scroll']) {
@@ -495,10 +496,16 @@ for (const code of ['DEBUGGER_BUSY', 'CANCELLED']) {
 
 // #60: the result and the refs must describe the page at the end of
 // verification, even if a different snapshot was published mid-request.
-for (const [mode, listNumber] of [
-  ['navigate-and-snapshot'], ['snapshot-and-reload'], ['navigate'], ['title'],
-  ['navigate-and-snapshot', 1], ['navigate-and-snapshot', 2], ['snapshot-and-reload', 2],
+for (const { navigate, refresh, reload, listNumber, stale } of [
+  { navigate: true, refresh: true, stale: false },
+  { refresh: true, reload: true, stale: true },
+  { navigate: true, stale: true },
+  { stale: false }, // title only
+  { navigate: true, refresh: true, listNumber: 1, stale: false },
+  { navigate: true, refresh: true, listNumber: 2, stale: false },
+  { refresh: true, reload: true, listNumber: 2, stale: true },
 ]) {
+  const mode = JSON.stringify({ navigate, refresh, reload, listNumber });
   const { page, tab, claim, call, trace, act } = await setup();
   let lists = 0;
   const gate = listNumber
@@ -507,16 +514,14 @@ for (const [mode, listNumber] of [
   const checking = claim();
   await gate.entered;
   tab.title = 'current title';
-  if (mode.startsWith('navigate')) {
+  if (navigate) {
     tab.url = A + '/next';
     page.loaderId = 'next';
   }
-  const refresh = mode.includes('snapshot');
   const next = refresh && await call('chrome_snapshot', {});
-  if (mode === 'snapshot-and-reload') page.loaderId = 'reloaded-after-e2';
+  if (reload) page.loaderId = 'reloaded-after-e2';
   gate.resume();
   const result = await checking;
-  const stale = mode === 'navigate' || mode === 'snapshot-and-reload';
   assert.equal(result.tab.url, tab.url, mode);
   assert.equal(result.tab.title, tab.title, mode);
   assert.match(result.summary, /current title/);
@@ -561,6 +566,69 @@ for (const [mode, listNumber] of [
   assert.equal((await act({ action: 'click', ref: 'e4' })).ok, true);
 }
 
+// #63 F: an earlier grant can be revoked while the audit is queued.
+// Losing permission on the last attempt still completes the tab claim.
+for (const [round, command] of [[1, 'revoke'], [3, 'block']]) {
+  const { page, tab, claim, trace, call, db, runSitesCommand } = await setup();
+  let frames = 0;
+  let audits = 0;
+  const original = SiteStore.prototype.recordAudit;
+  const hook = mock.method(SiteStore.prototype, 'recordAudit', async function (entry) {
+    if (entry.actionClass === 'tabs.claim.verify' && ++audits === round) {
+      assert.equal((await runSitesCommand(command + ' ' + A)).kind, 'success');
+      tab.title = 'permission changed';
+    }
+    return original.call(this, entry);
+  });
+  page.onStep = async function refresh(step) {
+    if (step !== 'Page.getFrameTree' || ++frames >= round) return;
+    page.onStep = null;
+    await call('chrome_snapshot', {});
+    page.onStep = refresh;
+  };
+  try {
+    const result = await claim();
+    assert.equal(result.ok, true);
+    assert.equal(result.refsInvalidated, true);
+    assert.match(result.summary, /stale.*chrome_snapshot/i);
+    assert.equal(result.tab.title, tab.title);
+    assert.equal(trace().snapshotFresh, false);
+    assert.equal(trace().stateUrl, null);
+    assert.equal(audits, round);
+    assert.equal(frames, round - 1);
+    const allowed = db.state.audit.filter(a => a.actionClass === 'tabs.claim.verify' && a.decision === 'allow');
+    assert.equal(allowed.length, frames);
+  } finally {
+    hook.mock.restore();
+  }
+}
+
+// #63 G: a competing tool may retire the snapshot before claim completes.
+// Only a verified replacement makes the stale-ref notice unnecessary.
+for (const replace of [false, true]) {
+  const { page, claim, trace, act, call } = await setup();
+  const gate = pauseRequest(page, 'Page.getFrameTree');
+  const pending = claim();
+  await gate.entered;
+  page.loaderId = 'changed-mid-claim';
+  assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+  const next = replace && await call('chrome_snapshot', {});
+  gate.resume();
+  const result = await pending;
+  assert.equal(result.refsInvalidated, !replace);
+  assert.equal(trace().snapshotFresh, replace);
+  if (next) {
+    assert.doesNotMatch(result.summary, /stale/i);
+    assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+    assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+  } else {
+    assert.match(result.summary, /stale.*chrome_snapshot/i);
+    assert.equal(trace().lastSnapshotMeta, null);
+    assert.equal(trace().stateUrl, null);
+    assert.equal((await claim()).refsInvalidated, false);
+  }
+}
+
 // #61: a successful bridge response can still race cancellation. The
 // original click is already authorized, so replacing its binding would
 // fail even if the same e1 were copied to the new owner.
@@ -583,17 +651,18 @@ for (const step of ['Page.getFrameTree', 'tabs.list']) {
 
 // #61: management permission alone never grants a frame read. Every
 // authorized check has an audit linked to the actual claim call.
-for (const mode of ['site', 'all', 'blocked', 'blank']) {
-  const { page, claim, trace, act, db } = await setup({
-    grantA: mode === 'site', all: mode === 'all' || mode === 'blocked',
-    initialUrl: mode === 'blank' ? 'about:blank' : A + '/start',
-  });
-  if (mode === 'blocked') assert.equal((await db.sites('block ' + A)).kind, 'success');
+for (const { mode, options, canRead, origin } of [
+  { mode: 'site', options: {}, canRead: true, origin: A },
+  { mode: 'all', options: { grantA: false, all: true }, canRead: true, origin: A },
+  { mode: 'blocked', options: { grantA: false, all: true }, canRead: false },
+  { mode: 'blank', options: { grantA: false, initialUrl: 'about:blank' }, canRead: true },
+]) {
+  const { page, claim, trace, act, db, runSitesCommand } = await setup(options);
+  if (!canRead) assert.equal((await runSitesCommand('block ' + A)).kind, 'success');
   let callId;
   page.beforeExecute = exec => { callId = exec.callId; page.beforeExecute = null; };
   page.requests.length = 0;
   const result = await claim();
-  const canRead = mode !== 'blocked';
   assert.equal(page.requests.includes('Page.getFrameTree'), canRead, mode);
   assert.equal(result.refsInvalidated, !canRead);
   assert.equal(trace().snapshotFresh, canRead);
@@ -601,7 +670,7 @@ for (const mode of ['site', 'all', 'blocked', 'blank']) {
   assert.equal(checks.length, Number(canRead), mode);
   if (canRead) {
     assert.equal(checks[0].decision, 'allow');
-    assert.equal(checks[0].origin, mode === 'blank' ? undefined : A);
+    assert.equal(checks[0].origin, origin);
     assert.equal(checks[0].tabId, tabId);
     assert.equal((await act({ action: 'click', ref: 'e1' })).ok, true);
   }

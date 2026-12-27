@@ -390,8 +390,27 @@ export function apply(ctx, config) {
   }
 
   // Claiming a tab never authorizes a page read or reuses an Allow once.
-  function canVerifySnapshot(url) {
-    return classifyNavigationTarget(url).allowed && postActionOriginDecision(url, store.state).allowed;
+  function canVerifySnapshot(url, state = store.state) {
+    return classifyNavigationTarget(url).allowed && postActionOriginDecision(url, state).allowed;
+  }
+
+  async function verifyClaimSnapshot(exec, entry, binding) {
+    const { snapshotId, url } = entry;
+    const canRead = state => !exec.signal?.aborted && binding.current()
+      && entry.snapshotId === snapshotId && entry.url === url && canVerifySnapshot(url, state);
+    const recorded = await audit(exec, {
+      actionClass: 'tabs.claim.verify', origin: siteOriginOf(url) ?? undefined,
+      decision: 'allow', when: canRead,
+    });
+    // A revoked permission makes the refs unverifiable. It does not mean a
+    // different snapshot needs verification, even on the last attempt.
+    if (!recorded || !canRead(store.state)) return;
+    try {
+      if (await sameDocument(entry, binding.send, exec.signal)) return snapshotId;
+    } catch (error) {
+      if (error?.code === 'CANCELLED') throw error;
+      // The caller checks cancellation and binding loss before committing.
+    }
   }
 
   async function claimTab(exec, tabId) {
@@ -419,41 +438,34 @@ export function apply(ctx, config) {
       return tab;
     }
 
-    // Each pass must observe one stable snapshot. Retry with the new
-    // document if another call publishes a snapshot during any read.
+    // An absent snapshot needs no further verification. Remember it was
+    // retired mid-claim so the caller still learns that its refs are stale.
+    let hadSnapshot = false;
     const maxAttempts = 3;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       checkClaim();
       const snapshotId = previous?.snapshotId;
       const url = previous?.url;
-      const changed = () => previous?.snapshotId !== snapshotId || previous?.url !== url;
+      hadSnapshot ||= Boolean(snapshotId);
+      const needsRecheck = () => {
+        checkClaim();
+        return previous?.snapshotId && (previous.snapshotId !== snapshotId || previous.url !== url);
+      };
       let tab = await readTab();
-      if (changed()) continue;
-      let verifiedId;
+      if (needsRecheck()) continue;
+      let verifiedSnapshotId;
       if (snapshotId && previous.loaderId && tab.url === url && canVerifySnapshot(url)) {
-        await audit(exec, { actionClass: 'tabs.claim.verify', origin: siteOriginOf(url) ?? undefined, decision: 'allow' });
-        checkClaim();
-        if (changed()) continue;
-        if (!canVerifySnapshot(url)) continue;
-        try {
-          if (await sameDocument(previous, binding.send, signal)) verifiedId = snapshotId;
-        } catch (error) {
-          checkClaim();
-          if (error?.code === 'CANCELLED') throw error;
-          // Unverifiable documents cannot inherit the previous refs.
-        }
-        checkClaim();
-        if (changed()) continue;
+        verifiedSnapshotId = await verifyClaimSnapshot(exec, previous, binding);
+        if (needsRecheck()) continue;
         // The frame response does not provide current tab metadata.
         tab = await readTab();
-        if (changed()) continue;
-        if (!canVerifySnapshot(url)) verifiedId = undefined;
+        if (needsRecheck()) continue;
+        if (!canVerifySnapshot(url)) verifiedSnapshotId = undefined;
       }
 
-      // No await between this check and the ownership transfer. Only the
+      // No await between the final check and the ownership transfer. Only the
       // successful claim follows the new binding, never an older tool.
-      checkClaim();
-      const { entry, refsInvalidated } = registerTab(agent, tab, false, verifiedId);
+      const { entry, refsInvalidated } = registerTab(agent, tab, { hadSnapshot, verifiedSnapshotId });
       if (context) context.binding = bindTabRequests(exec, tabId, entry);
       const notice = refsInvalidated ? ' Previous refs are stale. Run chrome_snapshot again.' : '';
       return { ok: true, tab, refsInvalidated, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}` };
@@ -462,7 +474,7 @@ export function apply(ctx, config) {
     throw new ChromeBridgeError('ACTION_FAILED', 'The tab kept changing during verification. Retry the claim.', { retryable: true });
   }
 
-  function registerTab(agent, tab, created, verifiedId) {
+  function registerTab(agent, tab, { created = false, hadSnapshot = false, verifiedSnapshotId }) {
     const existing = tabOwners.get(tab.tabId);
     if (existing && existing.agent !== agent) {
       throw new ChromeBridgeError('TAB_NOT_OWNED', `Tab ${tab.tabId} already belongs to another Session.`);
@@ -470,7 +482,7 @@ export function apply(ctx, config) {
     const state = stateOf(agent);
     const previous = state.tabs.get(tab.tabId);
     const refsInvalidated = Boolean(previous && (previous.url !== tab.url
-      || (previous.snapshotId && previous.snapshotId !== verifiedId)));
+      || (previous.snapshotId ? previous.snapshotId !== verifiedSnapshotId : hadSnapshot)));
     if (refsInvalidated) invalidateSnapshot(previous);
     const entry = {
       tabId: tab.tabId,
@@ -571,7 +583,8 @@ export function apply(ctx, config) {
     const agent = exec?.agent;
     const context = policyContext.get(exec);
     const binding = context?.binding;
-    await store.recordAudit({
+    return store.recordAudit({
+      when: fields.when,
       at: now(),
       sessionId: agent ? sessionIdOf(agent) : undefined,
       callId: exec?.callId !== undefined ? String(exec.callId) : undefined,
@@ -1171,7 +1184,7 @@ export function apply(ctx, config) {
         const url = typeof args.url === 'string' && args.url.length > 0 ? args.url : 'about:blank';
         const result = await request('tabs.create', { url, active: args.active !== false }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
         if (!result?.tab) throw new ChromeBridgeError('INTERNAL', 'Chrome bridge returned no tab for tabs.create');
-        const { entry } = registerTab(agent, result.tab, true);
+        const { entry } = registerTab(agent, result.tab, { created: true });
         return { ok: true, tab: result.tab, summary: `Created tab ${result.tab.tabId} (${entry.url || 'about:blank'}). It belongs to this Session.` };
       }
 

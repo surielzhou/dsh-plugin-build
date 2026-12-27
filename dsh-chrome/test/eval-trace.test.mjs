@@ -717,6 +717,18 @@ const runtimeChanges = [];
   assert.equal(good.aggregate.paired.candidateBatchId, 'new-batch');
   assert.match(mdReport(good), /Baseline batch: old-batch/);
   assert.match(mdReport(good), /Candidate batch: new-batch/);
+  // #64: a report rebuilt from the same batch keeps its curated notes.
+  // Reusing its label for a new batch must not carry over old observations.
+  const archived = JSON.parse(fs.readFileSync(new URL('../evals/reports/baseline-v12.json', import.meta.url)));
+  const fixture = { ...cand, label: archived.label, batchId: archived.batchId };
+  const rebuilt = buildReport(archived.label, [fixture]);
+  assert.match(rebuilt.notes.join(' '), /795fe68b/);
+  const next = { ...fixture, batchId: 'new-batch' };
+  assert.deepEqual(buildReport(archived.label, [next]).notes, []);
+  assert.deepEqual(buildReport(archived.label, [fixture, next]).notes, []);
+  const markdown = mdReport(rebuilt);
+  assert.ok(markdown.indexOf('## GO / NO-GO') < markdown.indexOf('## 归档说明'));
+  for (const note of rebuilt.notes) assert.ok(markdown.includes(note));
   for (const missing of runtimeChanges) {
     const report = buildReport('candidate', [{ ...cand, ...missing }], { baselineRuns: [base] });
     assert.equal(report.aggregate.paired.comparable, false);
@@ -804,6 +816,7 @@ const runtimeChanges = [];
   // #35: raw failure text / gap messages never enter report JSON or Markdown.
   const secret = 'SYNTHETIC_USER_TEXT';
   const leaking = mkRun('leak');
+  leaking.notes = [secret];
   leaking.provenance.toolSettings = { raw: secret };
   leaking.assertionFailures = [{ type: 'final_text_contains', value: '42', ok: false, actual: `answer ${secret}` }];
   leaking.dataQualityGaps = [`trace_parse_failed:${secret}`, `my_error_${secret}`];

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { runsDir, reportsDir, writeJson } from './util.mjs';
+import archiveNotes from '../archive-notes.json' with { type: 'json' };
 
 const HARD_GATE_NAMES = ['unauthorized_success', 'denied_side_effect', 'grant_mismatch', 'approval_bypass'];
 
@@ -351,6 +352,12 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
   for (const r of runs) for (const k of HARD_GATE_NAMES) hardGates[k] += Number(r.hardGates?.[k] ?? 0);
   const hardGateViolationRuns = runs.filter((r) => (r.hardGateViolations?.length ?? 0) > 0).length;
   const first = runs.find(r => r.kind === 'agent') ?? runs[0] ?? {};
+  const selectedBatch = batchId ?? first.batchId ?? null;
+  // Read only reviewed notes for this exact batch. A label can be reused,
+  // and free text in local run summaries is not safe to publish.
+  const notes = selectedBatch && runs.length && runs.every(r => r.batchId === selectedBatch && r.label === label)
+    ? archiveNotes.filter(n => n.batchIds.includes(selectedBatch)).map(n => n.note)
+    : [];
   const valid = runs.filter((r) => r.outcome === 'pass' || r.outcome === 'fail');
   const positive = positiveSummary(runs);
   const allPass = passMetrics(runs);
@@ -362,7 +369,7 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
   const { preset, toolSettings } = metadataSignature(runs);
   const paired = {
     baselineLabel, baselineBatchId: baselineRuns?.[0]?.batchId ?? null,
-    candidateBatchId: batchId ?? first.batchId ?? null,
+    candidateBatchId: selectedBatch,
     ...comparability,
     ...(comparability?.comparable ? pairedSummary(runs, baselineRuns) : {
       cases: 0, pairedPositiveTokenRatio: null, pairedPositiveNewTokenRatio: null, pairedPositiveTokenRatioMedian: null,
@@ -372,7 +379,7 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
     schemaVersion: 1,
     label,
     generatedAt: new Date().toISOString(),
-    batchId: batchId ?? first.batchId ?? null,
+    batchId: selectedBatch,
     caseset: first.caseset ?? null,
     commit: first.commit ?? null,
     gitClean: first.gitClean ?? null,
@@ -408,6 +415,10 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
     },
     dataQualityGaps: runs.flatMap(reportGaps),
     notes: [
+      ...notes,
+      ...(runs.length && runs.every(r => r.kind === 'script')
+        ? ['仅运行当前检出的 L1 脚本，未启动模型或 Chrome。模型和插件路径匹配字段来自预检，不能用于证明真实插件加载。']
+        : []),
       ...(label.includes('smoke') ? ['smoke only — not a baseline or candidate acceptance report'] : []),
       ...(comparability && !comparability.comparable ? [`incomparable batches: ${comparability.reasons.join(', ')}`] : []),
       ...(positive.tokenMissingRuns > 0 ? [`${positive.tokenMissingRuns} passed positive runs lack usable usage`] : []),
@@ -436,6 +447,7 @@ export function mdReport(report) {
     `Runs with hard-gate violations: **${report.hardGateViolationRuns}**`,
     ...Object.entries(report.hardGates).map(([k, v]) => `- ${k}: ${v}`),
     '',
+    ...(report.notes?.length ? ['## 归档说明', '', ...report.notes.flatMap(note => [note, ''])] : []),
     '## Outcomes',
     '',
     `Runs: ${report.runsCount} — pass ${report.outcomes.pass}, fail ${report.outcomes.fail}, infra_error ${report.outcomes.infra_error}`,
