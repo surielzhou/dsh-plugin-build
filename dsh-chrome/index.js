@@ -298,6 +298,7 @@ export function apply(ctx, config) {
     };
   }
 
+  /** @param {{ snapshotId: string, callId?: string }} retirement Omitted callId invalidates all callers on this entry. */
   function retireSnapshot(entry, retirement) {
     entry.retirement = retirement;
     entry.snapshotId = null;
@@ -315,7 +316,7 @@ export function apply(ctx, config) {
     // A same-document claim may have inherited these exact refs while the
     // request was in flight. Never clear a genuinely newer snapshot.
     const live = sessions.get(exec?.agent)?.tabs.get(entry.tabId);
-    if (live?.snapshotId === retirement.snapshotId) retireSnapshot(live, retirement);
+    if (live !== entry && live?.snapshotId === retirement.snapshotId) retireSnapshot(live, retirement);
   }
 
   function invalidateRefSnapshot(entry, exec, ref) {
@@ -388,28 +389,88 @@ export function apply(ctx, config) {
     return { ...owned, binding };
   }
 
-  async function verifyInheritedSnapshot(entry, binding, signal) {
-    // A tab listing cannot distinguish a reload at the same URL. Claim
-    // grants no page access and cannot reuse an earlier Allow once.
-    if (!classifyNavigationTarget(entry.url).allowed || !postActionOriginDecision(entry.url, store.state).allowed) {
-      return false;
-    }
-    try {
-      return await sameDocument(entry, binding.send, signal);
-    } catch (error) {
-      if (error?.code === 'CANCELLED' || signal?.aborted) throw error;
-      return false;
-    }
+  // Claiming a tab never authorizes a page read or reuses an Allow once.
+  function canVerifySnapshot(url) {
+    return classifyNavigationTarget(url).allowed && postActionOriginDecision(url, store.state).allowed;
   }
 
-  function registerTab(agent, tab, created, staleSnapshotId) {
+  async function claimTab(exec, tabId) {
+    const { agent, signal } = exec;
+    const state = stateOf(agent);
+    const previous = state.tabs.get(tabId);
+    const epoch = connectionEpoch;
+    const binding = previous && bindTabRequests(exec, tabId, previous);
+    const context = policyContext.get(exec);
+    if (context) Object.assign(context, { tabId, binding });
+
+    function checkClaim() {
+      if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Chrome tab claim was cancelled.');
+      if (binding) binding.check();
+      else if (epoch !== connectionEpoch || state.tabs.has(tabId)) {
+        throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome tab binding changed. List and claim again.');
+      }
+    }
+
+    async function readTab() {
+      const listed = await (binding?.send ?? request)('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal });
+      checkClaim();
+      const tab = listed?.tabs?.find(item => item.tabId === tabId);
+      if (!tab) throw new ChromeBridgeError('TAB_NOT_FOUND', `Exposed tab ${tabId} was not found. Run chrome_tabs list again.`);
+      return tab;
+    }
+
+    // Each pass must observe one stable snapshot. Retry with the new
+    // document if another call publishes a snapshot during any read.
+    const maxAttempts = 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      checkClaim();
+      const snapshotId = previous?.snapshotId;
+      const url = previous?.url;
+      const changed = () => previous?.snapshotId !== snapshotId || previous?.url !== url;
+      let tab = await readTab();
+      if (changed()) continue;
+      let verifiedId;
+      if (snapshotId && previous.loaderId && tab.url === url && canVerifySnapshot(url)) {
+        await audit(exec, { actionClass: 'tabs.claim.verify', origin: siteOriginOf(url) ?? undefined, decision: 'allow' });
+        checkClaim();
+        if (changed()) continue;
+        if (!canVerifySnapshot(url)) continue;
+        try {
+          if (await sameDocument(previous, binding.send, signal)) verifiedId = snapshotId;
+        } catch (error) {
+          checkClaim();
+          if (error?.code === 'CANCELLED') throw error;
+          // Unverifiable documents cannot inherit the previous refs.
+        }
+        checkClaim();
+        if (changed()) continue;
+        // The frame response does not provide current tab metadata.
+        tab = await readTab();
+        if (changed()) continue;
+        if (!canVerifySnapshot(url)) verifiedId = undefined;
+      }
+
+      // No await between this check and the ownership transfer. Only the
+      // successful claim follows the new binding, never an older tool.
+      checkClaim();
+      const { entry, refsInvalidated } = registerTab(agent, tab, false, verifiedId);
+      if (context) context.binding = bindTabRequests(exec, tabId, entry);
+      const notice = refsInvalidated ? ' Previous refs are stale. Run chrome_snapshot again.' : '';
+      return { ok: true, tab, refsInvalidated, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}` };
+    }
+    checkClaim();
+    throw new ChromeBridgeError('ACTION_FAILED', 'The tab kept changing during verification. Retry the claim.', { retryable: true });
+  }
+
+  function registerTab(agent, tab, created, verifiedId) {
     const existing = tabOwners.get(tab.tabId);
     if (existing && existing.agent !== agent) {
       throw new ChromeBridgeError('TAB_NOT_OWNED', `Tab ${tab.tabId} already belongs to another Session.`);
     }
     const state = stateOf(agent);
     const previous = state.tabs.get(tab.tabId);
-    const refsInvalidated = Boolean(previous && (previous.url !== tab.url || previous.snapshotId === staleSnapshotId));
+    const refsInvalidated = Boolean(previous && (previous.url !== tab.url
+      || (previous.snapshotId && previous.snapshotId !== verifiedId)));
     if (refsInvalidated) invalidateSnapshot(previous);
     const entry = {
       tabId: tab.tabId,
@@ -1114,28 +1175,7 @@ export function apply(ctx, config) {
         return { ok: true, tab: result.tab, summary: `Created tab ${result.tab.tabId} (${entry.url || 'about:blank'}). It belongs to this Session.` };
       }
 
-      if (action === 'claim') {
-        const tabId = asTabId(args.tabId);
-        const previous = state.tabs.get(tabId);
-        const binding = previous && bindTabRequests(exec, tabId, previous);
-        const context = policyContext.get(exec);
-        if (binding && context) Object.assign(context, { tabId, binding });
-        const listed = await (binding?.send ?? request)('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-        const tab = (listed?.tabs ?? []).find((item) => item.tabId === tabId);
-        if (!tab) throw new ChromeBridgeError('TAB_NOT_FOUND', `Exposed tab ${tabId} was not found. Run chrome_tabs list again.`);
-        let staleSnapshotId;
-        if (previous?.snapshotId && previous.url === tab.url) {
-          const snapshotId = previous.snapshotId;
-          if (!await verifyInheritedSnapshot(previous, binding, exec.signal)) staleSnapshotId = snapshotId;
-        }
-        binding?.check();
-        const { entry, refsInvalidated } = registerTab(agent, tab, false, staleSnapshotId);
-        // Only this successful claim can follow the new entry. Pending
-        // page tools keep their original bindings and fail closed.
-        if (context) context.binding = bindTabRequests(exec, tabId, entry);
-        const notice = refsInvalidated ? ' Previous refs are stale. Run chrome_snapshot again.' : '';
-        return { ok: true, tab, refsInvalidated, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}` };
-      }
+      if (action === 'claim') return claimTab(exec, asTabId(args.tabId));
 
       if (action === 'release') {
         const { tabId } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);

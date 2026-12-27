@@ -40,7 +40,7 @@ mock.method(BridgeServer.prototype, 'start', async function () { bridge = this; 
 mock.method(BridgeServer.prototype, 'stop', async () => {});
 
 async function setup({ grantA = true, grantB = false, all = false, blockB = false, upload = false, highRisk = false,
-  approve = async () => 'allowed-once', userQuestions } = {}) {
+  approve = async () => 'allowed-once', userQuestions, initialUrl = A + '/start' } = {}) {
   const tools = new Map();
   const handlers = new Map();
   const agent = { session: { id: 'synthetic' } };
@@ -61,7 +61,8 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     },
   };
   const noop = () => {};
-  const services = { storageDomain, userQuestions, approval: { request: approve } };
+  const commands = { register({ handler }) { db.sites = rawInput => handler({ rawInput }); return noop; } };
+  const services = { commands, storageDomain, userQuestions, approval: { request: approve } };
   let guard;
   apply({
     get: key => services[key] ?? null,
@@ -78,7 +79,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     'chrome_act', 'chrome_cdp', 'chrome_download', 'chrome_eval', 'chrome_history',
     'chrome_screenshot', 'chrome_snapshot', 'chrome_tabs', 'chrome_upload',
   ]);
-  const tab = { tabId, url: A + '/start', title: 'initial' };
+  const tab = { tabId, url: initialUrl, title: 'initial' };
   const page = { tabs: [tab], loaderId: 'initial', requests: [] };
   bridge.getCapabilities = () => ({ upload, eval: highRisk, cdp: highRisk });
   bridge.request = async (method, params) => {
@@ -110,10 +111,10 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     }
   };
   const records = [];
-  async function call(name, args) {
+  async function call(name, args, signal) {
     const tool = tools.get(name);
     const callId = 't' + records.length;
-    const exec = { name, arguments: args, agent, callId };
+    const exec = { name, arguments: args, agent, callId, signal };
     records.push({ type: 'tool/call', seq: records.length, data: { callId, name, arguments: JSON.stringify(args) } });
     let result;
     try {
@@ -142,7 +143,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     } });
     return result;
   }
-  const claim = () => call('chrome_tabs', { action: 'claim', tabId });
+  const claim = signal => call('chrome_tabs', { action: 'claim', tabId }, signal);
   const act = args => call('chrome_act', args);
   const trace = () => analyzeTrace(records, { audit: db.state.audit, stateBefore: before, stateAfter: db.state });
   await claim();
@@ -401,8 +402,7 @@ for (const [change, refresh, validRef] of [
   if (valid) assert.equal((await act({ action: 'click', ref: validRef })).ok, true);
 }
 
-// Pause one request after dispatch. Only the replacement claim may issue
-// requests while the old tool is suspended.
+// Pause just the matching request. Concurrent tools can still use the bridge.
 function pauseRequest(page, target, matches = () => true) {
   const entered = Promise.withResolvers();
   const resume = Promise.withResolvers();
@@ -464,7 +464,7 @@ for (const [mode, refresh, validRef] of [
 // The grant used by the original snapshot may have been single-use. A
 // claim cannot perform a page read on the strength of that authorization.
 {
-  const { page, claim, trace } = await setup({
+  const { page, claim, trace, db } = await setup({
     grantA: false,
     userQuestions: { async ask() {
       return { answers: [{ id: 'chrome-site-access', selected: ['Allow once'] }] };
@@ -473,6 +473,7 @@ for (const [mode, refresh, validRef] of [
   page.requests.length = 0;
   assert.equal((await claim()).refsInvalidated, true);
   assert.deepEqual(page.requests, ['tabs.list']);
+  assert.ok(!db.state.audit.some(a => a.actionClass === 'tabs.claim.verify'));
   assert.equal(trace().snapshotFresh, false);
 }
 
@@ -492,27 +493,146 @@ for (const code of ['DEBUGGER_BUSY', 'CANCELLED']) {
   else assert.equal(click, 'STALE_REF');
 }
 
+// #60: the result and the refs must describe the page at the end of
+// verification, even if a different snapshot was published mid-request.
+for (const [mode, listNumber] of [
+  ['navigate-and-snapshot'], ['snapshot-and-reload'], ['navigate'], ['title'],
+  ['navigate-and-snapshot', 1], ['navigate-and-snapshot', 2], ['snapshot-and-reload', 2],
+]) {
+  const { page, tab, claim, call, trace, act } = await setup();
+  let lists = 0;
+  const gate = listNumber
+    ? pauseRequest(page, 'tabs.list', () => ++lists === listNumber)
+    : pauseRequest(page, 'Page.getFrameTree');
+  const checking = claim();
+  await gate.entered;
+  tab.title = 'current title';
+  if (mode.startsWith('navigate')) {
+    tab.url = A + '/next';
+    page.loaderId = 'next';
+  }
+  const refresh = mode.includes('snapshot');
+  const next = refresh && await call('chrome_snapshot', {});
+  if (mode === 'snapshot-and-reload') page.loaderId = 'reloaded-after-e2';
+  gate.resume();
+  const result = await checking;
+  const stale = mode === 'navigate' || mode === 'snapshot-and-reload';
+  assert.equal(result.tab.url, tab.url, mode);
+  assert.equal(result.tab.title, tab.title, mode);
+  assert.match(result.summary, /current title/);
+  assert.equal(result.refsInvalidated, stale, mode);
+  const e = trace();
+  assert.equal(e.snapshotFresh, !stale, mode);
+  const ref = refresh ? 'e2' : 'e1';
+  if (stale) {
+    assert.match(result.summary, /stale.*chrome_snapshot/i);
+    assert.equal(e.stateUrl, null);
+    assert.equal(e.stateTitle, null);
+    assert.equal(e.lastSnapshotMeta, null);
+    assert.equal(e.lastSnapshotText, null);
+    assert.equal(await act({ action: 'click', ref }), 'STALE_REF');
+  } else {
+    if (next) {
+      assert.equal(e.lastSnapshotMeta.snapshotId, next.snapshotId);
+      assert.equal(e.stateUrl, next.url);
+      assert.equal(e.stateTitle, next.title);
+    }
+    assert.equal((await act({ action: 'click', ref })).ok, true);
+  }
+}
+
+// A changing snapshot on every verification cannot keep a claim alive
+// indefinitely or retire the latest snapshot on the original binding.
+{
+  const { page, claim, trace, call, act } = await setup();
+  let last;
+  let attempts = 0;
+  page.onStep = async function refresh(step) {
+    if (step !== 'Page.getFrameTree') return;
+    assert.ok(++attempts <= 3);
+    page.onStep = null;
+    last = await call('chrome_snapshot', {});
+    page.onStep = refresh;
+  };
+  await assert.rejects(claim(), { code: 'ACTION_FAILED', retryable: true });
+  page.onStep = null;
+  assert.equal(attempts, 3);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, last.snapshotId);
+  assert.equal((await act({ action: 'click', ref: 'e4' })).ok, true);
+}
+
+// #61: a successful bridge response can still race cancellation. The
+// original click is already authorized, so replacing its binding would
+// fail even if the same e1 were copied to the new owner.
+for (const step of ['Page.getFrameTree', 'tabs.list']) {
+  const { page, claim, trace, act } = await setup();
+  page.beforeExecute = async () => {
+    page.beforeExecute = null;
+    let lists = 0;
+    const gate = pauseRequest(page, step, () => step !== 'tabs.list' || ++lists === 2);
+    const controller = new AbortController();
+    const checking = claim(controller.signal);
+    await gate.entered;
+    controller.abort();
+    gate.resume();
+    await assert.rejects(checking, { code: 'CANCELLED' });
+    assert.equal(trace().snapshotFresh, true);
+  };
+  assert.equal((await act({ action: 'click', ref: 'e1' })).ok, true);
+}
+
+// #61: management permission alone never grants a frame read. Every
+// authorized check has an audit linked to the actual claim call.
+for (const mode of ['site', 'all', 'blocked', 'blank']) {
+  const { page, claim, trace, act, db } = await setup({
+    grantA: mode === 'site', all: mode === 'all' || mode === 'blocked',
+    initialUrl: mode === 'blank' ? 'about:blank' : A + '/start',
+  });
+  if (mode === 'blocked') assert.equal((await db.sites('block ' + A)).kind, 'success');
+  let callId;
+  page.beforeExecute = exec => { callId = exec.callId; page.beforeExecute = null; };
+  page.requests.length = 0;
+  const result = await claim();
+  const canRead = mode !== 'blocked';
+  assert.equal(page.requests.includes('Page.getFrameTree'), canRead, mode);
+  assert.equal(result.refsInvalidated, !canRead);
+  assert.equal(trace().snapshotFresh, canRead);
+  const checks = db.state.audit.filter(a => a.callId === callId && a.actionClass === 'tabs.claim.verify');
+  assert.equal(checks.length, Number(canRead), mode);
+  if (canRead) {
+    assert.equal(checks[0].decision, 'allow');
+    assert.equal(checks[0].origin, mode === 'blank' ? undefined : A);
+    assert.equal(checks[0].tabId, tabId);
+    assert.equal((await act({ action: 'click', ref: 'e1' })).ok, true);
+  }
+}
+
 // Verifying an existing claim may itself overlap a disconnect, a fresh
 // snapshot or a competing claim. Never reinstate the outdated entry.
-for (const mode of ['disconnect', 'replaced', 'refresh']) {
+for (const mode of ['disconnect', 'replaced', 'replaced-only', 'refresh']) {
   const { page, claim, call, trace, act, db } = await setup();
   const gate = pauseRequest(page, 'Page.getFrameTree');
+  let callId;
+  page.beforeExecute = exec => { callId = exec.callId; page.beforeExecute = null; };
   const checking = claim();
   await gate.entered;
   if (mode === 'disconnect') bridge.onConnectionClosed();
-  if (mode === 'replaced') await claim();
-  const next = mode !== 'disconnect' && await call('chrome_snapshot', {});
+  if (mode.startsWith('replaced')) await claim();
+  const next = (mode === 'replaced' || mode === 'refresh') && await call('chrome_snapshot', {});
   gate.resume();
   if (mode === 'refresh') {
     assert.equal((await checking).refsInvalidated, false);
   } else {
     await assert.rejects(checking, { code: 'CONNECTION_LOST' });
-    const failure = db.state.audit.at(-1);
+    const failure = db.state.audit.find(a => a.callId === callId && a.decision === 'error');
     assert.equal(failure.tool, 'chrome_tabs');
-    assert.equal(failure.decision, 'error');
     assert.equal(failure[mode === 'disconnect' ? 'connectionLost' : 'claimChanged'], true);
+    assert.equal(Boolean(failure.snapshotInvalidated), mode === 'disconnect');
   }
-  if (next) {
+  if (mode === 'replaced-only') {
+    assert.equal(trace().snapshotFresh, true);
+    assert.equal((await act({ action: 'click', ref: 'e1' })).ok, true);
+  } else if (next) {
     assert.equal(trace().lastSnapshotMeta?.snapshotId, next.snapshotId);
     assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
   } else {
@@ -532,9 +652,10 @@ for (const [name, args, step, matches] of [
   for (const refresh of ['none', 'before-claim', 'after-claim']) {
     const { call, claim, act, page, trace, db } = await setup({ highRisk: true, upload: true });
     const gate = pauseRequest(page, step, matches);
+    let callId;
+    page.beforeExecute = exec => { callId = exec.callId; page.beforeExecute = null; };
     const pending = call(name, args);
     await gate.entered;
-    const callId = db.state.audit.at(-1).callId;
     let replacement;
     if (refresh === 'before-claim') replacement = await call('chrome_snapshot', {});
     await claim();
