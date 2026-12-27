@@ -14,7 +14,7 @@ import { compressAxTree, compressPageText } from './lib/snapshot.js';
 import { runChromeAct, actionInvalidatesRefs, inspectClickDestination } from './lib/act.js';
 import { checkCdpMethod } from './lib/cdp-policy.js';
 import { boundJsonValue } from './lib/bound.js';
-import { createTabActionQueue, runTabActionSlot } from './lib/queue.js';
+import { createTabActionQueue, runTabActionSlot, isQueuedActionCurrent } from './lib/queue.js';
 import { registerSystemPromptSection } from './lib/lifecycle.js';
 import { isAutoDeniedSiteAuthError } from './lib/site-auth.js';
 import {
@@ -1168,8 +1168,9 @@ export function apply(ctx, config) {
         blockedOrigins: store.state.blockedOrigins,
       }).allowed;
       const epoch = connectionEpoch;
-      const isCurrentSlot = () => connectionEpoch === epoch
-        && sessions.get(agent)?.tabs.get(tabId) === entry;
+      const isCurrentSlot = () => isQueuedActionCurrent({
+        epoch, currentEpoch: connectionEpoch, tabId, entry, tabs: sessions.get(agent)?.tabs,
+      });
       let result;
       let tab;
       // Keep the action, ref invalidation, and metadata refresh under one

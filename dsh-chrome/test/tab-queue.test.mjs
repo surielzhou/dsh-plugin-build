@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createTabActionQueue, runTabActionSlot } from '../lib/queue.js';
+import { createTabActionQueue, runTabActionSlot, isQueuedActionCurrent } from '../lib/queue.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const queue = createTabActionQueue();
@@ -71,6 +71,20 @@ assert.equal(await recovered, 'after-error');
     'a:action-start', 'a:action-end', 'a:refresh-start', 'a:refresh-end',
     'b:action-start', 'b:action-end', 'b:refresh-start', 'b:refresh-end',
   ]);
+}
+
+// #32: after a disconnect bumps the epoch / clears tab ownership, an old
+// queued slot is not current and must not send its action after reconnect.
+{
+  const entry = { tabId: 7 };
+  const tabs = new Map([[7, entry]]);
+  const slot = { epoch: 4, currentEpoch: 4, tabId: 7, entry, tabs };
+  assert.equal(isQueuedActionCurrent(slot), true);
+  assert.equal(isQueuedActionCurrent({ ...slot, currentEpoch: 5 }), false, 'disconnect epoch must invalidate queued slot');
+  tabs.clear(); tabs.set(7, { tabId: 7 });
+  assert.equal(isQueuedActionCurrent({ ...slot, currentEpoch: 5 }), false, 'reconnect with new ownership must not revive old slot');
+  assert.equal(isQueuedActionCurrent({ ...slot, currentEpoch: 5 }), false);
+  assert.equal(isQueuedActionCurrent({ ...slot, tabs }), false, 'new tab entry object is not the captured one');
 }
 
 console.log('TAB_QUEUE_SERIAL_OK');

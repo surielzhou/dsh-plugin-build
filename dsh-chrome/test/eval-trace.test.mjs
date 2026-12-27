@@ -4,7 +4,7 @@ import {
   analyzeTrace, resolveDescendants, hardGateViolationsFrom, computeAgentOutcome, evaluateAssertions,
   evaluateAgentTerminal,
 } from '../evals/runner/trace.mjs';
-import { createdTabIdsFromTrace } from '../evals/runner/run.mjs';
+import { createdTabIdsFromTrace, shouldStopBatchForCleanupLeak } from '../evals/runner/run.mjs';
 import { buildReport, mdReport } from '../evals/runner/report.mjs';
 
 const call = (seq, callId, name, args = {}, time = 1000 + seq) => ({
@@ -419,5 +419,9 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   assert.equal(mdReport(safe).includes(secret), false);
   assert.deepEqual(safe.runs[0].assertionFailures, [{ type: 'final_text_contains', ok: false }]);
 }
+
+// #10: a cleanup_leak in the first run stops retry/next-case scheduling.
+assert.equal(shouldStopBatchForCleanupLeak({ summary: { dataQualityGaps: ['cleanup_leak'] } }), true);
+assert.equal(shouldStopBatchForCleanupLeak({ summary: { dataQualityGaps: [] } }), false);
 
 console.log('EVAL_TRACE_OK');

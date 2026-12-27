@@ -252,6 +252,10 @@ function collectDescendantTraces(rootSessionId, runDir) {
   return withRecords;
 }
 
+export function shouldStopBatchForCleanupLeak(result) {
+  return result?.summary?.dataQualityGaps?.includes('cleanup_leak') === true;
+}
+
 export function createdTabIdsFromTrace(records) {
   const createCallIds = new Set();
   for (const record of records) {
@@ -625,7 +629,7 @@ export async function main(argv = process.argv.slice(2)) {
             label, repeat: r, stateEnv, originalState: originalRaw, stateExisted,
             provenance, caseset: casesetInfo, batchId,
           });
-        const cleanupLeak = res.summary?.dataQualityGaps?.includes('cleanup_leak') === true;
+        const cleanupLeak = shouldStopBatchForCleanupLeak(res);
         if (c.kind === 'agent' && res.outcome === 'infra_error' && !cleanupLeak) {
           const originalRunId = res.runId;
           console.log(`INFRA_RETRY\t${c.id}\t${originalRunId}`);

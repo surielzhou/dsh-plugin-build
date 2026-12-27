@@ -40,3 +40,13 @@ export async function runTabActionSlot(withTabActionQueue, tabId, { run, refresh
   });
   return { result, metadata };
 }
+
+/**
+ * A queued chrome_act slot may only run while both its connection epoch and
+ * its tab ownership entry are still current. A disconnect bumps the epoch
+ * and clears the tab map, so stale queued work must fail without sending a
+ * request even after the extension reconnects.
+ */
+export function isQueuedActionCurrent({ epoch, currentEpoch, tabId, entry, tabs }) {
+  return epoch === currentEpoch && tabs instanceof Map && tabs.get(tabId) === entry;
+}
