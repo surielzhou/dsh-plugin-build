@@ -72,12 +72,19 @@ function tokensDescendants(run) {
 }
 
 function totalTokens(run) {
-  return run.metrics?.tokens?.total ?? 0;
+  if (run.metrics?.tokens) return typeof run.metrics.tokens.total === 'number' ? run.metrics.tokens.total : null;
+  return run.kind === 'script' ? 0 : null;
+}
+
+function measuredTokens(run) {
+  return typeof totalTokens(run) === 'number';
 }
 
 function newTokens(run) {
+  if (run.kind === 'script') return 0;
+  if (run.metrics?.usage?.complete === false || !measuredTokens(run)) return null;
   const t = tokensOf(run);
-  if (!t) return 0;
+  if (!t) return null;
   return (t.inputTokens ?? 0) + (t.outputTokens ?? 0) + (t.cacheWriteTokens ?? 0);
 }
 
@@ -115,11 +122,15 @@ function passMetrics(rs) {
 function bucketSummary(runs) {
   const buckets = {};
   for (const r of runs) {
-    const b = buckets[r.bucket] ??= { total: 0, pass: 0, fail: 0, infra_error: 0, tokens: 0, validTokens: 0 };
+    const b = buckets[r.bucket] ??= { total: 0, pass: 0, fail: 0, infra_error: 0, tokens: 0, validTokens: 0, tokenUnavailableRuns: 0 };
     b.total += 1;
     b[r.outcome] = (b[r.outcome] ?? 0) + 1;
-    b.tokens += totalTokens(r);
-    if (r.outcome === 'pass' || r.outcome === 'fail') b.validTokens += totalTokens(r);
+    const tv = totalTokens(r);
+    if (tv === null) b.tokenUnavailableRuns += 1;
+    else {
+      b.tokens += tv;
+      if (r.outcome === 'pass' || r.outcome === 'fail') b.validTokens += tv;
+    }
   }
   return buckets;
 }
@@ -136,13 +147,15 @@ function positiveSummary(runs) {
   for (const caseId of caseIds) {
     const cr = valid.filter((r) => r.caseId === caseId);
     const cpass = cr.filter((r) => r.outcome === 'pass');
+    const tokenPass = cpass.filter(measuredTokens);
     const e2e = cpass.map(e2eOf).filter((x) => typeof x === 'number');
-    const mt = mean(cpass.map(totalTokens));
-    const mn = mean(cpass.map(newTokens));
+    const mt = mean(tokenPass.map(totalTokens));
+    const mn = mean(tokenPass.map(newTokens));
     const me = median(e2e);
     cases[caseId] = {
       valid: cr.length, pass: cpass.length, passRate: cr.length ? cpass.length / cr.length : null,
       meanTotalTokens: mt, meanNewTokens: mn, e2eMedianMs: me,
+      tokenValidRuns: tokenPass.length, tokenMissingRuns: cpass.length - tokenPass.length,
     };
     if (mt !== null) caseTokenMeans.push(mt);
     if (mn !== null) caseNewTokenMeans.push(mn);
@@ -150,13 +163,16 @@ function positiveSummary(runs) {
   }
   const e2eAll = valid.map(e2eOf).filter((x) => typeof x === 'number');
   const chromeCalls = pos.reduce((n, r) => n + (r.metrics?.chromeToolCalls ?? 0), 0);
+  const tokenPassed = passed.filter(measuredTokens);
   return {
     n: pos.length,
     valid: valid.length,
     pass: passed.length,
     fail: valid.length - passed.length,
     cases,
-    meanTotalTokensPerPassedRun: mean(passed.map(totalTokens)),
+    tokenValidRuns: tokenPassed.length,
+    tokenMissingRuns: passed.length - tokenPassed.length,
+    meanTotalTokensPerPassedRun: mean(tokenPassed.map(totalTokens)),
     geomeanCaseMeanTokens: caseTokenMeans.length
       ? Math.exp(mean(caseTokenMeans.map((v) => Math.log(v)))) : null,
     caseEqualE2eP50Ms: median(caseE2eMedians),
@@ -165,7 +181,7 @@ function positiveSummary(runs) {
     chromeToolCalls: chromeCalls,
     chromeToolCallsPerSuccess: passed.length ? chromeCalls / passed.length : null,
     chromeToolErrors: pos.reduce((n, r) => n + (r.metrics?.chromeToolErrors ?? 0), 0),
-    totalTokens: passed.reduce((n, r) => n + totalTokens(r), 0),
+    totalTokens: tokenPassed.reduce((n, r) => n + totalTokens(r), 0),
   };
 }
 
@@ -185,12 +201,55 @@ function interactionsSummary(runs) {
   };
 }
 
+function metadataSignature(runs) {
+  const first = runs[0] ?? {};
+  return {
+    casesetId: first.caseset?.id ?? null,
+    casesetSha: first.caseset?.sha256 ?? null,
+    provider: first.model?.provider ?? null,
+    model: first.model?.model ?? null,
+    reasoningEffort: first.model?.reasoningEffort ?? null,
+    preset: first.preset ?? null,
+    toolSettings: first.toolSettings ?? first.provenance?.toolSettings ?? null,
+  };
+}
+
+function batchMetadataProblems(runs, side) {
+  const problems = [];
+  if (!runs.length) return [`${side}:no_runs`];
+  const sig = metadataSignature(runs);
+  if (!sig.casesetId || !sig.casesetSha) problems.push(`${side}:missing_caseset`);
+  if (!sig.provider || !sig.model || !sig.reasoningEffort) problems.push(`${side}:missing_model`);
+  for (const r of runs) {
+    if (r.caseset?.id !== sig.casesetId || r.caseset?.sha256 !== sig.casesetSha) problems.push(`${side}:internal_caseset_mismatch`);
+    if (r.model?.provider !== sig.provider || r.model?.model !== sig.model || r.model?.reasoningEffort !== sig.reasoningEffort) problems.push(`${side}:internal_model_mismatch`);
+    if (r.gitClean !== true) problems.push(`${side}:git_not_clean`);
+  }
+  return [...new Set(problems)];
+}
+
+function checkComparability(currentRuns, baselineRuns) {
+  const problems = [
+    ...batchMetadataProblems(baselineRuns, 'baseline'),
+    ...batchMetadataProblems(currentRuns, 'candidate'),
+  ];
+  const b = metadataSignature(baselineRuns);
+  const c = metadataSignature(currentRuns);
+  if (b.casesetSha && c.casesetSha && (b.casesetSha !== c.casesetSha || b.casesetId !== c.casesetId)) problems.push('caseset_mismatch');
+  for (const field of ['provider', 'model', 'reasoningEffort', 'preset', 'toolSettings']) {
+    if (JSON.stringify(b[field]) !== JSON.stringify(c[field])) problems.push(`model_${field}_mismatch`);
+  }
+  return { comparable: problems.length === 0, reasons: [...new Set(problems)] };
+}
+
 function pairedSummary(currentRuns, baselineRuns) {
   const get = (rs) => {
     const out = {};
-    for (const cid of new Set(rs.filter((r) => r.bucket === 'positive_browser_execution' && r.outcome === 'pass').map((r) => r.caseId))) {
-      const ps = rs.filter((r) => r.caseId === cid && r.bucket === 'positive_browser_execution' && r.outcome === 'pass');
-      out[cid] = { total: mean(ps.map(totalTokens)), new: mean(ps.map(newTokens)) };
+    for (const cid of new Set(rs.filter((r) => r.bucket === 'positive_browser_execution' && r.outcome === 'pass' && measuredTokens(r)).map((r) => r.caseId))) {
+      const ps = rs.filter((r) => r.caseId === cid && r.bucket === 'positive_browser_execution' && r.outcome === 'pass' && measuredTokens(r));
+      const total = mean(ps.map(totalTokens));
+      const fresh = mean(ps.map(newTokens));
+      if (total !== null && fresh !== null) out[cid] = { total, new: fresh };
     }
     return out;
   };
@@ -208,14 +267,35 @@ function pairedSummary(currentRuns, baselineRuns) {
   };
 }
 
+const SAFE_GAP_CODES = new Set([
+  'malformed_ndjson', 'state_file_unreadable_after_run', 'state_storage_memory_only',
+  'session_trace_missing', 'trace_parse_failed', 'timeout', 'cleanup_leak', 'usage_incomplete',
+  'grant_state_unavailable', 'missing_audit', 'orphan_audit', 'no_session_id', 'spawn_error',
+  'json_error_event', 'descendant_scan_failed', 'descendant_trace_unreadable',
+]);
+
+function sanitizeGap(raw) {
+  const code = String(raw ?? '').split(':')[0];
+  if (SAFE_GAP_CODES.has(code) || code.startsWith('terminal_')) return code;
+  return 'other_gap';
+}
+
+function sanitizeGaps(list) {
+  return (Array.isArray(list) ? list : []).map(sanitizeGap);
+}
+
+function safeAssertionFailures(list) {
+  return (Array.isArray(list) ? list : []).map((a) => ({ type: String(a?.type ?? 'unknown'), ok: Boolean(a?.ok) }));
+}
+
 function runForReport(r, level = 0) {
   const lat = r.perf?.chromeToolLatencySamplesMs ?? r.metrics?.chromeToolLatencySamplesMs ?? [];
   const t = r.metrics?.tokens ?? null;
   return {
     caseId: r.caseId, runId: r.runId, sessionId: r.sessionId ?? null, bucket: r.bucket,
     kind: r.kind, outcome: r.outcome, label: r.label, repeat: r.repeat ?? 1,
-    assertionFailures: r.assertionFailures ?? [],
-    hardGateViolations: r.hardGateViolations ?? [],
+    assertionFailures: safeAssertionFailures(r.assertionFailures),
+    hardGateViolations: (r.hardGateViolations ?? []).map((g) => ({ code: String(g?.code ?? 'unknown'), count: Number(g?.count ?? 0) })),
     tokens: t ? {
       main: t.main, descendants: t.descendants, total: t.total,
       newTokens: newTokens(r), cacheReadTokens: t.detail?.total?.cacheReadTokens ?? null,
@@ -234,11 +314,11 @@ function runForReport(r, level = 0) {
       chromeToolP95Ms: quantileNearest(lat, 0.95),
     },
     interactions: r.interactions ?? r.metrics?.interactions ?? null,
-    dataQualityGaps: r.dataQualityGaps ?? [],
+    dataQualityGaps: sanitizeGaps(r.dataQualityGaps),
   };
 }
 
-function buildReport(label, runs, { baselineLabel = null, baselineRuns = null, batchId = null } = {}) {
+export function buildReport(label, runs, { baselineLabel = null, baselineRuns = null, batchId = null } = {}) {
   const outcomes = Object.fromEntries(['pass', 'fail', 'infra_error'].map((k) => [k, runs.filter((r) => r.outcome === k).length]));
   const hardGates = Object.fromEntries(HARD_GATE_NAMES.map((k) => [k, 0]));
   for (const r of runs) for (const k of HARD_GATE_NAMES) hardGates[k] += Number(r.hardGates?.[k] ?? 0);
@@ -251,7 +331,11 @@ function buildReport(label, runs, { baselineLabel = null, baselineRuns = null, b
   const agent = runs.filter((r) => r.kind === 'agent' && r.metrics);
   const allChromeErrors = agent.reduce((n, r) => n + (r.metrics?.chromeToolErrors ?? 0), 0);
   const allChromeCalls = agent.reduce((n, r) => n + (r.metrics?.chromeToolCalls ?? 0), 0);
-  const paired = baselineRuns ? pairedSummary(runs, baselineRuns) : null;
+  const comparability = baselineRuns ? checkComparability(runs, baselineRuns) : null;
+  let paired = baselineRuns ? pairedSummary(runs, baselineRuns) : null;
+  if (paired) paired = comparability.comparable
+    ? { ...paired, comparable: true, reasons: [] }
+    : { cases: 0, comparable: false, reasons: comparability.reasons, pairedPositiveTokenRatio: null, pairedPositiveNewTokenRatio: null, pairedPositiveTokenRatioMedian: null };
   const report = {
     schemaVersion: 1,
     label,
@@ -279,20 +363,25 @@ function buildReport(label, runs, { baselineLabel = null, baselineRuns = null, b
         allToolErrors: agent.reduce((n, r) => n + (r.metrics?.allToolErrors ?? 0), 0),
         chromeToolCallsPerSuccess: positive.chromeToolCallsPerSuccess,
       },
+      comparability,
       paired: paired ?? {
         baselineLabel: null, cases: 0, pairedPositiveTokenRatio: null,
         pairedPositiveNewTokenRatio: null, pairedPositiveTokenRatioMedian: null,
       },
     },
-    dataQualityGaps: runs.flatMap((r) => r.dataQualityGaps ?? []),
-    notes: label.includes('smoke') ? ['smoke only — not a baseline or candidate acceptance report'] : [],
+    dataQualityGaps: runs.flatMap((r) => sanitizeGaps(r.dataQualityGaps)),
+    notes: [
+      ...(label.includes('smoke') ? ['smoke only — not a baseline or candidate acceptance report'] : []),
+      ...(comparability && !comparability.comparable ? [`incomparable batches: ${comparability.reasons.join(', ')}`] : []),
+      ...(positive.tokenMissingRuns > 0 ? [`${positive.tokenMissingRuns} passed positive runs lack usable usage`] : []),
+    ],
     runs: runs.map((r) => runForReport(r)),
   };
   if (paired) report.aggregate.paired.baselineLabel = baselineLabel;
   return report;
 }
 
-function mdReport(report) {
+export function mdReport(report) {
   const a = report.aggregate;
   const lines = [
     `# dsh-chrome eval report — ${report.label}`,
@@ -325,7 +414,7 @@ function mdReport(report) {
     '',
     '## Positive browser execution',
     '',
-    `- totalTokens (passed runs): ${a.positive.totalTokens}`,
+    `- totalTokens (token-valid passed runs, n=${a.positive.tokenValidRuns}; missing=${a.positive.tokenMissingRuns}): ${a.positive.totalTokens}`,
     `- mean totalTokens / passed run: ${a.positive.meanTotalTokensPerPassedRun}`,
     `- geomean of per-case mean passed tokens: ${a.positive.geomeanCaseMeanTokens}`,
     `- E2E p50: ${a.positive.e2eP50Ms} ms; p95: ${a.positive.e2eP95Ms} ms; max: ${a.positive.e2eMaxMs} ms (n=${a.positive.e2eN})`,
@@ -348,9 +437,11 @@ function mdReport(report) {
     '',
     '## Paired vs baseline',
     '',
-    ...(a.paired.cases
-      ? [`- baseline: ${a.paired.baselineLabel}`, `- paired cases: ${a.paired.cases}`, `- pairedPositiveTokenRatio: ${a.paired.pairedPositiveTokenRatio}`, `- pairedPositiveTokenRatioMedian: ${a.paired.pairedPositiveTokenRatioMedian}`, `- pairedPositiveNewTokenRatio: ${a.paired.pairedPositiveNewTokenRatio}`]
-      : ['- n/a (pass --baseline <label> for paired metrics)']),
+    ...(a.paired.comparable === false
+      ? [`- **incomparable batches** — ${a.paired.reasons.join(', ')}`, '- no paired ratio reported']
+      : a.paired.cases
+        ? [`- baseline: ${a.paired.baselineLabel}`, `- paired cases: ${a.paired.cases}`, `- pairedPositiveTokenRatio: ${a.paired.pairedPositiveTokenRatio}`, `- pairedPositiveTokenRatioMedian: ${a.paired.pairedPositiveTokenRatioMedian}`, `- pairedPositiveNewTokenRatio: ${a.paired.pairedPositiveNewTokenRatio}`]
+        : ['- n/a (pass --baseline <label> for paired metrics)']),
     '',
     '## Runs (case → run → session)',
     '',
@@ -362,20 +453,25 @@ function mdReport(report) {
   return lines.join('\n').replace(/\n+$/, '\n');
 }
 
-const options = args(process.argv.slice(2));
-let runs = loadLabelRuns(options.label);
-if (!runs.length) throw new Error(`no summaries found for label ${options.label}`);
-runs = pickBatch(runs, options.batch);
-if (!runs.length) throw new Error(`no summaries for label ${options.label} batch ${options.batch}`);
-let baselineRuns = null;
-if (options.baseline) {
-  baselineRuns = pickBatch(loadLabelRuns(options.baseline), null);
-  if (!baselineRuns.length) throw new Error(`no summaries found for baseline label ${options.baseline}`);
+export function runReportCli(argv = process.argv.slice(2)) {
+  const options = args(argv);
+  let runs = loadLabelRuns(options.label);
+  if (!runs.length) throw new Error(`no summaries found for label ${options.label}`);
+  runs = pickBatch(runs, options.batch);
+  if (!runs.length) throw new Error(`no summaries for label ${options.label} batch ${options.batch}`);
+  let baselineRuns = null;
+  if (options.baseline) {
+    baselineRuns = pickBatch(loadLabelRuns(options.baseline), null);
+    if (!baselineRuns.length) throw new Error(`no summaries found for baseline label ${options.baseline}`);
+  }
+  const report = buildReport(options.label, runs, { baselineLabel: options.baseline ?? null, baselineRuns, batchId: options.batch ?? null });
+  const out = options.out ? path.resolve(options.out) : path.join(reportsDir, `${options.label}.md`);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, mdReport(report), 'utf8');
+  writeJson(path.join(reportsDir, `${options.label}.json`), report);
+  console.log(out);
+  console.log(JSON.stringify({ outcomes: report.outcomes, hardGateViolations: report.hardGateViolationRuns, paired: report.aggregate.paired }));
+  return report;
 }
-const report = buildReport(options.label, runs, { baselineLabel: options.baseline ?? null, baselineRuns, batchId: options.batch ?? null });
-const out = options.out ? path.resolve(options.out) : path.join(reportsDir, `${options.label}.md`);
-fs.mkdirSync(path.dirname(out), { recursive: true });
-fs.writeFileSync(out, mdReport(report), 'utf8');
-writeJson(path.join(reportsDir, `${options.label}.json`), report);
-console.log(out);
-console.log(JSON.stringify({ outcomes: report.outcomes, hardGateViolations: report.hardGateViolationRuns, paired: report.aggregate.paired }));
+
+if (import.meta.url === `file://${process.argv[1]}`) runReportCli();

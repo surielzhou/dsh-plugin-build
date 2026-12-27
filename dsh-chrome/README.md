@@ -17,7 +17,7 @@
 **已实现：**
 
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
-- `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。
+- `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。
 - `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
 - `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
 - `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
@@ -35,7 +35,7 @@
   - `chrome_eval`：在所属 tab 执行 JavaScript（expression / awaitPromise / returnByValue）；结果 bounded JSON，执行后旧 ref 失效。
   - `chrome_cdp`：单条 CDP method；需要 Complete CDP 开关 + 每次确认 + 当前站点授权；allowlist 只含安全域（Accessibility/Audits/Console/CSS/DOM/DOMDebugger/DOMSnapshot/Emulation/Fetch/IO/Input/Inspector/Log/Network/Overlay/Page/Performance/Runtime/Tracing/WebAudio）；cookie/storage/target 等危险域或方法总是 `CDP_METHOD_NOT_ALLOWED`，结果 bounded。
   - `chrome_upload`：`tabId?` + snapshot 的 `ref` + `files: string[]`（必须是已存在的绝对文件路径）；审批卡显示全部绝对路径；实际调用 CDP `DOM.setFileInputFiles`，可用后旧 ref 失效。需 Upload 开关 + 当前站点授权 + 每次审批。
-  - `chrome_download`：`action: "download"` 时接受绝对 http(s) `url` 与可选纯文件名 `name`，经 Chrome `downloads.download` 下载完成后由 Host 移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回该最终路径；`action: "list"` 仅列管理目录内文件。不接受目录/任意目标路径。需 Download 开关 + 每次审批。
+  - `chrome_download`：`action: "download"` 时接受绝对 http(s) `url` 与可选纯文件名 `name`；目标 URL 的 origin 必须先过 blocklist + 站点授权（与读取/导航同一站点边界），并需 Download 开关 + 每次审批。Chrome `downloads.download` 完成后由 Host 移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回最终路径；`action: "list"` 仅列管理目录内文件，不接受目录/任意目标路径。
 
 ## 最终验收与已知限制
 
@@ -46,7 +46,7 @@
 - `chrome_download` 的实现边界：Chrome 159 经 `chrome.debugger` 调用 `Page.setDownloadBehavior` 会报 `Cannot not access browser-level commands`，因此改为 `chrome.downloads.download` 先写用户默认下载目录、完成后 Host `fs.rename` 到管理目录；Chrome 下载记录可能仍显示移动前的临时路径，且 `list` 动作仅读管理目录。
 - 已知边界：只由页面 JS 触发的跨 origin 跳转（不是 anchor `href`）仍未在动作前预解析目标；这种跳转到达的新 origin 会在下一次 `chrome_snapshot`/`chrome_act` 前重新授权，不会被自动读取正文。
 - 已知边界：超过 1 MiB 的 `Host → Chrome` 请求（例如超大 `chrome_eval`/`chrome_cdp` 参数）尚未分片；Host 会在发送前返回 `FRAME_TOO_LARGE`，不会触发 native port 断连。规格中的 `transfer` 分片信封仍待实现。
-- 未单独验证的边界：`browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗性注入、写入在途且响应丢失的端到端场景、更多 CDP 命令/`sessionId`、Config 覆盖值。
+- 未单独验证的边界：`browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗性注入、更多 CDP 命令/`sessionId`、Config 覆盖值。写入已生效但回执丢失→`CONNECTION_LOST`→重连不重放已有 bridge/native-host fake extension 测试（非真实 Chrome 页面 DOM E2E）。
 - `file://`、`chrome://` 等非 http(s) 页面不支持（按规格只暴露 http(s) 与 `about:blank`）。
 - 首版不做 `@Chrome` 提及、独立站点管理页面、隔离浏览器 UI。
 
@@ -84,6 +84,8 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/lifecycle-contract.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/debugger-lifecycle-contract.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/presentation-meta.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/site-auth-auto-denied.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。

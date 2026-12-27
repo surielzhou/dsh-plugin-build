@@ -66,17 +66,17 @@
 
 ## Next
 
-1. **wave-4 review 全部关闭（open=0）**：已记录 #27/#31 的 not-planned 限制；下一次正式候选/验收前需按最终 HEAD 重建 baseline-v4，并用 [baseline-v3](dsh-chrome/evals/reports/baseline-v3.md) 仅作 0a4658a 历史。然后才可重启优化；旧 v1/v2/candidates 不比较。
+1. **Review wave 5（当前）**：按 [REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md) 顺序修 #37 → #32 → #38/#28/#18 → #33/#34/#35/#20 → #39/#23 → #10 → #36/#40；全部验证后重建 baseline（不能用旧 baseline-v4 数字）。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
-   - 同 tab 的队列逻辑已有真正并发单测；通过 DSH 工具框架同时发射两个真实 `chrome_act` 仍未形成并发（同一轮多工具调用被框架顺序执行）
-   - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、写入在途响应丢失的端到端场景、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
-   - `chrome_download` 的默认下载目录中转与 Chrome 下载记录临时路径边界；可选加固：JS 触发的跨 origin 跳转预解析
-3. 后续改代码后需重新跑 `test/*.test.mjs` 全部 11 个测试并 reload 验证（`validateAll('v2')` 检查每个 test 都有 L1 case）。
+   - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
+   - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
+   - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
+3. 改代码后跑全部 11 个 `test/*.test.mjs` 并 reload；`validateAll('v2')` 检查每个 test 都有 L1 case。
 
 ## Blockers / Decisions needed
 
-- v1 已达 `Usable`，无阻塞；剩余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。
-- Wayfinder 设计票 8/8 resolved；caseset v1 + runner + smoke + baseline 已完成（44/44 pass）；下一步是优化杠杆选址。
+- Review wave 5 有 14 条 open（#32–#40 + reopen #10/#18/#20/#23/#28），先修；baseline-v4 只能作 raw evidence，不能用于候选对比。
+- 其余已知限制见 [docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md) 与 [REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。
 
 ## Verification
 

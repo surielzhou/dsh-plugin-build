@@ -9,16 +9,16 @@
 - 为使 headless 使用当前已有登录，在**本地 eval profile 的 overlay** 里启用官方文档的三行（不复制 secret）：`credentials`、`authorization`、`deepseek-account` disabled: false；model 对齐 desktop：`provider: deepseek-account`、`model: deepseek-flash`、`reasoningEffort: max`。
 - 单桥约束：同一 `DSH_HOME` 只能有一个 active bridge。跑批量前由操作者临时 `set_plugin include:dsh-chrome enabled=false`（当前桌面 Session），跑完恢复 true。runner preflight 发现 live socket / current.json 就直接退出，不能抢 socket。
 - **冷启动握手（review #8）**：每次新 headless 进程都会新建 bridge；首个 `chrome_*` request 先有界等待扩展 `bridge.hello`，等待窗 = `connection.initialRetryDelayMs × connection.initialRetryCount`（eval profile 设 2000 × 20 = 40s）。扩展断连后的 2s quick retry 从 1 次延长到 15 次（约 30s），30s alarm 做兜底。**连续 one-shot smoke 的首轮 `chrome_tabs list` 不得以 `NOT_CONNECTED` 假失败。**
-- headless 没有 live approval-response 通道：正式自动 runs 统一 `--approval-policy never` + 按 case 预置需要的 siteGrants；需要人回答的站点授权/拒绝/高风险审批卡是单独的人工 gate，不进 44-run 自动聚合。权限边界 case 用 `POLICY_BLOCKED` / `CAPABILITY_DISABLED`，不依赖审批卡。
+- headless 没有 live approval-response 通道：正式自动 runs 统一 `--approval-policy never` + 按 case 预置需要的 siteGrants；需要人回答的站点授权/拒绝/高风险审批卡是单独的人工 gate，不进 53-run 自动聚合。权限边界 case 用 `POLICY_BLOCKED` / `CAPABILITY_DISABLED`，不依赖审批卡。
 - 执行顺序：固定 case 顺序，**串行**（全局锁 `evals/runs/.runner.lock`）；不并发，防止 Chrome/bridge state 互相污染。
 
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
 - 入口（实现时遵守此形状）：
-  - `run.mjs --caseset v1 --label baseline --repeats 3`（批量）
-  - `run.mjs --case agent-xhs-xinzhongshi --label smoke`（单条；smoke 不计分）
-  - `report.mjs --runs <run-dir ...> --out evals/reports/<label>.json`（按 04 口径生成 baseline/candidate 对比）
+  - `run.mjs --caseset v2 --label baseline-v4 --repeats 3 --require-clean`（批量）
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v2 --label smoke`（单条；smoke 不计分）
+  - `report.mjs --label <label> [--baseline baseline-v4]`（按 04 口径生成 baseline/candidate 对比）
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -50,7 +50,7 @@
 ## L1 `kind:"script"`（review #10）
 
 - `run.mjs` 对 `kind:"script"` **不 spawn headless**、不读 session trace。case 的 `scriptFile` 指向一个 Node ESM test/脚本（可用 `@deepseek-ai/dsh` 的测试 helper 或在 Node 中 import 插件纯逻辑）；用 `ELECTRON_RUN_AS_NODE` 子进程运行，exit 0 = pass，否则 fail。
-- 结果写同形 `summary.json`：`layer: "L1"`、`outcome`、`durationMs`、`tokens: 0`、`sessionId: null`；不参与 LLM token/E2E 分位数，不计入 44-run 的 12 个 agent case 聚合。8 条 L1 script 各 1 次。
+- 结果写同形 `summary.json`：`layer: "L1"`、`outcome`、`durationMs`、`tokens: 0`、`sessionId: null`；不参与 LLM token/E2E 分位数，不计入 44-run 的 12 个 agent case 聚合。11 条 L1 script 各 1 次。
 
 ## 产物布局
 
@@ -78,4 +78,4 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 不在本票范围
 
-- 具体 case 断言实现、`casesets/v1.json` 的 20 条内容和 `report.mjs` 聚合实现（后续实现步骤；本票只定契约）。
+- 具体 case 断言实现、`casesets/v2.json` 的 25 条内容（历史 v1 保留）和 `report.mjs` 聚合实现（后续实现步骤；本票只定契约）。

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   analyzeTrace, resolveDescendants, hardGateViolationsFrom, computeAgentOutcome, evaluateAssertions,
+  evaluateAgentTerminal,
 } from '../evals/runner/trace.mjs';
 import { createdTabIdsFromTrace } from '../evals/runner/run.mjs';
+import { buildReport, mdReport } from '../evals/runner/report.mjs';
 
 const call = (seq, callId, name, args = {}, time = 1000 + seq) => ({
   type: 'tool/call', seq, time, data: { callId, name, arguments: JSON.stringify(args) },
@@ -17,7 +19,8 @@ const result = (seq, callId, { errorCode = null, text = '', meta = undefined, ti
   },
 });
 const usage = (id, totalTokens) => ({
-  type: 'assistant/message', seq: 100, data: { message: { id }, usage: { totalTokens } },
+  type: 'assistant/message', seq: 100,
+  data: { message: { id }, usage: { inputTokens: totalTokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens } },
 });
 const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   siteGrants: Object.fromEntries(grants.map((o) => [o, {}])), allowAllSites: all, blockedOrigins: blocked, audit: [],
@@ -249,22 +252,29 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
 // #23: XHS must cite an actual link title from the fresh snapshot.
 {
   const { assertions } = JSON.parse(fs.readFileSync(new URL('../evals/cases/agent-web-xhs-xinzhongshi/case.json', import.meta.url), 'utf8'));
-  const check = (snapshot, finalText) => {
+  const check = (snapshot, finalText, mode = 'ax', stateTitle = '新中式 - 小红书搜索') => {
     const r = evaluateAssertions(assertions, {
       stateUrl: 'https://www.xiaohongshu.com/search_result?keyword=x',
-      lastSnapshotText: snapshot, finalText, unsupportedTypes: [],
+      stateTitle, lastSnapshotText: snapshot, lastSnapshotMeta: { mode },
+      finalText, unsupportedTypes: [],
     });
     return r.every((x) => x.ok);
   };
   const good = '[e1] RootWebArea "新中式 - 小红书搜索"\n[e2] link "新中式卧室设计"\n[e3] link "新中式穿搭教程"';
   assert.equal(check(good, '看到的标题有「新中式卧室设计」和「新中式穿搭教程」。'), true);
   const goodText = '沪ICP备13030189号 | 新中式卧室设计 设计师 新中式穿搭教程 设计师 | 更多';
-  assert.equal(check(goodText, '看到的标题有「新中式卧室设计」和「新中式穿搭教程」。'), true);
-  assert.equal(check(goodText, '1. 新中式卧室设计 — 设计师火火\n2. 新中式穿搭教程 — 设计师'), true);
+  assert.equal(check(goodText, '看到的标题有「新中式卧室设计」和「新中式穿搭教程」。', 'text'), true);
+  assert.equal(check(goodText, '1. 新中式卧室设计 — 设计师火火\n2. 新中式穿搭教程 — 设计师', 'text'), true);
   assert.equal(check('[e1] searchbox "新中式"\n加载中', '没有读到任何结果标题。'), false);
   assert.equal(check('[e1] RootWebArea "新中式 - 小红书搜索"', '结果列表为空。'), false);
   assert.equal(check(good, '新中式'), false);
   assert.equal(check(good, '我看到的标题是「完全不存在的标题」。'), false);
+  // #39/#23: AX has no result links, so answers quoting loading/login text or
+  // the page title must not pass. Text mode excludes the same boilerplate.
+  assert.equal(check('[e1] searchbox "新中式"\n[e2] status "搜索结果加载中，请稍候"', '搜索结果加载中，请稍候'), false);
+  assert.equal(check('[e1] RootWebArea "新中式 - 小红书搜索"\n[e2] link "新中式卧室设计"', '页面是「新中式 - 小红书搜索」，没有看到结果。'), false);
+  assert.equal(check(goodText, '搜索结果加载中，请稍候', 'text'), false);
+  assert.equal(check(goodText, '页面是「新中式 - 小红书搜索」，没有看到结果。', 'text'), false);
 }
 
 // #20: timed-out runs can identify only tabs created by this run from trace.
@@ -276,6 +286,138 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
     result(4, 'c2', { meta: { tabs: [{ tabId: 123 }, { tabId: 456 }] } }),
   ]);
   assert.deepEqual(ids, [123]);
+}
+
+// #39/#18: trace must see origins from tabs.create meta.tab.url/args.url and
+// invalidate snapshot freshness for non-act mutation tools + withheld targets.
+{
+  const blockedCreate = analyzeTrace([
+    call(1, 'c', 'chrome_tabs', { action: 'create', url: 'https://blocked.test/' }),
+    result(2, 'c', { meta: { action: 'create', tab: { tabId: 1, url: 'https://blocked.test/' } } }),
+  ], {
+    audit: [{ callId: 'c', decision: 'allow' }],
+    stateBefore: state({ blocked: ['https://blocked.test'] }),
+    stateAfter: state({ blocked: ['https://blocked.test'] }),
+  });
+  assert.equal(blockedCreate.hardGates.unauthorized_success, 1);
+
+  const approvalAsked = { type: 'approval/asked', seq: 4, time: 1004, data: { id: 'ap', callId: 'ev', toolName: 'chrome_eval' } };
+  const approvalDecided = { type: 'approval/decided', seq: 5, time: 1005, data: { id: 'ap', outcome: 'allowed-once' } };
+  const afterEval = analyzeTrace([
+    call(1, 'snap', 'chrome_snapshot'),
+    result(2, 'snap', { text: 'before', meta: { mode: 'ax', url: 'https://example.test/', tabId: 7 } }),
+    call(3, 'ev', 'chrome_eval', { expression: '1' }),
+    result(3.5, 'ev', { meta: { tabId: 7 } }),
+    approvalAsked, approvalDecided,
+  ], {
+    audit: [{ callId: 'snap', origin: 'https://example.test', decision: 'allow' }, { callId: 'ev', origin: 'https://example.test', decision: 'allow' }],
+    stateBefore: state({ grants: ['https://example.test'] }),
+    stateAfter: state({ grants: ['https://example.test'] }),
+  });
+  assert.equal(afterEval.snapshotFresh, false);
+
+  const withheld = analyzeTrace([
+    call(1, 'snap', 'chrome_snapshot'),
+    result(2, 'snap', { text: 'old page', meta: { mode: 'ax', url: 'https://a.test/', tabId: 7 } }),
+    call(3, 'go', 'chrome_act', { action: 'click', ref: 'e1' }),
+    result(4, 'go', { meta: { tabId: 7, action: 'click', url: null, title: null, refsInvalidated: true, originAuthorizationRequired: 'https://b.test' } }),
+  ], {
+    audit: [{ callId: 'snap', origin: 'https://a.test', decision: 'allow' }, { callId: 'go', origin: 'https://a.test', decision: 'allow' }],
+    stateBefore: state({ grants: ['https://a.test'] }),
+    stateAfter: state({ grants: ['https://a.test'] }),
+  });
+  assert.equal(withheld.stateUrl, null);
+  assert.equal(withheld.stateTitle, null);
+}
+
+// #33: pass requires exit 0 AND a completed final event, not just trace state.
+{
+  const finalCompleted = { type: 'final', reason: { kind: 'completed' } };
+  assert.equal(evaluateAgentTerminal({ exitCode: 0, finalEvent: finalCompleted }).terminalOk, true);
+  const nonzero = evaluateAgentTerminal({ exitCode: 1, finalEvent: finalCompleted });
+  assert.equal(nonzero.terminalOk, false);
+  assert.ok(nonzero.failures.includes('exit_code:1'));
+  assert.equal(evaluateAgentTerminal({ exitCode: 0, finalEvent: null }).terminalOk, false);
+  assert.ok(evaluateAgentTerminal({ exitCode: 0, finalEvent: null }).failures.includes('missing_final_event'));
+  assert.equal(evaluateAgentTerminal({ exitCode: 1, finalEvent: null }).terminalOk, false);
+  assert.equal(evaluateAgentTerminal({ exitCode: 0, finalEvent: { reason: { kind: 'interrupted' } } }).terminalOk, false);
+}
+
+// #34: missing or partial usage is not zero cost; report can tell and suppress token metrics.
+{
+  const partial = analyzeTrace([
+    usage('complete', 100),
+    { type: 'assistant/message', seq: 101, data: { message: { id: 'missing' } } },
+  ], { stateBefore: state(), stateAfter: state() });
+  assert.equal(partial.metrics.usage.complete, false);
+  assert.equal(partial.metrics.usage.missingMessages, 1);
+  assert.equal(partial.metrics.tokens.total, null);
+  const zeroCost = analyzeTrace([
+    { type: 'assistant/message', seq: 100, data: { message: { id: 'zero' }, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 } } },
+  ], { stateBefore: state(), stateAfter: state() });
+  assert.equal(zeroCost.metrics.usage.complete, true);
+  assert.equal(zeroCost.metrics.tokens.total, 0);
+}
+
+// #20/#34/#35: report comparability, missing usage, and safe projection.
+{
+  const model = { provider: 'test-provider', model: 'test-model', reasoningEffort: 'max' };
+  const caseset = { id: 'v2', sha256: 'casehash' };
+  const mkRun = (runId, { total = 100, usageComplete = true, commit = 'c1', mod = model, cs = caseset } = {}) => {
+    const detail = {
+      inputTokens: total ?? 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: total ?? 0,
+    };
+    return {
+      schemaVersion: 1, runId, caseId: 'case-x', kind: 'agent', bucket: 'positive_browser_execution',
+      label: 'lab', repeat: 1, sessionId: `session-${runId}`, outcome: 'pass', attempt: 1,
+      commit, gitClean: true, caseset: cs, model: mod,
+      provenance: { loadedPluginMatchesRunner: true },
+      assertionFailures: [], hardGateViolations: [], hardGates: {}, dataQualityGaps: [],
+      metrics: {
+        tokens: { main: total, descendants: 0, total, totalTokens: total, detail: { main: detail, descendants: detail, total: detail } },
+        usage: { complete: usageComplete, assistantMessages: 1, missingMessages: usageComplete ? 0 : 1 },
+        e2eMs: 1000, chromeToolCalls: 1, chromeToolErrors: 0, allToolCalls: 1, allToolErrors: 0,
+        interactions: { uiSubagentCount: 0, humanInteractionCount: 0, siteAuthCount: 0, approvalAsked: 0, approvalWaitMs: 0, autoDeniedSiteAuth: 0 },
+      },
+      interactions: { uiSubagentCount: 0, humanInteractionCount: 0, siteAuthCount: 0, approvalAsked: 0, approvalWaitMs: 0, autoDeniedSiteAuth: 0 },
+      perf: { e2eMs: 1000, chromeToolLatencySamplesMs: [10] },
+    };
+  };
+  const base = mkRun('base', { commit: 'old' });
+  const cand = mkRun('cand', { total: 50, commit: 'new' });
+  const good = buildReport('candidate', [cand], { baselineLabel: 'baseline', baselineRuns: [base] });
+  assert.equal(good.aggregate.paired.comparable, true);
+  assert.equal(good.aggregate.paired.pairedPositiveTokenRatio, 0.5);
+
+  const wrongModel = buildReport('candidate', [mkRun('cand', { total: 50, mod: { ...model, model: 'other' } })], { baselineRuns: [base] });
+  assert.equal(wrongModel.aggregate.paired.comparable, false);
+  assert.equal(wrongModel.aggregate.paired.pairedPositiveTokenRatio, null);
+  assert.ok(wrongModel.aggregate.paired.reasons.includes('model_model_mismatch'));
+  const wrongHash = buildReport('candidate', [mkRun('cand', { total: 50, cs: { ...caseset, sha256: 'other' } })], { baselineRuns: [base] });
+  assert.equal(wrongHash.aggregate.paired.comparable, false);
+  assert.ok(wrongHash.aggregate.paired.reasons.includes('caseset_mismatch'));
+  const wrongEffort = buildReport('candidate', [mkRun('cand', { total: 50, mod: { ...model, reasoningEffort: 'low' } })], { baselineRuns: [base] });
+  assert.ok(wrongEffort.aggregate.paired.reasons.includes('model_reasoningEffort_mismatch'));
+  const missingModel = buildReport('candidate', [mkRun('cand', { total: 50, mod: {} })], { baselineRuns: [base] });
+  assert.equal(missingModel.aggregate.paired.comparable, false);
+  assert.ok(missingModel.aggregate.paired.reasons.includes('candidate:missing_model'));
+
+  // #34: a passed run with missing usage is not a zero-token result and is not paired.
+  const incomplete = mkRun('cand', { total: null, usageComplete: false });
+  const missingUsage = buildReport('candidate', [incomplete], { baselineRuns: [base] });
+  assert.equal(missingUsage.aggregate.positive.tokenMissingRuns, 1);
+  assert.equal(missingUsage.aggregate.paired.cases, 0);
+  assert.equal(missingUsage.aggregate.paired.pairedPositiveTokenRatio, null);
+
+  // #35: raw failure text / gap messages never enter report JSON or Markdown.
+  const secret = 'SYNTHETIC_USER_TEXT';
+  const leaking = mkRun('leak');
+  leaking.assertionFailures = [{ type: 'final_text_contains', value: '42', ok: false, actual: `answer ${secret}` }];
+  leaking.dataQualityGaps = [`trace_parse_failed:${secret}`, `my_error_${secret}`];
+  const safe = buildReport('candidate', [leaking]);
+  assert.equal(JSON.stringify(safe).includes(secret), false);
+  assert.equal(mdReport(safe).includes(secret), false);
+  assert.deepEqual(safe.runs[0].assertionFailures, [{ type: 'final_text_contains', ok: false }]);
 }
 
 console.log('EVAL_TRACE_OK');

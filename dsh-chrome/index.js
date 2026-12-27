@@ -216,6 +216,8 @@ export function apply(ctx, config) {
   /** tabId -> tail of queued chrome_act executions (same-tab writes are serial). */
   const tabActionQueue = createTabActionQueue();
   const withTabActionQueue = tabActionQueue.withTabActionQueue;
+  /** Bumped whenever the browser connection drops; queued calls capture it. */
+  let connectionEpoch = 0;
   /** per-execution decision context filled by pre-execute for the guard and audit */
   const policyContext = new WeakMap();
   /** Every live Session state, so a bridge disconnect can invalidate them all. */
@@ -225,6 +227,7 @@ export function apply(ctx, config) {
   bridge.onConnectionClosed = () => {
     // Spec S6: a lost browser connection invalidates every old tab/snapshot
     // binding. The model must list/claim again after the extension reconnects.
+    connectionEpoch += 1;
     for (const state of activeStates) {
       state.tabs.clear();
       state.activeTabId = null;
@@ -665,6 +668,7 @@ export function apply(ctx, config) {
         return policyDeny('chrome_download action must be download or list.', 'INVALID_ARGS');
       }
       let detail;
+      let downloadOrigin = null;
       if (action === 'download') {
         const rawUrl = typeof args.url === 'string' ? args.url.trim() : '';
         let parsed;
@@ -673,6 +677,7 @@ export function apply(ctx, config) {
           await auditDeny(exec, undefined, actionClass, 'INVALID_ARGS');
           return policyDeny('chrome_download download requires an absolute http(s) url.', 'INVALID_ARGS');
         }
+        downloadOrigin = siteOriginOf(parsed.href);
         if (args.name !== undefined) {
           if (typeof args.name !== 'string' || args.name.length === 0 || args.name.length > 255
             || args.name.includes('/') || args.name.includes('\\') || args.name === '.' || args.name === '..') {
@@ -691,6 +696,20 @@ export function apply(ctx, config) {
           + (args.name !== undefined ? ` as ${args.name}` : '') + '.';
       } else {
         detail = `List files in the bridge-managed download directory ${downloadDirectory}.`;
+      }
+      if (action === 'download') {
+        const origin = downloadOrigin;
+        await store.ready;
+        if (store.blockedSync(origin)) {
+          await auditDeny(exec, origin, actionClass, 'POLICY_BLOCKED');
+          return policyDeny(`Site ${origin} is blocked by /chrome-sites.`, 'POLICY_BLOCKED');
+        }
+        policyContext.set(exec, { actionClass, origin, origins: [origin] });
+        const approved = await requestHighRiskApproval(exec, 'download', actionClass, origin, detail);
+        if (approved) return approved;
+        const denied = await authorizeOrigin(exec, origin, actionClass);
+        if (denied) return denied;
+        return next();
       }
       policyContext.set(exec, { actionClass, origin: undefined, origins: [] });
       const approved = await requestHighRiskApproval(exec, 'download', actionClass, undefined, detail);
@@ -1139,6 +1158,18 @@ export function apply(ctx, config) {
       const { state, tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
       const action = String(args.action);
       const mutating = actionInvalidatesRefs(action);
+      const beforeOrigin = siteOriginOf(entry.url);
+      const allowedOrigins = new Set(policyContext.get(exec)?.origins ?? []);
+      await store.ready;
+      const isUrlAuthorized = (url) => postActionOriginDecision(url, {
+        allowedOrigins: [...allowedOrigins],
+        siteGrants: store.state.siteGrants,
+        allowAllSites: store.state.allowAllSites,
+        blockedOrigins: store.state.blockedOrigins,
+      }).allowed;
+      const epoch = connectionEpoch;
+      const isCurrentSlot = () => connectionEpoch === epoch
+        && sessions.get(agent)?.tabs.get(tabId) === entry;
       let result;
       let tab;
       // Keep the action, ref invalidation, and metadata refresh under one
@@ -1146,6 +1177,9 @@ export function apply(ctx, config) {
       // while the first call is still fetching its post-action metadata.
       const slot = await runTabActionSlot(withTabActionQueue, tabId, {
         run: async () => {
+          if (!isCurrentSlot()) {
+            throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome connection was lost before the queued action ran; list/claim a tab again.');
+          }
           try {
             return await runChromeAct({
               request,
@@ -1159,7 +1193,14 @@ export function apply(ctx, config) {
                 navigationMs: DEFAULTS.actionTimeoutMs,
               },
               signal: exec.signal,
+              isUrlAuthorized,
             });
+          } catch (error) {
+            if (action === 'wait' && error?.code === 'SITE_NOT_AUTHORIZED') {
+              entry.snapshotId = null;
+              entry.refs = null;
+            }
+            throw error;
           } finally {
             if (mutating) {
               entry.snapshotId = null;
@@ -1168,6 +1209,9 @@ export function apply(ctx, config) {
           }
         },
         refresh: async () => {
+          if (!isCurrentSlot()) {
+            throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome connection was lost while the action was running; its result is unknown and the old tab binding is invalid.');
+          }
           // Refresh metadata from the live Chrome tab; a missing tab is an
           // error, not a silent success.
           const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
@@ -1189,8 +1233,6 @@ export function apply(ctx, config) {
       // preExecute ran (e.g. click handler assigns location.href). Do not
       // return page metadata for that origin until a later call passes
       // authorizeOrigin; refs were already invalidated above.
-      const allowedOrigins = new Set(policyContext.get(exec)?.origins ?? []);
-      await store.ready;
       const afterDecision = postActionOriginDecision(tab.url, {
         allowedOrigins: [...allowedOrigins],
         siteGrants: store.state.siteGrants,
@@ -1199,6 +1241,11 @@ export function apply(ctx, config) {
       });
       const afterOrigin = afterDecision.origin;
       const afterOriginAllowed = afterDecision.allowed;
+      const originChanged = afterOrigin !== beforeOrigin;
+      if (afterOriginAllowed && afterOrigin && !allowedOrigins.has(afterOrigin)) {
+        await store.touchGrant(afterOrigin).catch(() => {});
+        await audit(exec, { origin: afterOrigin, actionClass, decision: 'allow' });
+      }
       if (!afterOriginAllowed) {
         entry.title = '';
       }
@@ -1211,8 +1258,13 @@ export function apply(ctx, config) {
         url: afterOriginAllowed ? tab.url : null,
         title: afterOriginAllowed ? tab.title : null,
       };
-      if (mutating) value.refsInvalidated = true;
+      if (mutating || originChanged) {
+        entry.snapshotId = null;
+        entry.refs = null;
+        value.refsInvalidated = true;
+      }
       if (!afterOriginAllowed) {
+        value.refsInvalidated = true;
         value.originAuthorizationRequired = afterOrigin;
         if (afterDecision.blocked) value.originBlocked = true;
       }

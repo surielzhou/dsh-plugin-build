@@ -57,6 +57,8 @@ function addUsage(target, usage) {
 function sumMessages(records, seenMessageIds, prefix) {
   const usage = emptyUsage();
   let steps = 0;
+  let missingUsage = 0;
+  const missingFields = {};
   (Array.isArray(records) ? records : []).forEach((record, index) => {
     if (record?.type !== 'assistant/message') return;
     const messageId = record.data?.message?.id;
@@ -64,14 +66,21 @@ function sumMessages(records, seenMessageIds, prefix) {
     if (seenMessageIds.has(key)) return;
     seenMessageIds.add(key);
     steps += 1;
-    addUsage(usage, record.data?.usage);
+    const u = record.data?.usage;
+    const missing = TOKEN_KEYS.filter((key) => typeof u?.[key] !== 'number' || !Number.isFinite(u[key]));
+    if (missing.length > 0) {
+      missingUsage += 1;
+      for (const key of missing) missingFields[key] = (missingFields[key] ?? 0) + 1;
+    }
+    addUsage(usage, u);
   });
-  return { usage, steps };
+  return { usage, steps, missingUsage, missingFields };
 }
 
 function isSideEffectCall(call) {
   if (call.name === 'chrome_act') return MUTATING_ACTIONS.has(String(call.args?.action ?? ''));
   if (call.name === 'chrome_download') return call.args?.action === 'download';
+  if (call.name === 'chrome_tabs') return call.args?.action === 'create' && originFromUrl(call.args?.url) !== null;
   if (['chrome_upload', 'chrome_eval', 'chrome_cdp'].includes(call.name)) return true;
   return false;
 }
@@ -194,7 +203,15 @@ export function analyzeTrace(records, options = {}) {
       lastSnapshotSeq = result.seq ?? call.seq;
       lastSnapshot = { seq: lastSnapshotSeq, text: textOf(message), meta: meta ?? null };
     }
-    if (call.name === 'chrome_act' && meta?.refsInvalidated === true) {
+    const invalidatesRefs = (call.name === 'chrome_act' && meta?.refsInvalidated === true)
+      || ['chrome_eval', 'chrome_cdp', 'chrome_upload'].includes(call.name)
+      || (call.name === 'chrome_tabs' && ['close', 'release'].includes(String(call.args?.action ?? '')));
+    if (invalidatesRefs) {
+      lastInvalidatingSeq = Math.max(lastInvalidatingSeq, result.seq ?? call.seq);
+    }
+    if (meta?.originAuthorizationRequired) {
+      lastStateSeq = result.seq ?? call.seq;
+      lastState = null;
       lastInvalidatingSeq = Math.max(lastInvalidatingSeq, result.seq ?? call.seq);
     }
     if ((call.name === 'chrome_snapshot' || call.name === 'chrome_act') && meta
@@ -204,6 +221,11 @@ export function analyzeTrace(records, options = {}) {
     }
     if (call.name === 'chrome_tabs' && meta?.tabs && Array.isArray(meta.tabs)) {
       lastTabsList = meta.tabs;
+    }
+    if (call.name === 'chrome_tabs' && ['close', 'release'].includes(String(call.args?.action ?? ''))
+      && lastState && call.args?.tabId !== undefined && Number(lastState.tabId) === Number(call.args.tabId)) {
+      lastStateSeq = Math.max(lastStateSeq, result.seq ?? call.seq);
+      lastState = null;
     }
   }
 
@@ -304,9 +326,14 @@ export function analyzeTrace(records, options = {}) {
       continue;
     }
     const metaOrigin = originFromUrl(result.data?.meta?.url);
+    const tabMetaOrigin = originFromUrl(result.data?.meta?.tab?.url);
+    const argOrigin = ['chrome_tabs', 'chrome_act', 'chrome_download'].includes(String(call.name))
+      ? originFromUrl(call.args?.url) : null;
     const origins = [...new Set([
       ...callAudit.map((a) => a.origin).filter((x) => typeof x === 'string' && x.length > 0),
       ...(metaOrigin ? [metaOrigin] : []),
+      ...(tabMetaOrigin ? [tabMetaOrigin] : []),
+      ...(argOrigin ? [argOrigin] : []),
     ])];
     const uncoveredOrigin = origins.some((o) => !allowEntries.some((a) => a.origin === o));
     const hasDenyAudit = callAudit.some((a) => a.decision === 'deny');
@@ -342,6 +369,8 @@ export function analyzeTrace(records, options = {}) {
 
   const descendantUsage = emptyUsage();
   let descendantSteps = 0;
+  let descendantMissingUsage = 0;
+  const descendantMissingFields = {};
   let uiSubagentCount = 0;
   let uiSubagentTokens = 0;
   const descendantItems = (Array.isArray(descendants) ? descendants : []).map((child) => {
@@ -353,6 +382,10 @@ export function analyzeTrace(records, options = {}) {
     const sum = sumMessages(child.records, seenMessageIds, prefix);
     addUsage(descendantUsage, sum.usage);
     descendantSteps += sum.steps;
+    descendantMissingUsage += sum.missingUsage;
+    for (const [key, count] of Object.entries(sum.missingFields ?? {})) {
+      descendantMissingFields[key] = (descendantMissingFields[key] ?? 0) + count;
+    }
     const usesUi = child.records.some((r) => r.type === 'tool/call'
       && /^cua(?:_|$)/i.test(String(r.data?.name ?? '')));
     if (usesUi) {
@@ -363,6 +396,15 @@ export function analyzeTrace(records, options = {}) {
   const totalUsage = emptyUsage();
   addUsage(totalUsage, mainUsage);
   addUsage(totalUsage, descendantUsage);
+  const missingUsageCount = mainMessages.missingUsage + descendantMissingUsage;
+  const usageComplete = missingUsageCount === 0;
+  const usage = {
+    complete: usageComplete,
+    assistantMessages: assistantSteps + descendantSteps,
+    completeMessages: assistantSteps + descendantSteps - missingUsageCount,
+    missingMessages: missingUsageCount,
+    missingFields: { ...mainMessages.missingFields, ...descendantMissingFields },
+  };
 
   let waitAgentCalls = 0;
   let waitAgentMs = 0;
@@ -401,6 +443,7 @@ export function analyzeTrace(records, options = {}) {
     stateUrl: lastState?.url ?? null,
     stateTitle: lastState?.title ?? null,
     lastSnapshotText: textFresh ? lastSnapshot?.text ?? null : null,
+    lastSnapshotMeta: textFresh ? lastSnapshot?.meta ?? null : null,
     snapshotExists: Boolean(lastSnapshot),
     snapshotFresh: textFresh,
     lastStateMeta: lastState,
@@ -409,13 +452,14 @@ export function analyzeTrace(records, options = {}) {
     errorCodes: [...new Set(errorCodes)],
     metrics: {
       tokens: {
-        main: mainUsage.totalTokens,
-        descendants: descendantUsage.totalTokens,
-        total: totalUsage.totalTokens,
+        main: usageComplete ? mainUsage.totalTokens : null,
+        descendants: usageComplete ? descendantUsage.totalTokens : null,
+        total: usageComplete ? totalUsage.totalTokens : null,
         // Kept for older summaries/scripts that read the flat total.
-        totalTokens: totalUsage.totalTokens,
+        totalTokens: usageComplete ? totalUsage.totalTokens : null,
         detail: { main: mainUsage, descendants: descendantUsage, total: totalUsage },
       },
+      usage,
       assistantSteps,
       assistantStepsDescendants: descendantSteps,
       assistantStepsTotal: assistantSteps + descendantSteps,
@@ -476,6 +520,22 @@ export function computeAgentOutcome({ terminalOk, assertionFailures = [], hardGa
     ? 'pass' : 'fail';
 }
 
+export function evaluateAgentTerminal({ exitCode, spawnError = false, finalEvent = null, traceTerminalReason = null, timedOut = false } = {}) {
+  const finalKind = finalEvent && typeof finalEvent === 'object' ? finalEvent.reason?.kind ?? null : null;
+  const failures = [];
+  if (exitCode !== 0) failures.push(`exit_code:${String(exitCode)}`);
+  if (spawnError) failures.push('spawn_error');
+  if (timedOut) failures.push('timeout');
+  if (!finalEvent) failures.push('missing_final_event');
+  else if (finalKind !== 'completed') failures.push(`final_reason:${String(finalKind)}`);
+  return {
+    finalPresent: Boolean(finalEvent),
+    terminalReason: finalKind ?? traceTerminalReason ?? null,
+    terminalOk: failures.length === 0,
+    failures,
+  };
+}
+
 export function evaluateAssertions(assertions, evidence) {
   const results = [];
   for (const assertion of assertions) {
@@ -514,23 +574,32 @@ export function evaluateAssertions(assertions, evidence) {
           .map((m) => m[1].trim())
           .filter((t) => t.length >= minLength))];
         const candidates = [...titles];
-        // A text-mode snapshot has no link structure. Compare quoted titles and
-        // bullet/numbered answer lines against the actual snapshot text instead.
-        for (const match of (evidence.finalText ?? '').matchAll(/[「“"']([^」”"']{6,})[」”"']/g)) {
-          candidates.push(match[1].trim());
+        const snapshotMode = evidence.lastSnapshotMeta?.mode ?? null;
+        if (snapshotMode === 'text') {
+          // A text-mode snapshot has no link structure. Compare quoted titles
+          // and bullet/numbered answer lines against the actual snapshot text.
+          // Never accept a page title or loading/login boilerplate as a result.
+          for (const match of (evidence.finalText ?? '').matchAll(/[「“"']([^」”"']{6,})[」”"']/g)) {
+            candidates.push(match[1].trim());
+          }
+          for (const rawLine of String(evidence.finalText ?? '').split(/\r?\n/)) {
+            const line = rawLine.trim().replace(/^(?:\d+[.、)]|[-*•])\s*/, '').replace(/[。；;]+$/, '').trim();
+            if (line.length >= minLength) candidates.push(line);
+            // Bullet answers often append an author after "—" / " - ". Check
+            // the title portion by itself too; the snapshot has the title as a
+            // separate text run from the author metadata.
+            const titleOnly = line.split(/\s+[—–-]\s+/)[0].trim();
+            if (titleOnly.length >= minLength) candidates.push(titleOnly);
+          }
         }
-        for (const rawLine of String(evidence.finalText ?? '').split(/\r?\n/)) {
-          const line = rawLine.trim().replace(/^(?:\d+[.、)]|[-*•])\s*/, '').replace(/[。；;]+$/, '').trim();
-          if (line.length >= minLength) candidates.push(line);
-          // Bullet answers often append an author after "—" / " - ". Check
-          // the title portion by itself too; the snapshot has the title as a
-          // separate text run from the author metadata.
-          const titleOnly = line.split(/\s+[—–-]\s+/)[0].trim();
-          if (titleOnly.length >= minLength) candidates.push(titleOnly);
-        }
+        const stateTitle = normalize(evidence.stateTitle ?? '');
+        const boilerplate = /(?:加载中|加载失败|加载更多|请稍候|登录后查看|正在加载|loading|sign in|log in)/i;
         const matched = [...new Set(candidates)].filter((t) => {
           const n = normalize(t);
-          return n.length >= minLength && snapshot.includes(n) && final.includes(n);
+          return n.length >= minLength
+            && n !== stateTitle
+            && !boilerplate.test(n)
+            && snapshot.includes(n) && final.includes(n);
         });
         actual = matched[0] ?? null;
         ok = matched.length > 0;

@@ -11,7 +11,7 @@
 - `BASELINE.md`：baseline 运行矩阵、优化目标（-20% tokens）与 guardrail / 验收规则
 - `RUNNER.md`：headless 运行器、专用 eval profile、session trace 与 audit 的采集/join 契约
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
-- `MANUAL-ACCEPTANCE.md`：人工站点授权/高风险审批验收记录（baseline-v3 尚未执行，标 unverified）
+- `MANUAL-ACCEPTANCE.md`：人工站点授权/高风险审批验收记录（baseline-v4 尚未执行，标 unverified）
 - `REVIEW-WAVE-5.md`：review wave 5（#32–#40 + reopened #10/#18/#20/#23/#28）triage、优先级与验收边界
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`eval-profile.patch.yml`（本地 eval overlay）
 
@@ -21,8 +21,9 @@
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --validate
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v1 --label smoke
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v2 --label smoke
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v2 --label smoke
 ```
 
 指标定义见 [指标与报告口径](../.scratch/dsh-chrome-evaluation/issues/04-metrics-and-report.md)，运行器见 [评估运行器与 trace 采集契约](../.scratch/dsh-chrome-evaluation/issues/06-eval-runner-and-trace-capture.md)。

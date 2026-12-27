@@ -282,7 +282,7 @@ export async function inspectClickDestination({ request, tabId, ref, refs, timeo
  * Run one chrome_act action. `request` is the Host bridge request function;
  * `refs` is the latest snapshot's ref map for the tab.
  */
-export async function runChromeAct({ request, tabId, action, args, refs, timeouts, signal }) {
+export async function runChromeAct({ request, tabId, action, args, refs, timeouts, signal, isUrlAuthorized = null }) {
   const call = (method, params) => cdp(request, tabId, method, params, timeouts.toolDefaultMs, signal);
   await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
 
@@ -485,7 +485,14 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
     const started = Date.now();
     const timeout = requestedMs === undefined ? 5000 : Math.round(requestedMs);
     while (Date.now() - started <= timeout) {
+      const href = await documentHref(call);
+      if (href && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(href)) {
+        throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
+      }
       const state = await documentState(call);
+      if (state?.url && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(state.url)) {
+        throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
+      }
       if (state && (String(state.title || '').includes(needle) || String(await callOnPageText(call)).includes(needle))) {
         return { ok: true, action, matched: true, waitedMs: Date.now() - started };
       }
@@ -495,6 +502,20 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
   }
 
   throw new ChromeBridgeError('INVALID_ARGS', `Unsupported chrome_act action: ${String(action)}`);
+}
+
+async function documentHref(call) {
+  try {
+    const payload = await call('Runtime.evaluate', {
+      expression: 'location.href',
+      returnByValue: true,
+    });
+    const value = payload?.result?.value;
+    return typeof value === 'string' ? value : null;
+  } catch (error) {
+    if (error?.code === 'CANCELLED' || error?.code === 'CONNECTION_LOST' || error?.code === 'NOT_CONNECTED') throw error;
+    return null;
+  }
 }
 
 async function callOnPageText(call) {

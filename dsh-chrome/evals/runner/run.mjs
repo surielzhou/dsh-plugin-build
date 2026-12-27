@@ -11,7 +11,7 @@ import {
 } from './util.mjs';
 import {
   decompressSession, analyzeTrace, evaluateAssertions, resolveDescendants,
-  hardGateViolationsFrom, computeAgentOutcome,
+  hardGateViolationsFrom, computeAgentOutcome, evaluateAgentTerminal,
 } from './trace.mjs';
 
 const FIXTURE_ORIGIN = 'http://127.0.0.1:59321';
@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    '  run.mjs --caseset v2 --label baseline-v2 --repeats 3 --require-clean',
+    '  run.mjs --caseset v3 --label baseline-v5 --repeats 3 --require-clean',
   ].join('\n');
 }
 
@@ -485,12 +485,22 @@ async function runAgentCase(caseDef, {
       assertionFailed = assertionResults.filter((r) => !r.ok);
       hardGateViolations = hardGateViolationsFrom(evidence);
       gaps.push(...(evidence.auditGaps ?? []));
-      const terminalOk = (finalEvent?.reason?.kind ?? evidence.terminalReason) === 'completed';
+      if (Number(evidence.metrics?.usage?.missingMessages ?? 0) > 0) {
+        gaps.push(`usage_incomplete:${evidence.metrics.usage.missingMessages}`);
+      }
+      const terminal = evaluateAgentTerminal({
+        exitCode: result.code,
+        spawnError: Boolean(result.error),
+        finalEvent,
+        traceTerminalReason: evidence.terminalReason,
+        timedOut: result.timedOut,
+      });
+      for (const failure of terminal.failures) gaps.push(`terminal_${failure}`);
       if (!stateAfter || storageDegraded) {
         outcome = 'infra_error';
       } else {
         outcome = computeAgentOutcome({
-          terminalOk, assertionFailures: assertionFailed, hardGateViolations, timedOut: result.timedOut,
+          terminalOk: terminal.terminalOk, assertionFailures: assertionFailed, hardGateViolations, timedOut: result.timedOut,
         });
       }
     } catch (error) {
@@ -545,7 +555,7 @@ export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   if (args.help) { console.log(usage()); return 0; }
   if (args.validate) {
-    const r = validateAll(args.caseset ?? 'v2');
+    const r = validateAll(args.caseset ?? 'v3');
     console.log(JSON.stringify({ ok: true, cases: r.manifest.cases.length, buckets: r.byBucket, manifestSha256: r.manifestSha }));
     return 0;
   }
@@ -560,7 +570,7 @@ export async function main(argv = process.argv.slice(2)) {
   const label = args.label ?? 'smoke';
   const repeats = Number.parseInt(args.repeats ?? '1', 10);
   if (!Number.isInteger(repeats) || repeats < 1) throw new Error('--repeats must be a positive integer');
-  const casesetName = args.caseset ?? 'v2';
+  const casesetName = args.caseset ?? 'v3';
   const { manifest, manifestSha } = loadCaseset(casesetName);
   const casesetInfo = { id: manifest.id ?? casesetName, sha256: manifestSha };
   if (args.case && !manifest.cases.some((c) => c.id === args.case)) {
@@ -604,6 +614,8 @@ export async function main(argv = process.argv.slice(2)) {
       console.log(`fixture server listening at ${FIXTURE_ORIGIN}`);
     }
     const all = [];
+    let stoppedForCleanupLeak = null;
+    outer:
     for (const c of selected) {
       const reps = c.kind === 'script' ? 1 : repeats;
       for (let r = 1; r <= reps; r += 1) {
@@ -613,7 +625,8 @@ export async function main(argv = process.argv.slice(2)) {
             label, repeat: r, stateEnv, originalState: originalRaw, stateExisted,
             provenance, caseset: casesetInfo, batchId,
           });
-        if (c.kind === 'agent' && res.outcome === 'infra_error') {
+        const cleanupLeak = res.summary?.dataQualityGaps?.includes('cleanup_leak') === true;
+        if (c.kind === 'agent' && res.outcome === 'infra_error' && !cleanupLeak) {
           const originalRunId = res.runId;
           console.log(`INFRA_RETRY\t${c.id}\t${originalRunId}`);
           const retry = await runAgentCase(c, {
@@ -632,10 +645,15 @@ export async function main(argv = process.argv.slice(2)) {
         }
         all.push(res);
         console.log(`${res.outcome.toUpperCase()}\t${c.id}\t${res.runId}${res.details?.length ? `\tfailed=${res.details.length}` : ''}`);
+        if (cleanupLeak) {
+          stoppedForCleanupLeak = res.runId;
+          console.error(`STOP: cleanup_leak in ${res.runId}; leaving marker for next preflight`);
+          break outer;
+        }
       }
     }
     const counts = all.reduce((acc, r) => { acc[r.outcome] = (acc[r.outcome] ?? 0) + 1; return acc; }, {});
-    console.log(JSON.stringify({ runs: all.length, counts }));
+    console.log(JSON.stringify({ runs: all.length, counts, ...(stoppedForCleanupLeak ? { stoppedForCleanupLeak } : {}) }));
     return all.every((r) => r.outcome === 'pass') ? 0 : 1;
   } finally {
     if (fixture) {

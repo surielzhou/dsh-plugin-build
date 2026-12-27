@@ -66,7 +66,7 @@ export function listCaseIds() {
     .sort();
 }
 
-export function validateAll(casesetName = 'v2') {
+export function validateAll(casesetName = 'v3') {
   const { manifest, manifestSha } = loadCaseset(casesetName);
   const ids = manifest.cases.map((c) => c.id);
   const byBucket = {};
