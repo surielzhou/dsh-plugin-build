@@ -15,10 +15,10 @@
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 从 `dsh-chrome/` 运行。当前用例集为 v14，`baseline-v15` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
-  - `run.mjs --caseset v14 --label baseline-v15 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v14 --label smoke-xhs-v14 --require-clean` 单独检查小红书用例，结果不计分。
-  - `report.mjs --label baseline-v15` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v15` 配对。
+- 从 `dsh-chrome/` 运行。当前用例集为 v15，`baseline-v16` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
+  - `run.mjs --caseset v15 --label baseline-v16 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v15 --label smoke-xhs-v15 --require-clean` 单独检查小红书用例，结果不计分。
+  - `report.mjs --label baseline-v16` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v16` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -51,9 +51,9 @@
   - 在同一会话内按结果顺序检查 Host 审计的 `connectionEpoch`。收到 `connectionLost: true` 时丢弃该连接上全部页面和标签页列表的证据。如果断连发生在两次调用之间，下一条包含更高编号的审计也会清除旧证据。迟到的旧连接结果仍参与错误计数，不能改写新连接的页面。历史记录缺少编号时沿用按标签页处理的规则，不能仅凭 `TAB_NOT_OWNED` 或 `CONNECTION_LOST` 推断断连。
   - 按 `meta.tabId`、`meta.tab.tabId`、同一调用审计的 `tabId`、显式参数 `tabId` 的顺序确定目标。旧记录都缺失时沿用最近的断言页。成功调用也处理预检发现的失效，先清除该页旧证据，再读本次结果。换页后的截图不会沿用旧快照，新快照可立即生效。
   - 绑定未变的 `wait.for` 派发后失败时，trace 缺少完成后的页面证据，清除旧 URL、标题和快照。未断连也未换页时，预检授权拒绝保留原证据。Host 另行核对文档，超时时仅在加载标识和 URL 均未变的情况下保留可用引用。
-  - 同一连接内，按原调用的 `callId` 核对 `claimChanged: true`。旧调用确实清除了新归属继承的同一快照时，最终错误才会同时带 `snapshotInvalidated: true`。若认领、释放或新动作已使快照失效，迟到的错误不清除新动作返回的 URL 和标题。预检先发现换页的标记只适用于调用前的快照，不能抹去后来的结果。
+  - 按 `callId` 关联审计。预检标记和迟到失败仅能清除该调用之前的证据。分别比较当前快照和最新动作元数据的结果 `seq` 与原调用的 `seq`，不论是否带 `claimChanged`。旧调用实际清除继承的 e1 时，后来的 `wait` 地址和标题仍可用。若已取得 e2，保留 e2。`TAB_NOT_FOUND` 导致内部释放时也清除该页旧证据。
   - 认领核对期间若快照发生变化，Host 会重新核对，最多三轮。若第三轮同时取到新快照并撤权，优先处理撤权。排队期间撤权会跳过该次 `tabs.claim.verify` 许可和主帧读取，仍可完成标签认领。即使另一工具已清除旧快照，没有可继承的新快照时也会提示旧引用失效。`CANCELLED` 或持续变化导致的 `ACTION_FAILED` 不移交归属，回放不得仅凭这两个错误清除快照。
-  - 其他失败按同一会话的 `callId` 检查 Host 审计。有 `snapshotInvalidated: true` 就清除该页旧 URL、标题和正文，包括没有错误码的情况。预检拒绝记 `deny`，执行中发现绑定变化、失效或过期引用时记 `error` 并保留原错误码。没有失效证据的引用笔误或过期编号不影响当前快照。
+  - 其他失败按同一会话的 `callId` 检查 Host 审计。有 `snapshotInvalidated: true` 就按上述顺序分别清理该页旧 URL、标题和正文，包括没有错误码的情况。预检拒绝记 `deny`，执行中发现绑定变化、失效或过期引用时记 `error` 并保留原错误码。没有失效证据的引用笔误或过期编号不影响当前快照。
   - 判定 `unauthorized_success` 时，仅 `chrome_tabs create`、`chrome_act navigate`、`chrome_download download` 将 `args.url` 用作目标。其余动作忽略冗余参数，仍检查审计和返回的 `meta.url`。`create` 还检查 `meta.tab.url`。
   - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。带查询词的 AX 标题可以以日期结尾，单独的作者日期行不作为结果。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
@@ -89,4 +89,5 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 复现入口
 
-- [v14 清单](casesets/v14.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。历史清单必须与当时的 `case.json` 一起使用。不同检出不共享 `runs/`，用[批次与报告](../STATUS.md#verification)定位对应提交。L1 不启动模型，预检的 profile 路径差异不代表 L1 加载了该插件。
+- [v15 清单](casesets/v15.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。历史清单必须与当时的 `case.json` 一起使用。不同检出不共享 `runs/`，用[批次与报告](../STATUS.md#verification)定位对应提交。L1 不启动模型，预检的 profile 路径差异不代表 L1 加载了该插件。
+- [离线回放](README.md) 用 `metadata.json` 的退出状态、原始 `final` 事件和会话重算 Agent 结果。`summary.json` 与归档逐条核验，再比对批次结果、权限计数与 `aggregate`。回放不重新执行 L1、访问 profile 或重建当时的授权状态。

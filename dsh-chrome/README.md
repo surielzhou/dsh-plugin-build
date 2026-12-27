@@ -31,6 +31,8 @@
 - 核对期间若另取了快照且仍有权读取，Host 会复核新快照，并返回最后读取的标签页地址和标题。若站点许可被撤销，仍可认领标签页，无法确认的旧引用会失效。若另一工具已使快照失效且没有有效的新快照，认领结果也会提示重新取快照。
 - 最多核对三轮。若最后一轮同时出现新快照和撤权，认领成功，旧引用失效。仍有权核对但页面持续变化时返回可重试的 `ACTION_FAILED`，取消时返回 `CANCELLED`。两种情况下都不替换归属。
 - 文档未变时重新认领可沿用快照。若旧调用已发出可能修改页面的请求，调用结束时仍会清除继承的同一份快照。期间另取的新快照有不同的编号，旧调用失败时不会清除它。新归属已导航，或重新认领后仅有动作返回的 URL 和标题时，旧调用迟到的错误也不会覆盖这些记录。
+- 同一标签页上，旧的快照或截图在读取中失效时会报 `STALE_STATE`。期间成功取得的新快照和引用仍可用。标签页消失时，工具会报 `TAB_NOT_FOUND` 并释放归属。该页的旧快照、地址和标题失效，其他标签页保留。
+- `wait.for` 每轮核对标签与主帧，在页面内再次比对地址并匹配标题或正文，只回传是否命中。导航轮询中发现站点失去授权时，停止读取页面内容并隐藏地址和标题。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
 - `/chrome-sites`：`list` / `revoke <origin>` / `revoke-all`（关闭 Allow for all sites）/ `block <origin>` / `unblock <origin>` / `clear-audit`。
 - 基础审计在 profile 中最多保留 1000 条、30 天，不含页面正文或文件路径。条目字段为 `{ at, sessionId, callId?, tabId?: number, connectionEpoch?: number, connectionLost?: boolean, claimChanged?: boolean, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。
@@ -100,7 +102,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v14 用例集的校验与 L1 批量运行命令。历史清单需使用[对应提交和报告](STATUS.md#verification)。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
+[评测入口](evals/README.md) 提供当前 v15 用例集的校验与 L1 批量运行命令。历史清单需使用[对应提交和报告](STATUS.md#verification)。[复测清单](evals/REVIEW-WAVE-5.md) 列出 dsh 和 Gemini 需要核对的行为。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

@@ -325,6 +325,7 @@ chrome_* tool call
 - `connectionEpoch` 为当前 Host 的连接计数，从 0 开始，每次已就绪的连接关闭时加 1。页面调用记录预检绑定时的编号，其他调用记录审计时的编号。`connectionLost: true` 表示绑定的连接已失效。旧快照确实被清除时同一条目另有 `snapshotInvalidated: true`。
 - `claimChanged: true` 表示原连接仍在，但预检时的标签页归属已释放或被替换。重新认领会作废原审批。若标签页与当前快照的 URL 不同、同 URL 发生重载或无法核实该快照的文档，`chrome_tabs claim` 在元数据标记 `refsInvalidated: true`，并在摘要提示重新取快照。失效仅影响该页。
 - `snapshotInvalidated` 仅在 Host 确认并清除原快照时为 `true`，包括换页、同 URL 重载或执行可能修改页面的操作后丢弃快照。该标记仅为布尔值。单纯引用笔误和已被新快照取代的旧操作不能使当前快照失效。重新认领后，旧调用只有实际清除新归属继承的同一份快照，才可在迟到的错误上同时记录 `claimChanged` 与 `snapshotInvalidated`。若已通过认领、释放或新动作清除了旧快照，保留新动作返回的地址和标题。
+- 页面工具在预检、执行或刷新时发现目标标签不再暴露，先清理并释放该页，再以原 `callId` 审计 `TAB_NOT_FOUND`。预检为 `deny`，执行或刷新为 `error`。实际清除快照才附加 `snapshotInvalidated: true`。仅剩动作元数据时，`claimChanged` 和 `TAB_NOT_FOUND` 共同表明该页已释放。
 - 写路径用 `withFileLock`；`domain.close()` 在插件卸载时调用；profile 缺失时退化为内存模式并明确告警。
 - 落盘文件是`storageDomain` 封套：`$DSH_HOME/storages/dsh_chrome_bridge_<sha256(profileContext.dir).slice(0,16)>.json`，内容 `{ unit: { name: "dsh_chrome_bridge_<suffix>", version: 1 }, global: <state>, tables: {} }`。直接写裸 state 会导致 `storageDomain` 解析失败并被 `SiteStore.load()` 降级为内存态；runner 必须写完整封套或通过同一 domain 写。
 
@@ -335,6 +336,7 @@ chrome_* tool call
 - 核对以当前快照编号、完整 URL 与主帧 `loaderId` 为准。主帧读取后再次调用 `tabs.list` 获取地址和标题。仍有核对权限时，若出现新快照或仍有快照且已知 URL 改变，丢弃本轮核对结果，改用当前快照重新核对。最多三轮，仍不稳定时返回可重试的 `ACTION_FAILED`，保留最新状态。只重复状态检查，写操作不重放。
 - 提交归属前同步检查取消信号、连接和原绑定。即使桥成功返回，已取消的调用也报 `CANCELLED`，保留原归属和引用。断连或另一认领已替换绑定时，旧请求不得覆盖当前状态。
 - 重新认领可沿用已核实的同一快照。认领过程中另一调用若已清除了原快照，且没有可继承的新快照，结果仍须带 `refsInvalidated: true` 并提示重新取快照。后续未持有快照的认领不重复报告这次失效。旧工具清理时按 `snapshotId` 同步清除继承的引用和加载标识。若派发后取得了不同编号的快照，则旧绑定失效不能清除它。快照编号与失效来源的比对在内存中完成。
+- 同一归属下，快照和截图在入口记录原快照编号。后续检查不能接管新快照。旧读取失败时只清理原编号。若另一个快照先发布，即使主帧未变，迟到的快照也以 `STALE_STATE` 结束，避免重复分配引用。
 - `agent/created`（串行 awaited）建立；`agent.ctx.effect` 清理；插件激活时遍历 `ctx.agents.list()` 给已存在 live Agent 补状态；key 必须用确切 Agent 对象。
 - `turn/end` 清理：关闭未标记的 Session 自建 tab；claim 的用户 tab 只释放控制不关闭；`markDeliverable`/`markHandoff` 保留。`agent/disposed` 释放全部归属并 detach debugger；不关闭用户原 tab。
 - 重启/恢复后旧状态全部作废；模型重新 list/claim。
