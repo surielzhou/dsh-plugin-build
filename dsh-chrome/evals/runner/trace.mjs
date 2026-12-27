@@ -204,13 +204,12 @@ export function analyzeTrace(records, options = {}) {
         const code = result.data?.error?.code ?? result.data?.error?.info?.code;
         if (code) errorCodes.push(String(code));
         const callAudit = auditByCall.get(call.callId) ?? [];
-        // A failed wait.for has no post-action page evidence. A policy
-        // refusal never ran it. STALE_REF can also mean a simple typo.
+        // A failed wait.for has no post-action page evidence. For other
+        // failures use the Host's decision, independent of the error code.
         const deniedBeforeDispatch = callAudit.some(a => a.decision === 'deny');
         const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
           && call.args.for && !deniedBeforeDispatch;
-        const staleDocument = code === 'STALE_REF' && callAudit.some(a => a.snapshotInvalidated === true);
-        if (failedWait || staleDocument) {
+        if (failedWait || callAudit.some(a => a.snapshotInvalidated === true)) {
           lastStateSeq = result.seq ?? call.seq;
           lastState = null;
           lastInvalidatingSeq = Math.max(lastInvalidatingSeq, lastStateSeq);

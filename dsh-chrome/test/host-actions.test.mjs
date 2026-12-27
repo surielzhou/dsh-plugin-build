@@ -32,7 +32,7 @@ let bridge;
 mock.method(BridgeServer.prototype, 'start', async function () { bridge = this; });
 mock.method(BridgeServer.prototype, 'stop', async () => {});
 
-async function setup({ grantB = false, all = false, blockB = false, upload = false } = {}) {
+async function setup({ grantB = false, all = false, blockB = false, upload = false, highRisk = false } = {}) {
   const tools = new Map();
   const handlers = new Map();
   const agent = { session: { id: 'synthetic' } };
@@ -68,7 +68,7 @@ async function setup({ grantB = false, all = false, blockB = false, upload = fal
   }, {});
   const tab = { tabId, url: A + '/start', title: 'initial' };
   const page = { loaderId: 'initial', requests: [] };
-  bridge.getCapabilities = () => ({ upload });
+  bridge.getCapabilities = () => ({ upload, eval: highRisk, cdp: highRisk });
   bridge.request = async (method, params) => {
     const step = params.method ?? method;
     page.requests.push(step);
@@ -83,10 +83,13 @@ async function setup({ grantB = false, all = false, blockB = false, upload = fal
       case 'Runtime.evaluate': return { result: { result: {
         value: params.params.expression === 'location.href' ? tab.url : { ...tab, ready: 'complete' },
       } } };
-      case 'Runtime.callFunctionOn': return { result: { result: {
-        value: params.params.functionDeclaration.includes('getBoundingClientRect')
-          ? { x: 0, y: 0, width: 5, height: 5 } : null,
-      } } };
+      case 'Runtime.callFunctionOn': {
+        const { functionDeclaration, arguments: args } = params.params;
+        let value = null;
+        if (functionDeclaration.includes('getBoundingClientRect')) value = { x: 0, y: 0, width: 5, height: 5 };
+        if (functionDeclaration.includes('HTMLSelectElement')) value = { selected: args[0].value };
+        return { result: { result: { value } } };
+      }
       case 'debugger.attach': case 'DOM.enable': case 'DOM.setFileInputFiles':
       case 'Input.dispatchMouseEvent': case 'Input.insertText': return {};
       default: throw new Error('Unexpected request ' + step);
@@ -100,10 +103,12 @@ async function setup({ grantB = false, all = false, blockB = false, upload = fal
     records.push({ type: 'tool/call', seq: records.length, data: { callId, name, arguments: JSON.stringify(args) } });
     let result;
     try {
-      result = await handlers.get('tools/pre-execute')(exec, async () => {
+      // DSH finishes the policy waterfall before invoking the tool.
+      result = await handlers.get('tools/pre-execute')(exec, async () => ({ kind: 'allow' }));
+      if (result.kind === 'allow') {
         assert.equal(guard(exec), undefined);
-        return tool.execute(args, exec);
-      });
+        result = await tool.execute(args, exec);
+      }
     } catch (error) {
       records.push({ type: 'tool/result', seq: records.length, data: {
         message: { toolCallId: callId, isError: true }, error: { info: { name: error.name, code: error.code } },
@@ -199,6 +204,7 @@ for (const blockB of [false, true]) {
   assert.equal(trace().snapshotFresh, true);
   page.onStep = step => { if (step === 'debugger.attach') tab.url = B; };
   await assert.rejects(act({ action: 'wait', for: 'initial' }), { code: 'SITE_NOT_AUTHORIZED' });
+  assert.equal(trace().metrics.interactions.siteAuthCount, 0);
   assert.equal(trace().stateTitle, null);
   assert.equal(trace().stateUrl, null);
   assert.equal(trace().lastSnapshotText, null);
@@ -219,6 +225,54 @@ for (const action of ['wait', 'scroll']) {
     if (change === 'none') assert.equal(click.ok, true);
     else assert.equal(click, 'STALE_REF');
   }
+}
+
+const uploadFiles = [fileURLToPath(new URL('./fixtures/upload-sample.txt', import.meta.url))];
+
+// #49: the failing call itself must retire stale evidence. A subsequent
+// missing-ref refusal cannot be the only way the evaluator learns about it.
+for (const [name, args, failAt, code] of [
+  ['chrome_act', { action: 'click', ref: 'e1', clickCount: 9 }, null, 'INVALID_ARGS'],
+  ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', 'ACTION_FAILED'],
+  ['chrome_act', { action: 'click', ref: 'e1' }, 'tabs.list', 'TIMEOUT'],
+  ['chrome_eval', { expression: '1' }, 'Runtime.evaluate', 'EVAL_FAILED'],
+  ['chrome_cdp', { method: 'DOM.getDocument' }, 'DOM.getDocument', 'CDP_COMMAND_FAILED'],
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.enable', 'CDP_COMMAND_FAILED'],
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.setFileInputFiles', 'CDP_COMMAND_FAILED'],
+]) {
+  const { call, act, page, trace, db } = await setup({ upload: true, highRisk: true });
+  page.onStep = step => {
+    if (step === failAt && (step !== 'tabs.list' || page.requests.includes('Input.dispatchMouseEvent'))) {
+      throw Object.assign(new Error('synthetic dispatch failure'), { code });
+    }
+  };
+  await assert.rejects(call(name, args), { code });
+  page.onStep = null;
+  const evidence = trace();
+  assert.equal(evidence.snapshotFresh, false);
+  assert.equal(evidence.stateUrl, null);
+  assert.equal(evidence.stateTitle, null);
+  assert.equal(evidence.lastSnapshotText, null);
+  assert.deepEqual(evidence.errorCodes, [code]);
+  const marked = db.state.audit.filter(a => a.snapshotInvalidated === true);
+  assert.equal(marked.length, 1);
+  assert.equal(marked[0].decision, 'error');
+  assert.equal(marked[0].reasonCode, code);
+  assert.equal(marked[0].tool, name);
+  assert.equal(evidence.metrics.interactions.siteAuthCount, 0);
+  assert.deepEqual(evidence.auditGaps, []);
+  assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+  assert.equal(trace().snapshotFresh, false);
+  await call('chrome_snapshot', {});
+  assert.equal(trace().snapshotFresh, true);
+}
+
+// The same error at preflight must not discard an unchanged page.
+{
+  const { call, trace, act } = await setup({ highRisk: true });
+  assert.equal(await call('chrome_eval', { expression: '' }), 'INVALID_ARGS');
+  assert.equal(trace().snapshotFresh, true);
+  assert.equal((await act({ action: 'click', ref: 'e1' })).ok, true);
 }
 
 // #43: a reload between the snapshot and the next action is invisible to tabs.list.
@@ -329,19 +383,49 @@ for (const wrong of ['e99', 'e1']) {
   assert.ok(!page.requests.includes('DOM.resolveNode'));
 }
 
-for (const reload of ['before', 'during', 'none']) {
+// #50: resolving a node is asynchronous. Never invoke a page function with
+// the old object if the main document changed while resolution was pending.
+for (const action of ['select', 'type', 'click', 'scroll']) {
+  const { act, page, trace } = await setup();
+  page.onStep = step => { if (step === 'DOM.resolveNode') page.loaderId = 'during-resolve'; };
+  const pending = act({ action, ref: 'e1', values: ['v'], text: 'text' });
+  if (action === 'click') assert.equal(await pending, 'STALE_REF'); // destination preflight
+  else await assert.rejects(pending, { code: 'STALE_REF' });
+  assert.ok(!page.requests.includes('Runtime.callFunctionOn'));
+  assert.equal(trace().snapshotFresh, false);
+}
+{
+  const { act, page } = await setup();
+  const selected = await act({ action: 'select', ref: 'e1', values: ['v'] });
+  assert.deepEqual(selected.selected, ['v']);
+  assert.ok(page.requests.includes('Runtime.callFunctionOn'));
+}
+
+for (const reload of ['before', 'during', 'after-check', 'during-resolve', 'none']) {
   const { call, page, trace } = await setup({ upload: true });
-  const args = { ref: 'e1', files: [fileURLToPath(new URL('./fixtures/upload-sample.txt', import.meta.url))] };
+  const args = { ref: 'e1', files: uploadFiles };
   assert.equal(await call('chrome_upload', { ...args, ref: 'e99' }), 'STALE_REF');
   assert.equal(trace().snapshotFresh, true);
   if (reload === 'before') page.loaderId = 'changed-before-upload';
-  if (reload === 'during') {
-    page.onStep = step => { if (step === 'DOM.enable') page.loaderId = 'changed-during-upload'; };
+  let sent;
+  page.onStep = (step, params) => {
+    if (step === 'DOM.setFileInputFiles') sent = params;
+    if (reload === 'during' && step === 'DOM.enable') page.loaderId = 'changed-during-upload';
+    if (reload === 'during-resolve' && step === 'DOM.resolveNode') page.loaderId = 'changed-during-resolve';
+    if (reload === 'after-check' && step === 'Page.getFrameTree' && page.requests.includes('DOM.enable')) {
+      // Return the old frame, then reload before the caller resumes.
+      queueMicrotask(() => { page.loaderId = 'changed-after-verify'; });
+    }
+  };
+  if (reload !== 'before' && reload !== 'none') {
     await assert.rejects(call('chrome_upload', args), { code: 'STALE_REF' });
   } else {
     const result = await call('chrome_upload', args);
     if (reload === 'before') assert.equal(result, 'STALE_REF');
-    else assert.equal(result.filesSet, 1);
+    else {
+      assert.equal(result.filesSet, 1);
+      assert.deepEqual(sent, { files: uploadFiles, objectId: 'node' });
+    }
   }
   assert.equal(page.requests.includes('DOM.setFileInputFiles'), reload === 'none');
   assert.equal(trace().snapshotFresh, false);

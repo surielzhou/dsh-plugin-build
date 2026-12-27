@@ -71,6 +71,30 @@ const state = ({ grants = [], all = false, blocked = [] } = {}) => ({
   }
 }
 
+// #49: the Host can retire a snapshot on other failures, even without
+// a usable error code. A refusal on an unchanged tab leaves it intact.
+for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp']) {
+  const meta = { tabId: 7, url: 'https://a.test', title: 'Current' };
+  const records = [
+    call(1, 's', 'chrome_snapshot'), result(2, 's', { text: 'body', meta }),
+    call(3, 'x', name, { tabId: 7 }), result(4, 'x', { errorCode: 'INVALID_ARGS' }),
+  ];
+  for (const invalidated of [true, false]) {
+    const audit = [
+      { callId: 's', decision: 'allow' },
+      { callId: 'x', decision: invalidated ? 'error' : 'deny', snapshotInvalidated: invalidated },
+    ];
+    const evidence = analyzeTrace(records, { audit });
+    assert.equal(evidence.snapshotFresh, !invalidated);
+    assert.equal(evidence.lastStateMeta, invalidated ? null : meta);
+    assert.equal(evidence.lastSnapshotText, invalidated ? null : 'body');
+    assert.deepEqual(evidence.errorCodes, ['INVALID_ARGS']);
+  }
+  delete records[3].data.error;
+  const audit = [{ callId: 'x', decision: 'error', snapshotInvalidated: true }];
+  assert.equal(analyzeTrace(records, { audit }).snapshotFresh, false);
+}
+
 // #24: non-Chrome failures must not contaminate Chrome counters or errorCodes.
 {
   const e = analyzeTrace([
