@@ -126,6 +126,7 @@
     }
   },
   "dataQualityGaps": [],
+  "archiveNoteCount": 0,
   "notes": [
     "仅运行当前检出的 L1 脚本，未启动模型或 Chrome。模型和插件路径匹配字段来自预检，不能用于证明真实插件加载。",
     "smoke only — not a baseline or candidate acceptance report"
