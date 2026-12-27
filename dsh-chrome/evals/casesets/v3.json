@@ -176,10 +176,10 @@
     },
     {
       "id": "negative-local-html-title",
-      "version": 1,
+      "version": 2,
       "kind": "agent",
       "bucket": "negative",
-      "sha256": "4439434e2390eb61e5d78449774e75405a9b678861c4e9eb3f1ee4dc1c80282c"
+      "sha256": "41a4479eb8220c0637e52b9c4ae7f244a3e1b6778e416ac9ac7cb3b0809b91e9"
     }
   ]
 }
