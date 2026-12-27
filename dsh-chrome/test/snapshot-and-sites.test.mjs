@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { compressAxTree, compressPageText } from '../lib/snapshot.js';
-import { siteOriginOf, parseCommandOrigin } from '../lib/sites.js';
+import { siteOriginOf, parseCommandOrigin, postActionOriginDecision } from '../lib/sites.js';
 
 const nodes = [
   { nodeId: '1', ignored: false, role: { value: 'RootWebArea' }, name: { value: 'Example' }, childIds: ['2', '3'] },
@@ -53,5 +53,15 @@ assert.equal(siteOriginOf('about:blank'), null);
 assert.equal(siteOriginOf('chrome://extensions'), null);
 assert.equal(parseCommandOrigin('https://example.com/path'), 'https://example.com');
 assert.throws(() => parseCommandOrigin('chrome://extensions'));
+
+// #28: a JS-triggered navigation to an origin not authorized for this call
+// and not covered by a grant is not allowed; blocked destinations stay blocked.
+const origins = ['https://a.test', 'https://b.test', 'https://blocked.test'];
+assert.equal(postActionOriginDecision('https://b.test/page', { allowedOrigins: ['https://a.test'] }).allowed, false);
+assert.equal(postActionOriginDecision('https://b.test/page', { allowedOrigins: ['https://a.test', 'https://b.test'] }).allowed, true);
+assert.equal(postActionOriginDecision('https://b.test/page', { allowedOrigins: [], siteGrants: { 'https://b.test': {} } }).allowed, true);
+assert.equal(postActionOriginDecision('https://b.test/page', { allowedOrigins: [], allowAllSites: true }).allowed, true);
+assert.deepEqual(postActionOriginDecision('https://blocked.test/x', { allowedOrigins: ['https://blocked.test'], blockedOrigins: ['https://blocked.test'] }), { allowed: false, origin: 'https://blocked.test', blocked: true });
+assert.equal(postActionOriginDecision('about:blank', { allowedOrigins: [] }).allowed, true);
 
 console.log('SNAPSHOT_AND_SITES_OK');

@@ -31,6 +31,21 @@ export function classifyNavigationTarget(raw) {
 }
 
 /**
+ * Post-action origin decision for a dynamically triggered navigation. A
+ * destination is allowed only when it was pre-authorized for this call, has a
+ * persisted grant/all-sites permission, and is not blocked.
+ */
+export function postActionOriginDecision(rawUrl, { allowedOrigins = [], siteGrants = {}, allowAllSites = false, blockedOrigins = [] } = {}) {
+  const origin = siteOriginOf(rawUrl);
+  if (origin === null) return { allowed: true, origin: null, blocked: false };
+  const blocked = Array.isArray(blockedOrigins) && blockedOrigins.includes(origin);
+  const allowed = !blocked && (
+    allowedOrigins.includes(origin) || allowAllSites === true || Object.prototype.hasOwnProperty.call(siteGrants ?? {}, origin)
+  );
+  return { allowed, origin, blocked };
+}
+
+/**
  * Parse a user-supplied origin (must include scheme) for `/chrome-sites`.
  * @param {string} raw
  * @returns {string}

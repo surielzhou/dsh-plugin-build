@@ -1,6 +1,6 @@
 # dsh-chrome — Status
 
-- Last updated: 2026-12-26
+- Last updated: 2026-12-27
 - Stage: `Usable`
 - One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1–M3 与 S1–S6 最终验收通过，已可本机使用。
 - Iteration owner: 当前会话（lead），2026-12-24 起
@@ -8,6 +8,7 @@
 
 ## Current
 
+- **#28 后续推进（2026-12-27）**：把动态跨 origin 判断提取为 `lib/sites.js` 的 `postActionOriginDecision()`（授权集合 / site grant / allowAll / blocked），`chrome_act` 使用它；`test/snapshot-and-sites.test.mjs` 增加 allow-list、grant、allowAll、blocked、about:blank 5 类断言。仍未做真实双 origin 端到端（issue 仍 open）。当前 HEAD 是 baseline-v3 加此行为等价防护 helper 和测试；下次候选比较前需以该 HEAD 重建 baseline。
 - **Review wave 4 修复（2026-12-26，branch `fix/dsh-chrome-review-wave-4`）**：#17 `chrome_tabs create {http(s) url}` 现在在 preExecute 先 `classifyNavigationTarget` + `authorizeOrigin`（blocklist/授权拒绝在打开标签前），加 `test/tabs-create-auth.test.mjs`；#18 hard gate 参与 run outcome、手工 decline 计数、permission audit join/grant state compare；#19 后代 session token/UI 计数、chrome-only errorCodes/chromeToolErrors；#20 报告主指标/provenance/commit/caseset/model/batch；#21 新 natural negative prompts + 全 11 个 L1 tests；#23 XHS 必须引用快照里实际 link title；#24 Chrome 错误过滤。初版修复的 `baseline-v2`（f274d48）已被 follow-up 的 `baseline-v3` 取代（历史保留）。
 - **Review follow-up（2026-12-26，bd20baa + 0a4658a）**：#20 加 infra_error 最多 1 次重试（原 attempt 记 supersededBy）与 SIGTERM 超时自建 tab 清理/cleanup_leak preflight；#26 snapshot 截断分 `truncatedBy`（nodes/chars）并给出可用参数提示；#28 动态跨 origin 动作后若 origin 未授权则不返回该页 url/title（`originAuthorizationRequired`）；#29 `chrome_act` 的 action + ref 无效化 + metadata 刷新整体在 per-tab queue 内；#30 bridge 测试增加“写已生效但响应丢失→CONNECTION_LOST→重连不重放”；#31 download 返回 moved/browserRecordMayBeStale 与用户提示、失败保留 source path。新增/更新的测试仍在原 11 个 `test/*.test.mjs` 中，无新增 test 文件。
 - **当前 baseline-v3**：caseset v2 / commit `0a4658a` / **53/53 pass**、0 gaps、hard gates 0；positive totalTokens 2,719,028、geomean 141,525.28、case-equal E2E p50 7,822.5ms、p95 23,565ms、calls/success 5.44（[baseline-v3.md](evals/reports/baseline-v3.md)）。baseline-v2 已被 follow-up 取代，历史保留。

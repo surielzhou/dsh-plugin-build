@@ -9,7 +9,7 @@ import z from '@deepseek-ai/schemastery';
 import { BridgeServer } from './lib/bridge.js';
 import { SiteStore } from './lib/store.js';
 import { ChromeBridgeError, errorMessage } from './lib/errors.js';
-import { classifyNavigationTarget, parseCommandOrigin, siteOriginOf } from './lib/sites.js';
+import { classifyNavigationTarget, parseCommandOrigin, postActionOriginDecision, siteOriginOf } from './lib/sites.js';
 import { compressAxTree, compressPageText } from './lib/snapshot.js';
 import { runChromeAct, actionInvalidatesRefs, inspectClickDestination } from './lib/act.js';
 import { checkCdpMethod } from './lib/cdp-policy.js';
@@ -1184,11 +1184,15 @@ export function apply(ctx, config) {
       // return page metadata for that origin until a later call passes
       // authorizeOrigin; refs were already invalidated above.
       const allowedOrigins = new Set(policyContext.get(exec)?.origins ?? []);
-      const afterOrigin = siteOriginOf(tab.url);
       await store.ready;
-      const afterOriginAllowed = afterOrigin === null
-        || allowedOrigins.has(afterOrigin)
-        || (!store.blockedSync(afterOrigin) && (store.state.allowAllSites || Boolean(store.state.siteGrants[afterOrigin])));
+      const afterDecision = postActionOriginDecision(tab.url, {
+        allowedOrigins: [...allowedOrigins],
+        siteGrants: store.state.siteGrants,
+        allowAllSites: store.state.allowAllSites,
+        blockedOrigins: store.state.blockedOrigins,
+      });
+      const afterOrigin = afterDecision.origin;
+      const afterOriginAllowed = afterDecision.allowed;
       if (!afterOriginAllowed) {
         entry.title = '';
       }
@@ -1204,7 +1208,7 @@ export function apply(ctx, config) {
       if (mutating) value.refsInvalidated = true;
       if (!afterOriginAllowed) {
         value.originAuthorizationRequired = afterOrigin;
-        if (store.blockedSync(afterOrigin)) value.originBlocked = true;
+        if (afterDecision.blocked) value.originBlocked = true;
       }
       return value;
     },
