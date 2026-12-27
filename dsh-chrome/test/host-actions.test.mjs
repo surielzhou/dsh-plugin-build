@@ -1,10 +1,10 @@
 // Integration test of the registered Host tools. Stub only DSH peer exports,
 // the storage backend and transport. No DSH profile or Chrome process needed.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BridgeServer } from '../lib/bridge.js';
 import { analyzeTrace } from '../evals/runner/trace.mjs';
 
 const peers = new Map([
@@ -14,14 +14,21 @@ const peers = new Map([
     const schema = new Proxy({}, {get: () => () => schema});
     export default schema;`],
 ]);
-const hooks = registerHooks({
+const installed = process.argv.includes('--installed-dsh');
+const hooks = installed ? await (await import('./installed-dsh.mjs')).checkInstalledDsh() : registerHooks({
   resolve(specifier, context, next) {
     if (!peers.has(specifier)) return next(specifier, context);
     return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(peers.get(specifier)) };
   },
 });
 const { apply } = await import('../index.js');
+const { BridgeServer } = await import('../lib/bridge.js');
 const { SiteStore } = await import('../lib/store.js');
+if (installed) {
+  const { HarnessError } = await import('@deepseek-ai/dsh-llm');
+  const { ChromeBridgeError } = await import('../lib/errors.js');
+  assert.ok(new ChromeBridgeError('ACTION_FAILED', 'test') instanceof HarnessError);
+}
 hooks.deregister();
 
 const A = 'https://a.test';
@@ -66,22 +73,27 @@ async function setup({ grantB = false, all = false, blockB = false, upload = fal
     systemPrompt: { section: () => noop },
     agents: { list: () => [] },
   }, {});
+  assert.deepEqual([...tools.keys()].sort(), [
+    'chrome_act', 'chrome_cdp', 'chrome_download', 'chrome_eval', 'chrome_history',
+    'chrome_screenshot', 'chrome_snapshot', 'chrome_tabs', 'chrome_upload',
+  ]);
   const tab = { tabId, url: A + '/start', title: 'initial' };
-  const page = { loaderId: 'initial', requests: [] };
+  const page = { tabs: [tab], loaderId: 'initial', requests: [] };
   bridge.getCapabilities = () => ({ upload, eval: highRisk, cdp: highRisk });
   bridge.request = async (method, params) => {
     const step = params.method ?? method;
     page.requests.push(step);
-    page.onStep?.(step, params.params);
+    page.onStep?.(step, params.params, params.tabId);
+    const target = page.tabs.find(t => t.tabId === params.tabId) ?? tab;
     switch (step) {
-      case 'tabs.list': return { tabs: [{ ...tab }] };
+      case 'tabs.list': return { tabs: page.tabs.map(t => ({ ...t })) };
       case 'Accessibility.getFullAXTree':
         return { result: { nodes: [{ nodeId: 'n', role: { value: 'button' }, name: { value: 'Go' }, backendDOMNodeId: 42 }] } };
-      case 'Page.getFrameTree': return { result: { frameTree: { frame: { url: tab.url, loaderId: page.loaderId } } } };
+      case 'Page.getFrameTree': return { result: { frameTree: { frame: { url: target.url, loaderId: page.loaderId } } } };
       case 'DOM.resolveNode': return { result: { object: { objectId: 'node' } } };
       case 'DOM.getBoxModel': return { result: { model: { border: [0,0,5,0,5,5,0,5] } } };
       case 'Runtime.evaluate': return { result: { result: {
-        value: params.params.expression === 'location.href' ? tab.url : { ...tab, ready: 'complete' },
+        value: params.params.expression === 'location.href' ? target.url : { ...target, ready: 'complete' },
       } } };
       case 'Runtime.callFunctionOn': {
         const { functionDeclaration, arguments: args } = params.params;
@@ -107,6 +119,7 @@ async function setup({ grantB = false, all = false, blockB = false, upload = fal
       result = await handlers.get('tools/pre-execute')(exec, async () => ({ kind: 'allow' }));
       if (result.kind === 'allow') {
         assert.equal(guard(exec), undefined);
+        await page.beforeExecute?.(exec);
         result = await tool.execute(args, exec);
       }
     } catch (error) {
@@ -235,8 +248,10 @@ for (const [name, args, failAt, code] of [
   ['chrome_act', { action: 'click', ref: 'e1', clickCount: 9 }, null, 'INVALID_ARGS'],
   ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', 'ACTION_FAILED'],
   ['chrome_act', { action: 'click', ref: 'e1' }, 'tabs.list', 'TIMEOUT'],
+  ['chrome_eval', { expression: '1' }, 'debugger.attach', 'DEBUGGER_BUSY'],
   ['chrome_eval', { expression: '1' }, 'Runtime.evaluate', 'EVAL_FAILED'],
   ['chrome_cdp', { method: 'DOM.getDocument' }, 'DOM.getDocument', 'CDP_COMMAND_FAILED'],
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'debugger.attach', 'DEBUGGER_BUSY'],
   ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.enable', 'CDP_COMMAND_FAILED'],
   ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.setFileInputFiles', 'CDP_COMMAND_FAILED'],
 ]) {
@@ -259,6 +274,7 @@ for (const [name, args, failAt, code] of [
   assert.equal(marked[0].decision, 'error');
   assert.equal(marked[0].reasonCode, code);
   assert.equal(marked[0].tool, name);
+  assert.equal(marked[0].tabId, tabId);
   assert.equal(evidence.metrics.interactions.siteAuthCount, 0);
   assert.deepEqual(evidence.auditGaps, []);
   assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
@@ -267,12 +283,68 @@ for (const [name, args, failAt, code] of [
   assert.equal(trace().snapshotFresh, true);
 }
 
+// A file can disappear after approval, before the first bridge request.
+{
+  const { call, act, trace, db, page } = await setup({ upload: true });
+  const args = { ref: 'e1', files: uploadFiles };
+  const stat = fs.statSync;
+  let missing = false;
+  const checkFile = mock.method(fs, 'statSync', (file, ...options) => {
+    if (missing && file === uploadFiles[0]) throw new Error('missing upload fixture');
+    return stat(file, ...options);
+  });
+  try {
+    page.beforeExecute = () => { missing = true; };
+    await assert.rejects(call('chrome_upload', args), { code: 'INVALID_ARGS' });
+    assert.equal(page.requests.includes('DOM.setFileInputFiles'), false);
+    assert.equal(db.state.audit.at(-1).decision, 'error');
+    assert.equal(db.state.audit.at(-1).snapshotInvalidated, true);
+    assert.equal(trace().snapshotFresh, false);
+    assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+  } finally {
+    checkFile.mock.restore();
+  }
+}
+
 // The same error at preflight must not discard an unchanged page.
 {
-  const { call, trace, act } = await setup({ highRisk: true });
+  const { call, trace, act } = await setup({ highRisk: true, upload: true });
   assert.equal(await call('chrome_eval', { expression: '' }), 'INVALID_ARGS');
+  assert.equal(await call('chrome_upload', { ref: 'e1', files: [] }), 'INVALID_ARGS');
   assert.equal(trace().snapshotFresh, true);
   assert.equal((await act({ action: 'click', ref: 'e1' })).ok, true);
+}
+
+// #52: the active tab switches after approval. The implicit eval must target
+// tab 7 and retire only e1, even though tab 8 provided the latest snapshot.
+{
+  const { call, claim, act, page, trace, db } = await setup({ grantB: true, highRisk: true });
+  const other = { tabId: 8, url: B + '/second', title: 'second' };
+  page.tabs.push(other);
+  const switchToOther = () => call('chrome_tabs', { action: 'claim', tabId: other.tabId });
+  await switchToOther();
+  const snapshot = await call('chrome_snapshot', {});
+  assert.match(snapshot.text, /\[e2\]/);
+  await claim();
+  page.beforeExecute = exec => exec.name === 'chrome_eval' && switchToOther();
+  page.onStep = (step, params, target) => {
+    if (step === 'debugger.attach') {
+      assert.equal(target, tabId);
+      throw Object.assign(new Error('busy'), { code: 'DEBUGGER_BUSY' });
+    }
+  };
+  await assert.rejects(call('chrome_eval', { expression: '1' }), { code: 'DEBUGGER_BUSY' });
+  page.onStep = null;
+  assert.equal(db.state.audit.at(-1).tabId, tabId);
+  assert.equal(db.state.audit.at(-1).snapshotInvalidated, true);
+  assert.equal(await act({ tabId, action: 'click', ref: 'e1' }), 'STALE_REF');
+  const evidence = trace();
+  assert.equal(evidence.snapshotFresh, true);
+  assert.equal(evidence.stateUrl, other.url);
+  assert.equal(evidence.stateTitle, other.title);
+  assert.equal(evidence.lastSnapshotMeta.tabId, other.tabId);
+  assert.equal(evidence.lastSnapshotText, snapshot.text);
+  assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
 }
 
 // #43: a reload between the snapshot and the next action is invisible to tabs.list.
@@ -308,6 +380,19 @@ for (const phase of ['delay', 'box', 'fallback', 'move', 'second-click']) {
   assert.equal(trace().snapshotFresh, false);
   assert.equal(trace().stateUrl, null);
   assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+}
+
+// #54: a reload from mousePressed still gets its paired release. The next
+// press must check the document again and stop the double click.
+{
+  const { act, page } = await setup();
+  const events = [];
+  page.onStep = (step, params) => {
+    if (step === 'Input.dispatchMouseEvent') events.push(params.type);
+    if (params?.type === 'mousePressed') page.loaderId = 'reloaded-on-press';
+  };
+  await assert.rejects(act({ action: 'click', ref: 'e1', clickCount: 2 }), { code: 'STALE_REF' });
+  assert.deepEqual(events, ['mouseMoved', 'mousePressed', 'mouseReleased']);
 }
 
 // Like click coordinates, text insertion and the optional window scroll

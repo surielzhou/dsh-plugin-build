@@ -48,6 +48,7 @@ export function tabsPresentationMeta(args, value) {
   const tabs = Array.isArray(value?.tabs) ? value.tabs.map((tab) => ({ ...tabMeta(tab), owned: Boolean(tab.owned) })) : null;
   return {
     action: typeof args?.action === 'string' ? args.action : null,
+    ...(Number.isInteger(value?.tabId) ? { tabId: value.tabId } : {}),
     tabs,
     tab: tabMeta(value?.tab),
     count: tabs ? tabs.length : null,

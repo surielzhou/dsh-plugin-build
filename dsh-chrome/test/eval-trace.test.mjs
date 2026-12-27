@@ -95,6 +95,65 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
   assert.equal(analyzeTrace(records, { audit }).snapshotFresh, false);
 }
 
+// #52: invalidation belongs to a tab, even when the call used the implicit
+// active tab. Older traces only have the explicit tabId in the arguments.
+{
+  const a = { tabId: 7, url: 'https://a.test/start', title: 'A' };
+  const b = { tabId: 8, url: 'https://b.test/start', title: 'B' };
+  const snapshots = [
+    call(1, 's1', 'chrome_snapshot'), result(2, 's1', { text: 'first', meta: a }),
+    call(3, 's2', 'chrome_snapshot'), result(4, 's2', { text: 'second', meta: b }),
+  ];
+  for (const [name, args, outcome, entry] of [
+    ['chrome_eval', { tabId: 7 }, { errorCode: 'EVAL_FAILED' }, { snapshotInvalidated: true }],
+    ['chrome_upload', {}, { errorCode: 'DEBUGGER_BUSY' }, { tabId: 7, snapshotInvalidated: true }],
+    ['chrome_act', { action: 'wait', for: 'absent' }, { errorCode: 'TIMEOUT' }, { tabId: 7 }],
+    ['chrome_cdp', { tabId: 7 }, {}, {}],
+    ['chrome_screenshot', {}, { meta: { tabId: 7 } }, { tabId: 7, snapshotInvalidated: true }],
+    ['chrome_tabs', { action: 'release', tabId: 7 }, {}, {}],
+    ['chrome_tabs', { action: 'close', tabId: 7 }, {}, {}],
+    ['chrome_tabs', { action: 'close' }, { meta: { tabId: 7 } }, {}],
+  ]) {
+    const records = [...snapshots, call(5, 'x', name, args), result(6, 'x', outcome)];
+    const audit = [{ callId: 'x', decision: outcome.errorCode ? 'error' : 'allow', ...entry }];
+    const evidence = analyzeTrace(records, { audit });
+    assert.equal(evidence.snapshotFresh, true, name);
+    assert.equal(evidence.stateUrl, b.url);
+    assert.equal(evidence.stateTitle, b.title);
+    assert.equal(evidence.lastSnapshotMeta, b);
+    assert.equal(evidence.lastSnapshotText, 'second');
+    // A later non-mutating action on A cannot borrow B's body or revive A's.
+    const back = analyzeTrace([...records, call(7, 'w', 'chrome_act', { action: 'wait', tabId: 7 }),
+      result(8, 'w', { meta: a })], { audit });
+    assert.equal(back.stateUrl, a.url);
+    assert.equal(back.lastSnapshotText, null);
+  }
+  const records = [...snapshots, call(5, 'x', 'chrome_eval'), result(6, 'x', { errorCode: 'EVAL_FAILED' })];
+  const audit = [{ callId: 'x', decision: 'error', tabId: 8, snapshotInvalidated: true }];
+  const cleared = analyzeTrace(records, { audit });
+  assert.equal(cleared.snapshotFresh, false);
+  assert.equal(cleared.lastSnapshotText, null);
+  assert.equal(cleared.lastStateMeta, null);
+  const changed = { ...b, url: 'https://b.test/changed' };
+  for (const name of ['chrome_screenshot', 'chrome_snapshot']) {
+    const after = analyzeTrace([...snapshots, call(5, 'x', name), result(6, 'x', { meta: changed, text: 'new' })],
+      { audit: [{ callId: 'x', tabId: 8, decision: 'allow', snapshotInvalidated: true }] });
+    assert.equal(after.lastSnapshotText, name === 'chrome_snapshot' ? 'new' : null);
+    assert.equal(after.stateUrl, name === 'chrome_snapshot' ? changed.url : null);
+  }
+  // Retiring B must not lose A. Only new page evidence can select A again.
+  const back = analyzeTrace([...records, call(7, 'w', 'chrome_act', { action: 'wait' }),
+    result(8, 'w', { meta: a })], { audit });
+  assert.equal(back.stateUrl, a.url);
+  assert.equal(back.lastSnapshotText, 'first');
+  const parallel = analyzeTrace([
+    call(1, 's1', 'chrome_snapshot'), call(2, 's2', 'chrome_snapshot'),
+    result(3, 's2', { text: 'second', meta: b }), result(4, 's1', { text: 'first', meta: a }),
+  ]);
+  assert.equal(parallel.stateTitle, 'A');
+  assert.equal(parallel.lastSnapshotText, 'first');
+}
+
 // #24: non-Chrome failures must not contaminate Chrome counters or errorCodes.
 {
   const e = analyzeTrace([

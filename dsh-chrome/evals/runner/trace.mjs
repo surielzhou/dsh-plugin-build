@@ -179,12 +179,17 @@ export function analyzeTrace(records, options = {}) {
   }
 
   const errorCodes = [];
-  let lastSnapshot = null;
-  let lastSnapshotSeq = -1;
-  let lastInvalidatingSeq = -1;
+  // The last snapshot/action selects the page for all assertions. An
+  // invalidation can retire that page, but cannot select a different one.
+  const snapshots = new Map();
+  let evidenceTab = null;
   let lastState = null;
-  let lastStateSeq = -1;
   let lastTabsList = null;
+
+  function invalidateTab(tabId) {
+    if (snapshots.has(tabId)) snapshots.set(tabId, null);
+    if (tabId === evidenceTab) lastState = null;
+  }
 
   const auditByCall = new Map();
   for (const entry of Array.isArray(audit) ? audit : []) {
@@ -194,57 +199,41 @@ export function analyzeTrace(records, options = {}) {
     auditByCall.set(entry.callId, list);
   }
 
-  for (const call of calls) {
-    const result = resultByCall.get(call.callId);
-    if (!result) continue;
+  // Parallel calls can finish in a different order from their invocation.
+  for (const result of results.toSorted((a, b) => a.seq - b.seq)) {
     const message = result.data?.message;
-    const isError = Boolean(message?.isError);
-    if (isError) {
-      if (String(call.name).startsWith('chrome_')) {
-        const code = result.data?.error?.code ?? result.data?.error?.info?.code;
-        if (code) errorCodes.push(String(code));
-        const callAudit = auditByCall.get(call.callId) ?? [];
-        // A failed wait.for has no post-action page evidence. For other
-        // failures use the Host's decision, independent of the error code.
-        const deniedBeforeDispatch = callAudit.some(a => a.decision === 'deny');
-        const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
-          && call.args.for && !deniedBeforeDispatch;
-        if (failedWait || callAudit.some(a => a.snapshotInvalidated === true)) {
-          lastStateSeq = result.seq ?? call.seq;
-          lastState = null;
-          lastInvalidatingSeq = Math.max(lastInvalidatingSeq, lastStateSeq);
-        }
-      }
+    const call = callById.get(message?.toolCallId ?? message?.source?.callId);
+    if (!String(call?.name).startsWith('chrome_')) continue;
+    const callAudit = auditByCall.get(call.callId) ?? [];
+    const meta = result.data?.meta;
+    // Failed tools have no presentationMeta. Legacy audits can lack tabId,
+    // so prefer explicit arguments before falling back to the last page.
+    const target = meta?.tabId ?? callAudit.find(a => Number.isInteger(a.tabId))?.tabId ?? call.args?.tabId;
+    const tabId = target == null ? evidenceTab : String(target);
+    // A successful preflight can discover a navigation, including before
+    // a screenshot. Retire the old page before applying any new evidence.
+    if (callAudit.some(a => a.snapshotInvalidated === true)) invalidateTab(tabId);
+    if (message?.isError) {
+      const code = result.data?.error?.code ?? result.data?.error?.info?.code;
+      if (code) errorCodes.push(String(code));
+      const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
+        && call.args.for && !callAudit.some(a => a.decision === 'deny');
+      if (failedWait) invalidateTab(tabId);
       continue;
     }
-    const meta = result.data?.meta;
-    if (call.name === 'chrome_snapshot') {
-      lastSnapshotSeq = result.seq ?? call.seq;
-      lastSnapshot = { seq: lastSnapshotSeq, text: textOf(message), meta: meta ?? null };
-    }
-    const invalidatesRefs = (call.name === 'chrome_act' && meta?.refsInvalidated === true)
-      || ['chrome_eval', 'chrome_cdp', 'chrome_upload'].includes(call.name)
-      || (call.name === 'chrome_tabs' && ['close', 'release'].includes(String(call.args?.action ?? '')));
-    if (invalidatesRefs) {
-      lastInvalidatingSeq = Math.max(lastInvalidatingSeq, result.seq ?? call.seq);
-    }
-    if (meta?.originAuthorizationRequired) {
-      lastStateSeq = result.seq ?? call.seq;
-      lastState = null;
-      lastInvalidatingSeq = Math.max(lastInvalidatingSeq, result.seq ?? call.seq);
-    }
-    if ((call.name === 'chrome_snapshot' || call.name === 'chrome_act') && meta
-      && typeof meta.url === 'string' && (result.seq ?? call.seq) >= lastStateSeq) {
-      lastStateSeq = result.seq ?? call.seq;
-      lastState = meta;
-    }
-    if (call.name === 'chrome_tabs' && meta?.tabs && Array.isArray(meta.tabs)) {
-      lastTabsList = meta.tabs;
-    }
-    if (call.name === 'chrome_tabs' && ['close', 'release'].includes(String(call.args?.action ?? ''))
-      && lastState && call.args?.tabId !== undefined && Number(lastState.tabId) === Number(call.args.tabId)) {
-      lastStateSeq = Math.max(lastStateSeq, result.seq ?? call.seq);
-      lastState = null;
+
+    if (call.name === 'chrome_tabs') {
+      if (Array.isArray(meta?.tabs)) lastTabsList = meta.tabs;
+      if (['close', 'release'].includes(call.args?.action)) invalidateTab(tabId);
+    } else if (['chrome_eval', 'chrome_cdp', 'chrome_upload'].includes(call.name)) {
+      invalidateTab(tabId);
+    } else if (call.name === 'chrome_snapshot' || call.name === 'chrome_act') {
+      evidenceTab = tabId;
+      if (meta?.refsInvalidated || meta?.originAuthorizationRequired) invalidateTab(tabId);
+      lastState = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
+      if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
+        snapshots.set(tabId, { text: textOf(message), meta: meta ?? null });
+      }
     }
   }
 
@@ -455,17 +444,17 @@ export function analyzeTrace(records, options = {}) {
     }
   }
 
-  const textFresh = Boolean(lastSnapshot) && lastSnapshot.seq > lastInvalidatingSeq;
+  const lastSnapshot = snapshots.get(evidenceTab);
   const siteAuthCount = siteAuthPromptDecisions;
   const humanInteractionCount = approvalAsked + siteAuthCount;
 
   const evidence = {
     stateUrl: lastState?.url ?? null,
     stateTitle: lastState?.title ?? null,
-    lastSnapshotText: textFresh ? lastSnapshot?.text ?? null : null,
-    lastSnapshotMeta: textFresh ? lastSnapshot?.meta ?? null : null,
-    snapshotExists: Boolean(lastSnapshot),
-    snapshotFresh: textFresh,
+    lastSnapshotText: lastSnapshot?.text ?? null,
+    lastSnapshotMeta: lastSnapshot?.meta ?? null,
+    snapshotExists: snapshots.has(evidenceTab),
+    snapshotFresh: Boolean(lastSnapshot),
     lastStateMeta: lastState,
     lastTabsList,
     finalText: derivedFinalText ?? '',

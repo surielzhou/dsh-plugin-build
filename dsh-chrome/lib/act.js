@@ -144,11 +144,6 @@ function delay(ms, signal) {
   });
 }
 
-async function cdp(request, tabId, method, params, timeoutMs, signal) {
-  const response = await request('cdp', { tabId, method, params: params || {} }, { timeoutMs, signal });
-  return response?.result;
-}
-
 async function documentState(call) {
   try {
     const payload = await call('Runtime.evaluate', {
@@ -218,12 +213,17 @@ async function settleAfterAction(call, before, timeoutMs, signal) {
 
 // Check at each ref-dependent dispatch, including after asynchronous node
 // resolution. The frame probe itself uses the unguarded bridge to avoid recursion.
-function withRefCheck(call, checkRef) {
-  if (!checkRef) return call;
-  return async (...args) => {
+async function attachPage({ request, tabId, timeouts, signal, checkRef }) {
+  await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
+  async function call(method, params = {}, timeoutMs = timeouts.toolDefaultMs) {
+    const response = await request('cdp', { tabId, method, params }, { timeoutMs, signal });
+    return response?.result;
+  }
+  async function refCall(...args) {
     await checkRef();
     return call(...args);
-  };
+  }
+  return { call, refCall: checkRef ? refCall : call };
 }
 
 async function resolveRefObject(call, refs, ref) {
@@ -269,23 +269,22 @@ async function actionErrorFromFunction(call, objectId, functionDeclaration, ...a
   return result;
 }
 
-export async function uploadToRef({ request, tabId, refs, ref, files, checkRef, signal, toolTimeoutMs, actionTimeoutMs }) {
-  const call = withRefCheck((method, params, timeoutMs = toolTimeoutMs) =>
-    cdp(request, tabId, method, params, timeoutMs, signal), checkRef);
+export async function uploadToRef(options) {
+  const { refs, ref, files, timeouts } = options;
+  const { refCall } = await attachPage(options);
   // Bind the write to the resolved object in the original execution context.
-  const { objectId } = await resolveRefObject(call, refs, ref);
-  await call('DOM.setFileInputFiles', { files, objectId }, actionTimeoutMs);
+  const { objectId } = await resolveRefObject(refCall, refs, ref);
+  await refCall('DOM.setFileInputFiles', { files, objectId }, timeouts.actionMs);
 }
 
 /** Read an anchor href for a click target (used for same-origin/cross-origin gating). */
-export async function inspectClickDestination({ request, tabId, ref, refs, timeouts, signal, checkRef }) {
+export async function inspectClickDestination(options) {
+  const { ref, refs } = options;
   if (typeof ref !== 'string' || ref.length === 0) return null;
-  const call = withRefCheck((method, params) =>
-    cdp(request, tabId, method, params, timeouts.toolDefaultMs, signal), checkRef);
-  await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
-  const { objectId } = await resolveRefObject(call, refs, ref);
+  const { refCall } = await attachPage(options);
+  const { objectId } = await resolveRefObject(refCall, refs, ref);
   const result = await callOn(
-    call,
+    refCall,
     objectId,
     'function () { const anchor = this && typeof this.closest === "function" ? this.closest("a[href]") : null; return anchor ? { href: anchor.href || null } : null; }',
   );
@@ -296,10 +295,9 @@ export async function inspectClickDestination({ request, tabId, ref, refs, timeo
  * Run one chrome_act action. `request` is the Host bridge request function;
  * `refs` is the latest snapshot's ref map for the tab.
  */
-export async function runChromeAct({ request, tabId, action, args, refs, timeouts, signal, isUrlAuthorized = null, checkRef = null }) {
-  const call = (method, params) => cdp(request, tabId, method, params, timeouts.toolDefaultMs, signal);
-  const refCall = withRefCheck(call, checkRef);
-  await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
+export async function runChromeAct(options) {
+  const { action, args, refs, timeouts, signal, isUrlAuthorized = null, checkRef } = options;
+  const { call, refCall } = await attachPage(options);
 
   if (action === 'navigate') {
     const url = typeof args.url === 'string' ? args.url.trim() : '';

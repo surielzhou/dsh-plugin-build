@@ -217,6 +217,7 @@ export class SiteStore {
       at,
       sessionId: entry.sessionId,
       callId: entry.callId,
+      tabId: Number.isInteger(entry.tabId) ? entry.tabId : undefined,
       tool: entry.tool,
       origin: entry.origin,
       actionClass: entry.actionClass,

@@ -277,15 +277,18 @@ export function apply(ctx, config) {
     return { check, send };
   }
 
-  function invalidateSnapshot(entry, exec, ref) {
-    // An earlier action must not retire a newer snapshot while queued or
-    // awaiting CDP. Ref numbers are never reused within a session.
-    if (ref !== undefined && !entry.refs?.has(ref)) return;
+  function invalidateSnapshot(entry, exec) {
     const context = policyContext.get(exec);
     if (context && entry.snapshotId) context.snapshotInvalidated = true;
     entry.snapshotId = null;
     entry.refs = null;
     entry.loaderId = null;
+  }
+
+  function invalidateRefSnapshot(entry, exec, ref) {
+    // Ref numbers are never reused. An older action must not retire a
+    // newer snapshot created while it was queued or awaiting CDP.
+    if (entry.refs?.has(ref)) invalidateSnapshot(entry, exec);
   }
 
   // The URL alone cannot distinguish a reload of the same document URL.
@@ -308,7 +311,7 @@ export function apply(ctx, config) {
       throw new ChromeBridgeError('STALE_REF', 'Ref is not in the current snapshot. Run chrome_snapshot again.');
     }
     if (!await sameDocument(entry, send, exec.signal)) {
-      invalidateSnapshot(entry, exec, ref);
+      invalidateRefSnapshot(entry, exec, ref);
       throw new ChromeBridgeError('STALE_REF', 'The document changed. Run chrome_snapshot again before using refs.');
     }
   }
@@ -340,6 +343,12 @@ export function apply(ctx, config) {
       throw new ChromeBridgeError('TAB_NOT_OWNED', `Tab ${target} is not owned by this Session. Use chrome_tabs claim/create first.`);
     }
     return { state, tabId: target, entry };
+  }
+
+  // An approval can outlive a change of the Session's active tab. Execute
+  // against the same tab that was authorized and recorded in the audit.
+  function tabForExecution(exec, args) {
+    return ownedTab(exec.agent, policyContext.get(exec)?.tabId ?? currentTabId(exec.agent, args));
   }
 
   function registerTab(agent, tab, created) {
@@ -446,6 +455,7 @@ export function apply(ctx, config) {
 
   async function audit(exec, fields) {
     const agent = exec?.agent;
+    const context = policyContext.get(exec);
     await store.recordAudit({
       at: now(),
       sessionId: agent ? sessionIdOf(agent) : undefined,
@@ -456,7 +466,8 @@ export function apply(ctx, config) {
       origin: fields.origin,
       reasonCode: fields.reasonCode,
       autoDenied: fields.autoDenied,
-      snapshotInvalidated: policyContext.get(exec)?.snapshotInvalidated,
+      tabId: context?.tabId,
+      snapshotInvalidated: context?.snapshotInvalidated,
     });
   }
 
@@ -818,6 +829,8 @@ export function apply(ctx, config) {
     const entry = state.tabs.get(tabId);
     const binding = exec.name === 'chrome_act' || exec.name === 'chrome_upload'
       ? bindTabRequests(exec.agent, tabId, entry) : null;
+    const context = { actionClass, tabId, binding };
+    policyContext.set(exec, context);
     let tab;
     try {
       const listed = await (binding?.send ?? request)('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
@@ -827,8 +840,6 @@ export function apply(ctx, config) {
       await auditDeny(exec, undefined, actionClass, code);
       return policyDeny(errorMessage(error), code);
     }
-    const context = { actionClass, tabId, binding };
-    policyContext.set(exec, context);
     if (!tab) {
       invalidateSnapshot(entry, exec);
       releaseTab(exec.agent, tabId);
@@ -865,9 +876,10 @@ export function apply(ctx, config) {
           return policyDeny('chrome_cdp params must be a JSON object.', 'INVALID_ARGS');
         }
       }
+      let files;
       if (exec.name === 'chrome_upload') {
         try {
-          normalizeUploadFiles(args.files);
+          files = normalizeUploadFiles(args.files);
         } catch (error) {
           await auditDeny(exec, origin, actionClass, 'INVALID_ARGS');
           return policyDeny(errorMessage(error), 'INVALID_ARGS');
@@ -893,7 +905,6 @@ export function apply(ctx, config) {
         detail = `Run CDP ${String(args.method)} on tab ${tabId} (${origin ?? tab.url})`
           + (paramsText && paramsText !== '{}' ? ` with params: ${paramsText.slice(0, 200)}` : '');
       } else if (exec.name === 'chrome_upload') {
-        const files = normalizeUploadFiles(args.files);
         detail = `Upload ${files.length} local file(s) into the file input (${args.ref}) in tab ${tabId} (${origin ?? tab.url}):\n${files.join('\n')}`;
       } else {
         detail = `Use Chrome ${highRiskCapability} on tab ${tabId} (${origin ?? tab.url}).`;
@@ -1056,7 +1067,7 @@ export function apply(ctx, config) {
       if (action === 'release') {
         const { tabId } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
         releaseTab(agent, tabId);
-        return { ok: true, summary: `Released tab ${tabId} from this Session. The tab stays open.` };
+        return { ok: true, tabId, summary: `Released tab ${tabId} from this Session. The tab stays open.` };
       }
 
       if (action === 'activate') {
@@ -1070,7 +1081,7 @@ export function apply(ctx, config) {
         const { tabId } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
         await request('tabs.close', { tabId }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
         releaseTab(agent, tabId);
-        return { ok: true, summary: `Closed tab ${tabId}.` };
+        return { ok: true, tabId, summary: `Closed tab ${tabId}.` };
       }
 
       if (action === 'group') {
@@ -1111,7 +1122,7 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
-      const { state, tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
+      const { state, tabId, entry } = tabForExecution(exec, args);
       const mode = args.mode === 'text' ? 'text' : 'ax';
       const maxChars = Math.max(500, Math.min(Number.isFinite(args.maxChars) ? args.maxChars : DEFAULTS.snapshotMaxChars, 30000));
 
@@ -1245,7 +1256,7 @@ export function apply(ctx, config) {
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
       const policy = policyContext.get(exec);
       policy?.binding?.check();
-      const { tabId, entry } = ownedTab(agent, policy?.tabId ?? currentTabId(agent, args));
+      const { tabId, entry } = tabForExecution(exec, args);
       const beforeUrl = entry.url;
       const action = String(args.action);
       const mutating = actionInvalidatesRefs(action);
@@ -1287,7 +1298,8 @@ export function apply(ctx, config) {
             binding.check();
             throw error;
           } finally {
-            if (mutating) invalidateSnapshot(entry, exec, policy?.checkRef ? args.ref : undefined);
+            if (mutating && policy?.checkRef) invalidateRefSnapshot(entry, exec, args.ref);
+            else if (mutating) invalidateSnapshot(entry, exec);
           }
         },
         refresh: async () => {
@@ -1352,7 +1364,7 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
-      const { tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
+      const { tabId, entry } = tabForExecution(exec, args);
       const listed = await request('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
       const tab = Array.isArray(listed?.tabs) ? listed.tabs.find((item) => item.tabId === tabId) : undefined;
       if (!tab) {
@@ -1476,10 +1488,10 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
-      const { tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
-      await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
+      const { tabId, entry } = tabForExecution(exec, args);
       let value;
       try {
+        await request('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
         const response = await request('cdp', {
           tabId,
           method: 'Runtime.evaluate',
@@ -1535,14 +1547,14 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
-      const verdict = checkCdpMethod(args.method);
-      if (!verdict.allowed) throw new ChromeBridgeError('CDP_METHOD_NOT_ALLOWED', verdict.reason || 'CDP method not allowed');
-      if (args.params !== undefined && (args.params === null || typeof args.params !== 'object' || Array.isArray(args.params))) {
-        throw new ChromeBridgeError('INVALID_ARGS', 'chrome_cdp params must be a JSON object');
-      }
-      const { tabId, entry } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
+      const { tabId, entry } = tabForExecution(exec, args);
       let value;
       try {
+        const verdict = checkCdpMethod(args.method);
+        if (!verdict.allowed) throw new ChromeBridgeError('CDP_METHOD_NOT_ALLOWED', verdict.reason || 'CDP method not allowed');
+        if (args.params !== undefined && (args.params === null || typeof args.params !== 'object' || Array.isArray(args.params))) {
+          throw new ChromeBridgeError('INVALID_ARGS', 'chrome_cdp params must be a JSON object');
+        }
         const payload = { tabId, method: args.method, params: args.params ?? {} };
         if (typeof args.sessionId === 'string' && args.sessionId.length > 0) payload.sessionId = args.sessionId;
         const response = await request('cdp', payload, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
@@ -1577,22 +1589,21 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
-      const files = normalizeUploadFiles(args.files);
       const policy = policyContext.get(exec);
-      const { tabId, entry } = ownedTab(agent, policy?.tabId ?? currentTabId(agent, args));
+      const { tabId, entry } = tabForExecution(exec, args);
       const { send } = policy?.binding ?? bindTabRequests(agent, tabId, entry);
       const ref = typeof args.ref === 'string' ? args.ref : '';
-      await send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
       try {
+        const files = normalizeUploadFiles(args.files);
         await uploadToRef({
           request: send, tabId, refs: entry.refs, ref, files, signal: exec.signal,
           checkRef: policy?.checkRef ?? (() => verifyRef(entry, ref, send, exec)),
-          toolTimeoutMs: DEFAULTS.toolTimeoutMs, actionTimeoutMs: DEFAULTS.actionTimeoutMs,
+          timeouts: { toolDefaultMs: DEFAULTS.toolTimeoutMs, attachMs: DEFAULTS.attachTimeoutMs, actionMs: DEFAULTS.actionTimeoutMs },
         });
+        return { ok: true, tabId, ref, filesSet: files.length, files };
       } finally {
-        invalidateSnapshot(entry, exec, ref);
+        invalidateRefSnapshot(entry, exec, ref);
       }
-      return { ok: true, tabId, ref, filesSet: files.length, files };
     },
   });
 
