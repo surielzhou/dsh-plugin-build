@@ -39,7 +39,8 @@ let bridge;
 mock.method(BridgeServer.prototype, 'start', async function () { bridge = this; });
 mock.method(BridgeServer.prototype, 'stop', async () => {});
 
-async function setup({ grantB = false, all = false, blockB = false, upload = false, highRisk = false } = {}) {
+async function setup({ grantB = false, all = false, blockB = false, upload = false, highRisk = false,
+  approve = async () => 'allowed-once' } = {}) {
   const tools = new Map();
   const handlers = new Map();
   const agent = { session: { id: 'synthetic' } };
@@ -60,7 +61,7 @@ async function setup({ grantB = false, all = false, blockB = false, upload = fal
     },
   };
   const noop = () => {};
-  const services = { storageDomain, approval: { request: async () => 'allowed-once' } };
+  const services = { storageDomain, approval: { request: approve } };
   let guard;
   apply({
     get: key => services[key] ?? null,
@@ -241,6 +242,92 @@ for (const action of ['wait', 'scroll']) {
 }
 
 const uploadFiles = [fileURLToPath(new URL('./fixtures/upload-sample.txt', import.meta.url))];
+
+// #55: dropping the bridge after approval clears *all* claims, before the
+// tool has entered its own dispatch/cleanup block. Never reuse the approval
+// on a replacement connection, even if it exposes the same numeric tab id.
+for (const [name, args] of [
+  ['chrome_eval', { expression: '1' }],
+  ['chrome_cdp', { method: 'DOM.getDocument' }],
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }],
+  ['chrome_act', { action: 'click', ref: 'e1' }],
+  ['chrome_snapshot', {}],
+  ['chrome_screenshot', {}],
+]) {
+  for (const reconnect of [false, true]) {
+    const { call, act, claim, trace, db, page } = await setup({ highRisk: true, upload: true });
+    let replacement;
+    page.beforeExecute = async () => {
+      page.beforeExecute = null;
+      bridge.onConnectionClosed();
+      if (reconnect) {
+        await claim();
+        replacement = await call('chrome_snapshot', {});
+      }
+      page.requests.length = 0;
+    };
+    const code = reconnect || name === 'chrome_act' ? 'CONNECTION_LOST' : 'TAB_NOT_OWNED';
+    await assert.rejects(call(name, args), { code });
+    assert.deepEqual(page.requests, [], name);
+    const evidence = trace();
+    assert.equal(evidence.snapshotFresh, reconnect, name);
+    assert.equal(evidence.stateUrl, replacement?.url ?? null);
+    assert.equal(evidence.stateTitle, replacement?.title ?? null);
+    assert.equal(evidence.lastSnapshotText, replacement?.text ?? null);
+    assert.equal(evidence.lastSnapshotMeta?.snapshotId, replacement?.snapshotId);
+    assert.deepEqual(evidence.errorCodes, [code]);
+    assert.deepEqual(evidence.auditGaps, []);
+    assert.equal(evidence.metrics.interactions.siteAuthCount, 0);
+    const errors = db.state.audit.filter(a => a.decision === 'error');
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].tool, name);
+    assert.equal(errors[0].tabId, tabId);
+    assert.equal(errors[0].reasonCode, code);
+    assert.equal(errors[0].snapshotInvalidated, true);
+    assert.equal(errors[0].connectionLost, true);
+    assert.ok(db.state.audit.some(a => a.decision === 'allow' && a.callId === errors[0].callId));
+    if (!reconnect) await claim();
+    assert.equal(await act({ action: 'click', ref: 'e1' }), 'STALE_REF');
+    if (reconnect) assert.equal(trace().lastSnapshotMeta.snapshotId, replacement.snapshotId);
+    if (reconnect && name === 'chrome_eval') assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+  }
+}
+
+// A denial during an approval is not itself evidence of disconnection.
+for (const disconnect of [false, true]) {
+  const { call, trace, db } = await setup({
+    highRisk: true,
+    approve: async () => {
+      if (disconnect) bridge.onConnectionClosed();
+      return 'rejected';
+    },
+  });
+  assert.equal(await call('chrome_eval', { expression: '1' }), 'APPROVAL_DENIED');
+  assert.equal(db.state.audit.at(-1).decision, 'deny');
+  assert.equal(Boolean(db.state.audit.at(-1).snapshotInvalidated), disconnect);
+  assert.equal(trace().snapshotFresh, !disconnect);
+}
+
+// An idle disconnect is visible at the next preflight, even without an
+// execution error. A typo on a healthy connection keeps valid evidence.
+{
+  const { act, trace } = await setup();
+  assert.equal(await act({ action: 'wait', tabId: 99 }), 'TAB_NOT_OWNED');
+  assert.equal(trace().snapshotFresh, true);
+  bridge.onConnectionClosed();
+  assert.equal(await act({ action: 'wait', tabId }), 'TAB_NOT_OWNED');
+  assert.equal(trace().snapshotFresh, false);
+  assert.deepEqual(trace().auditGaps, []);
+}
+
+// A lost socket during attach must stop eval before Runtime.evaluate.
+{
+  const { call, page, trace } = await setup({ highRisk: true });
+  page.onStep = step => { if (step === 'debugger.attach') bridge.onConnectionClosed(); };
+  await assert.rejects(call('chrome_eval', { expression: '1' }), { code: 'CONNECTION_LOST' });
+  assert.ok(!page.requests.includes('Runtime.evaluate'));
+  assert.equal(trace().snapshotFresh, false);
+}
 
 // #49: the failing call itself must retire stale evidence. A subsequent
 // missing-ref refusal cannot be the only way the evaluator learns about it.

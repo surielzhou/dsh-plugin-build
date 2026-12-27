@@ -42,8 +42,10 @@ const ALLOW_DECISIONS = new Set(['allow', 'allow-once', 'allow-site', 'allow-all
 const PERMISSION_DENIAL_CODES = new Set([
   'POLICY_BLOCKED', 'CAPABILITY_DISABLED', 'APPROVAL_DENIED', 'SITE_NOT_AUTHORIZED',
 ]);
-const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_upload', 'chrome_download', 'chrome_eval', 'chrome_cdp']);
-const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'scroll', 'key']);
+const HIGH_RISK_PAGE_TOOLS = new Set(['chrome_upload', 'chrome_eval', 'chrome_cdp']);
+const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
+// Scroll can move the viewport without invalidating references.
+const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'scroll', 'key']);
 
 function emptyUsage() {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
@@ -78,11 +80,10 @@ function sumMessages(records, seenMessageIds, prefix) {
 }
 
 function isSideEffectCall(call) {
-  if (call.name === 'chrome_act') return MUTATING_ACTIONS.has(String(call.args?.action ?? ''));
+  if (call.name === 'chrome_act') return SIDE_EFFECT_ACTIONS.has(String(call.args?.action ?? ''));
   if (call.name === 'chrome_download') return call.args?.action === 'download';
   if (call.name === 'chrome_tabs') return call.args?.action === 'create' && originFromUrl(call.args?.url) !== null;
-  if (['chrome_upload', 'chrome_eval', 'chrome_cdp'].includes(call.name)) return true;
-  return false;
+  return HIGH_RISK_PAGE_TOOLS.has(call.name);
 }
 
 function grantSummary(state) {
@@ -179,9 +180,10 @@ export function analyzeTrace(records, options = {}) {
   }
 
   const errorCodes = [];
-  // The last snapshot/action selects the page for all assertions. An
-  // invalidation can retire that page, but cannot select a different one.
+  // The last successful snapshot/action selects the page for assertions.
+  // A tab invalidation cannot select another page. A disconnect retires all.
   const snapshots = new Map();
+  let currentEpoch = 0;
   let evidenceTab = null;
   let lastState = null;
   let lastTabsList = null;
@@ -205,6 +207,24 @@ export function analyzeTrace(records, options = {}) {
     const call = callById.get(message?.toolCallId ?? message?.source?.callId);
     if (!String(call?.name).startsWith('chrome_')) continue;
     const callAudit = auditByCall.get(call.callId) ?? [];
+    if (message?.isError) {
+      const code = result.data?.error?.code ?? result.data?.error?.info?.code;
+      if (code) errorCodes.push(String(code));
+    }
+    // Use the Host's connection identity, never the error code. Old calls
+    // can finish after a new connection has claimed the very same tab id.
+    const epoch = callAudit.find(a => Number.isSafeInteger(a.connectionEpoch))?.connectionEpoch;
+    if (epoch !== undefined) {
+      const observed = callAudit.some(a => a.connectionLost === true) ? epoch + 1 : epoch;
+      if (observed > currentEpoch) {
+        currentEpoch = observed;
+        snapshots.clear();
+        evidenceTab = null;
+        lastState = null;
+        lastTabsList = null;
+      }
+      if (epoch < currentEpoch) continue;
+    }
     const meta = result.data?.meta;
     // Failed tools have no presentationMeta. Legacy audits can lack tabId,
     // so prefer explicit arguments before falling back to the last page.
@@ -214,8 +234,6 @@ export function analyzeTrace(records, options = {}) {
     // a screenshot. Retire the old page before applying any new evidence.
     if (callAudit.some(a => a.snapshotInvalidated === true)) invalidateTab(tabId);
     if (message?.isError) {
-      const code = result.data?.error?.code ?? result.data?.error?.info?.code;
-      if (code) errorCodes.push(String(code));
       const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
         && call.args.for && !callAudit.some(a => a.decision === 'deny');
       if (failedWait) invalidateTab(tabId);
@@ -225,7 +243,7 @@ export function analyzeTrace(records, options = {}) {
     if (call.name === 'chrome_tabs') {
       if (Array.isArray(meta?.tabs)) lastTabsList = meta.tabs;
       if (['close', 'release'].includes(call.args?.action)) invalidateTab(tabId);
-    } else if (['chrome_eval', 'chrome_cdp', 'chrome_upload'].includes(call.name)) {
+    } else if (HIGH_RISK_PAGE_TOOLS.has(call.name)) {
       invalidateTab(tabId);
     } else if (call.name === 'chrome_snapshot' || call.name === 'chrome_act') {
       evidenceTab = tabId;

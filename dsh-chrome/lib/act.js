@@ -292,8 +292,9 @@ export async function inspectClickDestination(options) {
 }
 
 /**
- * Run one chrome_act action. `request` is the Host bridge request function;
- * `refs` is the latest snapshot's ref map for the tab.
+ * Run one chrome_act action. The Host binds options.request to the approved
+ * connection and tab. options.checkRef rechecks options.refs against the
+ * current document before each ref-dependent dispatch.
  */
 export async function runChromeAct(options) {
   const { action, args, refs, timeouts, signal, isUrlAuthorized = null, checkRef } = options;

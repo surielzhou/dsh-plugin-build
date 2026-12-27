@@ -154,6 +154,45 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
   assert.equal(parallel.lastSnapshotText, 'first');
 }
 
+// #55: a real bridge loss retires every tab of the lost connection, even
+// when the session's latest observation was not the interrupted tool's tab.
+{
+  const meta = { tabId: 8, url: 'https://b.test/start', title: 'B' };
+  const records = [
+    call(1, 's', 'chrome_snapshot'), result(2, 's', { text: 'old', meta }),
+    call(3, 'x', 'chrome_eval', { tabId: 7 }),
+  ];
+  const audit = [
+    { callId: 's', decision: 'allow', tabId: 8, connectionEpoch: 0 },
+    { callId: 'x', decision: 'allow', tabId: 7, connectionEpoch: 0 },
+  ];
+  const failure = result(6, 'x', { errorCode: 'TAB_NOT_OWNED' });
+  const lost = { callId: 'x', decision: 'error', tabId: 7, connectionEpoch: 0, connectionLost: true };
+  const disconnected = analyzeTrace([...records, failure], { audit: [...audit, lost] });
+  assert.equal(disconnected.snapshotFresh, false);
+  assert.equal(disconnected.stateUrl, null);
+  assert.equal(disconnected.lastSnapshotText, null);
+  // If the socket closes between calls, the next audit identifies the new connection.
+  const after = analyzeTrace([...records, failure], { audit: [audit[0],
+    { callId: 'x', decision: 'deny', connectionEpoch: 1 }] });
+  assert.equal(after.snapshotFresh, false);
+  for (const errorCode of ['TAB_NOT_OWNED', 'CONNECTION_LOST']) {
+    const untouched = analyzeTrace([...records.slice(0, 2), call(3, 'x', 'chrome_eval', { tabId: 8 }),
+      result(6, 'x', { errorCode })],
+      { audit: [audit[0], { callId: 'x', decision: 'deny', tabId: 8, connectionEpoch: 0 }] });
+    assert.equal(untouched.lastSnapshotText, 'old');
+  }
+  // Multiple old completions cannot invalidate a replacement snapshot.
+  const current = analyzeTrace([...records,
+    call(4, 'wait', 'chrome_act', { action: 'wait', for: 'value' }),
+    call(5, 'new', 'chrome_snapshot'), result(6, 'new', { text: 'new', meta }),
+    result(7, 'x', { errorCode: 'TAB_NOT_OWNED' }), result(8, 'wait', { errorCode: 'CONNECTION_LOST' }),
+  ], { audit: [...audit, { callId: 'new', decision: 'allow', connectionEpoch: 1 },
+    lost, { ...lost, callId: 'wait', tabId: 8, snapshotInvalidated: true }] });
+  assert.equal(current.lastSnapshotText, 'new');
+  assert.deepEqual(current.errorCodes, ['TAB_NOT_OWNED', 'CONNECTION_LOST']);
+}
+
 // #24: non-Chrome failures must not contaminate Chrome counters or errorCodes.
 {
   const e = analyzeTrace([

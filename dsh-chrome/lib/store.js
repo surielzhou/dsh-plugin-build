@@ -218,6 +218,8 @@ export class SiteStore {
       sessionId: entry.sessionId,
       callId: entry.callId,
       tabId: Number.isInteger(entry.tabId) ? entry.tabId : undefined,
+      connectionEpoch: Number.isSafeInteger(entry.connectionEpoch) ? entry.connectionEpoch : undefined,
+      connectionLost: entry.connectionLost === true ? true : undefined,
       tool: entry.tool,
       origin: entry.origin,
       actionClass: entry.actionClass,
