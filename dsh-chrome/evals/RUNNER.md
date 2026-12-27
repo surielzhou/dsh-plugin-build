@@ -15,10 +15,10 @@
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 从 `dsh-chrome/` 运行。当前用例集为 v5，`baseline-v7` 待实测。先完成 smoke 并核对评测 profile 的插件路径和当前检出目录一致。
-  - `run.mjs --caseset v5 --label baseline-v7 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v5 --label smoke` 单独检查小红书用例，结果不计分。
-  - `report.mjs --label baseline-v7` 生成新基线报告。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v7` 配对。
+- 从 `dsh-chrome/` 运行。当前用例集为 v6，`baseline-v8` 待实测。先完成 smoke 并核对评测 profile 的插件路径和当前检出目录一致。
+  - `run.mjs --caseset v6 --label baseline-v8 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v6 --label smoke` 单独检查小红书用例，结果不计分。
+  - `report.mjs --label baseline-v8` 生成新基线报告。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v8` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -48,7 +48,8 @@
   - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。
   - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
   - URL/title 的 `stateEvidence` 取**最后一次成功 `chrome_snapshot` 或 `chrome_act` 的 meta**（seq 最大者）。`text_contains` 取最后一次成功 `chrome_snapshot` 的 content，且它必须晚于最后一次会让 ref 失效的 act（否则是过期证据）；没有合法证据 → fail。
-  - `wait.for` 派发后失败时，trace 缺少完成后的页面证据，清除旧 URL、标题和快照。预检授权拒绝保留原证据，`STALE_REF` 表示引用失效。Host 另行核对文档，超时时仅在加载标识和 URL 均未变的情况下保留可用引用。
+  - `wait.for` 派发后失败时，trace 缺少完成后的页面证据，清除旧 URL、标题和快照。预检授权拒绝保留原证据。Host 另行核对文档，超时时仅在加载标识和 URL 均未变的情况下保留可用引用。
+  - `STALE_REF` 既可能来自错误编号，也可能意味着页面重载。只在同一 `callId` 的 Host 审计中有 `snapshotInvalidated: true` 时清除页面证据。错误编号、过期编号和被新快照取代的操作保留当前快照。错误计数与审计缺口照常记录。
   - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。带查询词的 AX 标题可以以日期结尾，单独的作者日期行不作为结果。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
 
@@ -83,4 +84,4 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 复现入口
 
-- [v5 清单](casesets/v5.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。
+- [v6 清单](casesets/v6.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。

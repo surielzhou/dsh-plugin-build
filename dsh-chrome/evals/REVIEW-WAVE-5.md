@@ -1,9 +1,12 @@
 # Wave 5 合入后复测清单
 
-[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。`37d74f0` 的 [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8113814259) 已通过 #10、#18、#32、#34、#36、#41 的关键回归。#28、#20、#23 的剩余问题和插件来源校验分别记录在 #43–#46。Codex 跟进修复，dsh 按待测提交回报实测，Gemini 独立评审。
+[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。[dsh 二轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8117554886) 在 `36b81ce` 上通过 baseline-v7 的 55/55 次运行，随后单独复现 #47 和 #48。#28、#43 仍待这两项通过。其余 11 条已关闭，原验收步骤保留作回归对照。
 
 | Issue | 复测内容 | 通过条件 |
 |---|---|---|
+| #47 | 点击 e1，滚动定位后 30 ms 将主文档 loaderId 换掉，URL 保持不变 | 返回 `STALE_REF`，`DOM.getBoxModel` 和鼠标事件均为 0 次。未重载时完成一次移动、按下和释放 |
+| #47、#43 | 在取框、回退测量、鼠标移入、连击间重载。另测聚焦后输入和有偏移量的引用滚动 | 文档变化后不再派发下一步输入。点击引起的正常导航仍能返回新页面信息 |
+| #48 | 已有 e1 时输入 e99，另测生成 e2 后输入 e1、点击等待期间生成 e2 和上传使用错误编号 | 报 `STALE_REF`，当前快照、URL、标题、正文仍可断言，正确编号可点击。换页或同 URL 重载时同一 callId 的审计含 `snapshotInvalidated: true`，旧证据清空 |
 | #43、#28 | 在快照后或动作派发前保持 URL 不变并重载，另测 wait.for 超时、无重载和授权拒绝 | 旧引用在 DOM 操作前报 STALE_REF。超时后 trace 不沿用旧页面，Host 只在确认原文档未变时保留引用。未换页的对照可实际点击 |
 | #44、#20 | 在最后一个 request/header 后切换预设、权限、沙箱或审批策略，包括切换再恢复 | 标记 runtime_metadata_unavailable 且不配对，重复相同配置仍可配对 |
 | #45、#23 | AX 标题“新中式装修 12-25”，带与不带作者行各一次，另测只引用作者日期 | 完整标题通过，单引作者、登录或加载提示失败 |
@@ -16,9 +19,9 @@
 | #20 | 改变第二条 Agent 的预设或工具设置，另测两边缺字段与批间不同 | 拒绝配对并列出原因和双方 batchId。同配置不同提交的 100 → 50 对照得到 0.5 |
 | #34 | 主会话无消息、子会话缺失或用量不全，另测显式 0 和 L1 | 无有效成本样本时总量和比值为空，显式零值和 L1 保留 0 |
 | #23 | AX 与 text 分别给出登录、加载、空结果、导航和真实标题 | 只有新快照内的结果标题可通过，保留带作者后缀的正例 |
-| #36 | 从 [评测入口](README.md) 和 [运行契约](RUNNER.md) 运行单例、全量与报告 | v5 校验通过 27 条，单例存在。新基线采集完成后再配对 |
+| #36 | 从 [评测入口](README.md) 和 [运行契约](RUNNER.md) 运行单例、全量与报告 | v6 校验通过 27 条，单例存在。新基线采集完成后再配对 |
 
-`37d74f0` 的 baseline-v6 实测 54/55，Wikipedia 第 2 轮缺最后一次正文快照。v5 用例集保留正文断言，明确取快照的要求。请 dsh 确认插件与待测提交同目录、五个扩展开关全关后，先跑 smoke，再完整采集 [baseline-v7](BASELINE.md) 55 次，人工授权另验。旧记录和单例补跑均保留原结果。以下为合入前的历史记录。
+dsh 在干净待测提交核对加载目录、提交号与五个扩展开关全关，按 [caseset v6](README.md) 先跑 smoke，再采集 [baseline-v8](BASELINE.md) 共 55 次，人工授权另验。在原单记录环境、步骤和结果。Gemini 独立评审修复和证据。下文为合入前的历史记录。
 
 ## 原始评审记录
 

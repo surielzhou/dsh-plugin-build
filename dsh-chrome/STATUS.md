@@ -8,8 +8,8 @@
 
 ## Current
 
-- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上继续修复。dsh 在 `37d74f0` 确认 #10、#18、#32、#34、#36、#41 关键回归通过。#28、#20、#23 的残余问题和来源校验见 #43–#46，修复后待 dsh 复测和 Gemini 独立评审。见[逐单清单](evals/REVIEW-WAVE-5.md)。
-- baseline-v6 在 caseset v4 上实测 54/55，未接受。当前 caseset v5 包含 13 个 L1 和 14 个 Agent 用例，baseline-v7 待测。原 `Usable` 阶段适用于已验收范围。
+- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 上跟进 #47、#48。#28、#43 待这两项复测通过。dsh 已关闭 #10、#18、#20、#23、#32、#34、#36、#41、#44、#45、#46。见[逐单清单](evals/REVIEW-WAVE-5.md)。
+- [dsh 二轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8117554886) 在 `36b81ce` 上记录 baseline-v7 通过 55/55。另有两个独立复现，尚未通过评审。当前 caseset v6 更新两条 L1，保留 14 条 Agent 用例，baseline-v8 待测。`Usable` 适用于已验收范围。
 
 ## 历史进展
 
@@ -29,6 +29,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] #47、#43 在点击等待和定位后复查文档，防止跨重载发送鼠标事件、文本或滚动。#48、#28 为 `STALE_REF` 增加同一调用的快照失效审计，保留输入错误和并发新快照的有效证据。
 
 - [x] #43 在引用解析和动作执行前检查主文档，补齐等待失败路径，验证原页面仍可操作。#44 检测最后一次请求后的配置变化。#45 接受带日期的查询命中标题。#46 逐条检查两侧加载插件的来源。补记评审协作决策，更新 v5 清单与命令。
 - [x] `37d74f0` 分支补齐动态跳转授权审计、同源换页和断连后的引用失效、重试泄漏停批，以及批次可比性、缺失用量和小红书标题判定。同步 v4 清单、命令和协作约定。
@@ -75,18 +77,26 @@
 
 ## Next
 
-1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证待测提交，记录结果并用干净检出重建 baseline-v7。Gemini 复核代码和证据。Codex 在原分支跟进未通过项。
+1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)验证 #47、#48 及 #28、#43 对照，在原单记录结果并用干净检出测量 baseline-v8。Gemini 独立复核代码和证据。Codex 在原分支跟进。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v5` 检查清单覆盖。
+3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v6` 检查清单覆盖。
 
 ## Blockers / Decisions needed
 
-- dsh 复测所用检出与其评测 profile 一致。Codex 的独立工作区与该 profile 路径不同，仅做离线回归，未变更安装和配置。新一轮实测需核对分支头、实际加载路径和五个开关。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
+- 当前分支待 dsh 真实 Chrome 复测和 Gemini 独立评审。Codex 工作区和评测 profile 指向不同检出，仅做离线回归。实测需核对分支头、加载目录和五个开关。主文档检查与输入是分开的 CDP 调用，真实时序和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### PR #42 第三轮修复（2026-12-27）
+
+- [dsh 在 `36b81ce` 的实测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8117554886) 包括真实 Chrome 小红书 smoke 1/1 和 caseset v5 的 baseline-v7 55/55。基础设施错误、数据缺口和权限违规均为 0，正向任务 18/18 用量有效。保留原批次，未发布 v7 报告。
+- 内存桥按 #47 在点击后 30 ms 重载，修复前取框 1 次、鼠标事件 3 次且返回成功，修复后返回 `STALE_REF`，两项均为 0。补测位置测量、回退、悬停、连击之间的重载，以及聚焦后输入、带偏移滚动和上传。
+- #48 在 e1 后使用 e99，修复前页面证据被误清，修复后保留 URL、标题、正文及有效引用。生成 e2 后使用 e1、e1 点击中生成 e2 两种情况下，e2 均可点击。真实换页对应的审计标记会清旧证据。
+- DSH Node v24.22.3 运行 `evals/runner/run.mjs --validate --caseset v6` 校验 27 条，SHA-256 `f1c3d22cb8dd05209d884b422705bb2728f4126e5c671018eca2d2b31dda1f58`。运行 `evals/runner/run.mjs --caseset v6 --only-bucket l1_script --label smoke-followup-v6-l1`，13/13 通过。README 和 RUNNER 中 7 条运行示例通过离线参数校验。
+- 只读重放 baseline-v7 的 42 条 Agent 存档，99 项断言全部通过，模型、预设、工具配置和 token 总量与各自摘要一致。未运行新一轮真实 Chrome，未修改安装或 profile。
 
 ### PR #42 复测后修复（2026-12-27）
 
