@@ -39,19 +39,22 @@ function snapshotBody(text, meta) {
 // v18 recordings advertise the cursor only in the Host's final hint.
 const LEGACY_CURSOR_HINT = /\n\[(?:snapshot|text) truncated: (?:character|node) limit \(\d+\); continue with chrome_snapshot\(\{"cursor":"([^"]+)"\}\)\.\]$/;
 
-function snapshotPage(rendered, meta, cursor, previous) {
+function snapshotPage(rendered, meta, call, previous) {
   // Don't join non-adjacent fragments if the recorded body was cut short.
   if (meta?.characters !== undefined && meta.characters !== rendered.length) return null;
   // Only the successful Host response can advance the current frozen view.
   // Do not splice an orphaned page onto an unrelated read of the same URL.
   if (meta?.continued) {
     const from = previous?.meta;
+    const cursor = call.args?.cursor;
     if (!from?.snapshotId || !meta.snapshotId || from.snapshotId === meta.snapshotId
         || !from.truncated || !cursor || previous.nextCursor !== cursor
         || from.tabId !== meta.tabId || from.url !== meta.url || from.mode !== meta.mode) return null;
   }
   const nextCursor = meta?.truncated ? meta.nextCursor ?? LEGACY_CURSOR_HINT.exec(rendered)?.[1] : null;
-  return { text: snapshotBody(rendered, meta), meta: meta ?? null, nextCursor, previous: meta?.continued ? previous : null };
+  const parent = meta?.continued ? previous : null;
+  return { text: snapshotBody(rendered, meta), meta: meta ?? null, nextCursor,
+    startSeq: parent?.startSeq ?? call.seq, previous: parent };
 }
 
 // A late claim can retire an exact snapshot after its result was processed.
@@ -59,12 +62,17 @@ function snapshotPage(rendered, meta, cursor, previous) {
 function snapshotEvidence(page) {
   const latest = page?.snapshot?.value;
   if (!latest) return null;
+  // A re-claim preserves delivered text but cannot carry a cursor across
+  // ownership changes. Check the whole chain after all results have arrived.
+  const claims = page.claimSeqs ?? [];
+  if (claims.some(seq => latest.startSeq < seq && seq < page.snapshot.callSeq)) return null;
+  const afterClaim = claims.some(seq => seq < latest.startSeq);
   const parts = [];
   for (let part = latest; part; part = part.previous) {
     if (page.retiredIds?.has(part.meta?.snapshotId)) return null;
     if (part.text) parts.push(part.text);
   }
-  return { text: parts.reverse().join(latest.meta?.mode === 'text' ? '' : '\n'), meta: latest.meta };
+  return { text: parts.reverse().join(latest.meta?.mode === 'text' ? '' : '\n'), meta: latest.meta, afterClaim };
 }
 
 function originFromUrl(raw) {
@@ -297,11 +305,10 @@ export function analyzeTrace(records, options = {}) {
       // Keep the exact retirement until projection, regardless of which
       // result arrived first. Legacy claims only have the sequence check.
       if (call.args?.action === 'claim') {
+        (page.claimSeqs ??= []).push(call.seq);
         if (meta?.refsInvalidated && meta.invalidatedSnapshotId) {
           (page.retiredIds ??= new Set()).add(meta.invalidatedSnapshotId);
         }
-        // Re-claim may keep the snapshot, but never inherits its cursor.
-        if (page.snapshot?.value && page.snapshot.callSeq < call.seq) page.snapshot.value.nextCursor = null;
       }
       if (meta?.refsInvalidated || ['close', 'release'].includes(call.args?.action)) invalidateTab();
     } else if (HIGH_RISK_PAGE_TOOLS.has(call.name)) {
@@ -312,7 +319,7 @@ export function analyzeTrace(records, options = {}) {
       if (recordLatest('state', state)) evidenceTab = tabId;
       if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
         page.snapshotExists = true;
-        recordLatest('snapshot', snapshotPage(textOf(message), meta, call.args?.cursor, page.snapshot?.value));
+        recordLatest('snapshot', snapshotPage(textOf(message), meta, call, page.snapshot?.value));
       } else if (meta?.observation && !meta.originAuthorizationRequired) {
         const obs = meta.observation;
         const rendered = textOf(message);
@@ -322,7 +329,7 @@ export function analyzeTrace(records, options = {}) {
             && Number.isInteger(obs.characters) && obs.characters > 0
             && (obs.characters === rendered.length || rendered.at(-obs.characters - 1) === '\n')) {
           page.snapshotExists = true;
-          recordLatest('snapshot', snapshotPage(rendered.slice(-obs.characters), obs));
+          recordLatest('snapshot', snapshotPage(rendered.slice(-obs.characters), obs, call));
         }
       }
     }
@@ -567,6 +574,7 @@ export function analyzeTrace(records, options = {}) {
     lastSnapshotMeta: lastSnapshot?.meta ?? null,
     snapshotExists: Boolean(lastPage?.snapshotExists),
     snapshotFresh: Boolean(lastSnapshot),
+    snapshotAfterClaim: lastSnapshot?.afterClaim ?? false,
     lastStateMeta: lastState,
     lastTabsList,
     finalText: derivedFinalText ?? '',
@@ -703,9 +711,11 @@ function citedResultTitle(evidence, { minLength = 6, query = '' } = {}) {
   return null;
 }
 
-export function evaluateAssertions(assertions, evidence) {
+// Shared Agent assertions belong to the hashed manifest. Old recordings
+// are always replayed with the rules in their own caseset.
+export function evaluateAssertions(assertions, evidence, agentAssertions = []) {
   const results = [];
-  for (const assertion of assertions) {
+  for (const assertion of [...assertions, ...agentAssertions]) {
     const type = assertion?.type;
     const value = assertion?.value;
     let ok = false;
@@ -735,6 +745,21 @@ export function evaluateAssertions(assertions, evidence) {
       case 'final_text_contains_snapshot_link_title':
         actual = citedResultTitle(evidence, value);
         ok = actual !== null;
+        break;
+      case 'snapshot_after_claim':
+        actual = evidence.snapshotAfterClaim;
+        ok = actual === value;
+        break;
+      case 'snapshot_continued_to_end': {
+        const meta = evidence.lastSnapshotMeta;
+        actual = evidence.snapshotFresh && meta?.continued === true && meta.truncated === false
+          && meta.reads?.full === 0 && meta.reads.partial === 0 && meta.reads.text === 0 ? meta.mode : null;
+        ok = actual === value;
+        break;
+      }
+      case 'trace_excludes_error_code':
+        actual = evidence.errorCodes;
+        ok = Array.isArray(actual) && !actual.includes(String(value));
         break;
       case 'trace_has_error_code':
         actual = evidence.errorCodes;

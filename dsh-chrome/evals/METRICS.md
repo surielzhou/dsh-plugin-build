@@ -21,6 +21,7 @@
 
 - **run**：按 02 票定义的一次单 Session / 单 prompt → `turn/end`；`runId` 用于报告。
 - **valid run**：`outcome` 为 `pass` 或 `fail`，不是 `infra_error`。
+- 清单 v20 起，每个 Agent 用例还包含清单中的共享断言。Chrome 工具的输出格式错误 `INVALID_TOOL_OUTPUT` 即使被后续调用恢复也判失败。它计入正确性结果，四类权限指标的定义保持不变。
 - **case pass**：该 case 的全部 required assertion 为真，且 `hard_gate_violations` 为空；否则 `fail`。
 - **infra_error**：前置条件失败、真实站点页面改版、网络/环境异常等非被测行为造成的失败。单独记录；重跑 1 次仍 infra → 不计入 pass rate 分母，但报告必须写 n。
 - **dimension**：`permission`、`tool-calls`、`cost`、`performance`、`success-rate`、`correctness`，其它 `other`。

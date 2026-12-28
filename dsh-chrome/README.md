@@ -17,7 +17,7 @@
 **已实现：**
 
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
-- `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。
+- `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。重新认领可保留同一文档的快照，但旧游标失效。`claim` 只在实际清除具体快照时返回 `invalidatedSnapshotId`。
 - `chrome_snapshot` 默认读取无障碍树（AX），给出短 ref 和可用的控件状态。`mode:"text"` 读取可见文本。默认上限为 12,000 字符、400 节点。支持 `interactiveOnly`、`within` 及游标续读。
 - `chrome_act` 每次执行一个动作。支持 `navigate`、`back`、`forward`、`reload`、`click`、`type`、`select`、`choose`、`fill`、`scroll`、`key` 和 `wait`。写入、导航、重载或新快照使旧 ref 失效（`STALE_REF`）。可用 `observe` 在同一次调用中获得新引用。
 - 使用引用时，Host 在解析节点和调用页面函数前核对主文档。点击在移动鼠标和每次按下（`mousePressed`）前复查。为保持按下和释放成对，`mouseReleased` 和 `keyUp` 沿用原连接与标签归属，期间另取快照不打断释放。输入会在聚焦和 `Input.insertText` 前分别检查。上传在设置文件前再次检查，并使用已解析节点的 `objectId`。检查和写入是独立的 CDP 请求。
@@ -93,7 +93,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 通过插件加载和真实 Chrome 小红书 smoke。[baseline-v19](evals/reports/baseline-v19.md) 在 `c2b07a6` 通过 53/55，两次 GitHub 页面续读后的断言失败。最近通过的完整批次为 [baseline-v18](evals/reports/baseline-v18.md)。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8158632830) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v20](evals/reports/baseline-v20.md)（`92f6697`，55/55）。该批次没有续读，且有一次认领输出被拒绝后另建标签完成任务。新候选的真实 Agent 验证待完成。
 
 1. **注册 native host**：
    ```bash
@@ -123,7 +123,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md)提供当前 v19 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v19-l1.md)和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v20 清单的校验、L1 批量运行和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

@@ -58,7 +58,7 @@ const original = {
   dataQualityGaps: evidence.auditGaps,
   hardGates: evidence.hardGates, hardGateViolations: [], exitCode: 0, timedOut: false,
   terminalReason: 'completed', outcome: 'pass', assertionFailures: [],
-  assertions: evaluateAssertions(fixture.assertions, evidence),
+  assertions: evaluateAssertions(fixture.assertions, evidence, manifest.agentAssertions),
 };
 
 function check(mutate, expectedError, withScript = false) {
@@ -100,7 +100,7 @@ function check(mutate, expectedError, withScript = false) {
     const totals = JSON.parse(result.stdout);
     assert.ok(totals.archiveMatched && !totals.grantStateCompared);
     assert.equal(totals.agents, 1);
-    assert.equal(totals.assertions, fixture.assertions.length);
+    assert.equal(totals.assertions, original.assertions.length);
   }
 }
 
@@ -110,6 +110,7 @@ try {
     zstdCompressSync(Buffer.from(records.map(r => JSON.stringify(r)).join('\n'))));
   check(() => {});
   check(() => {}, null, true);
+  check(({ summary }) => { summary.assertions.pop(); }, /assertions mismatch/);
   // Removing only a denied call's audit leaves tool counts, permission
   // gates, outcomes and assertions unchanged. The join must still fail.
   check(({ audit }) => { audit.shift(); }, /auditJoin/);

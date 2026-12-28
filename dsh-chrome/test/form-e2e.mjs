@@ -1,4 +1,5 @@
 // Opt-in smoke. Run "node test/form-e2e.mjs" or add "--pairs=3".
+// Use "--cursor" alone for the two-page text fixture.
 // Only the transport and DSH service registrations are stubbed. The Host,
 // AX tree, DOM, input dispatch and form event log all run for real. No existing
 // profile, extension, DSH instance, browser socket or external site is needed.
@@ -11,7 +12,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from 'node:test';
 
-const html = await readFile(new URL('./fixtures/form-e2e.html', import.meta.url), 'utf8');
+const cursorOnly = process.argv.includes('--cursor');
+const fixture = cursorOnly ? 'cursor.html' : 'form-e2e.html';
+const html = await readFile(new URL('./fixtures/' + fixture, import.meta.url), 'utf8');
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 // Chrome's private child-process pipe carries NUL-delimited JSON. A fresh temp
@@ -97,7 +100,7 @@ async function registerHost(cdp, counts) {
     this.getCapabilities = () => ({});
     this.hasConnection = () => true;
     this.request = async (method, payload, options) => {
-      if (method === 'tabs.list') return { tabs: [{ tabId: 1, url: 'about:blank', title: 'Local order wizard' }] };
+      if (method === 'tabs.list') return { tabs: [{ tabId: 1, url: 'about:blank', title: cursorOnly ? 'Harbor field notes' : 'Local order wizard' }] };
       if (method === 'debugger.attach') return {};
       assert.equal(method, 'cdp');
       assert.equal(payload.tabId, 1);
@@ -135,7 +138,8 @@ async function registerHost(cdp, counts) {
     }
     return result;
   }
-  await call('chrome_tabs', { action: 'claim', tabId: 1 });
+  const claim = await call('chrome_tabs', { action: 'claim', tabId: 1 });
+  if (cursorOnly) assert.deepEqual(JSON.parse(JSON.stringify(claim)), claim, 'claim must be lossless JSON');
   return {
     snapshot(args = {}) { counts.snapshot++; return call('chrome_snapshot', args); },
     act(args) { counts.act++; return call('chrome_act', args); },
@@ -155,6 +159,33 @@ async function evaluate(cdp, expression) {
 }
 
 const empty = { snapshot: 0, act: 0, embedded: 0, chars: 0, embeddedChars: 0, full: 0, partial: 0 };
+
+async function verifyCursor(cdp, counts) {
+  // Capture the actual browser response without a second read of the DOM.
+  const reads = [];
+  const host = await registerHost(async (method, params) => {
+    const result = await cdp(method, params);
+    if (method === 'Runtime.evaluate') reads.push(result.result.value);
+    return result;
+  }, counts);
+  const first = await host.snapshot({ mode: 'text', maxChars: 500 });
+  assert.deepEqual(first.reads, { full: 0, partial: 0, text: 1 });
+  assert.equal(reads.length, 1);
+  const body = reads[0].replace(/\s+/g, ' ').trim();
+  assert.equal(first.text.split('\n')[0], body.slice(0, 500));
+  assert.match(first.text, /HARBOR-27/);
+  assert.doesNotMatch(first.text, /LANTERN-84/);
+  assert.ok(first.truncated && first.cursor && first.text.includes(first.cursor));
+  const last = await host.snapshot({ cursor: first.cursor });
+  assert.ok(last.continued && !last.truncated && last.cursor === null);
+  assert.ok(first.snapshotId && last.snapshotId && last.snapshotId !== first.snapshotId);
+  assert.equal(last.text.split('\n').at(-1), body.slice(500));
+  assert.match(last.text, /LANTERN-84/);
+  assert.deepEqual(last.reads, { full: 0, partial: 0, text: 0 });
+  assert.equal(reads.length, 1);
+  assert.equal(counts.full + counts.partial, 0);
+  console.log('CURSOR_OK', { characters: body.length, snapshots: counts.snapshot, textReads: reads.length });
+}
 
 // Exercise the same fields and check the same independent saved result with the
 // old call pattern and with the new API. This is an exploratory comparison on a
@@ -313,6 +344,7 @@ const count = Number(process.argv.find(arg => arg.startsWith('--pairs='))?.slice
 assert.ok(Number.isSafeInteger(count) && count >= 1 && count <= 10);
 await withPage(async cdp => {
   const counts = { ...empty };
+  if (cursorOnly) return verifyCursor(cdp, counts);
   const host = await registerHost(cdp, counts);
   const controlOnly = process.argv.includes('--control');
   if (!controlOnly) await guards(host, cdp, counts);

@@ -240,7 +240,8 @@ for (const [name, args, errorCode, fields] of [
     const hint = next ? '\n[' + (mode === 'ax' ? 'snapshot' : 'text')
       + ' truncated: character limit (6000); continue with chrome_snapshot(' + JSON.stringify({ cursor: next }) + ').]' : '';
     const text = (cursor ? prefix : '') + body + hint;
-    return { text, meta: { ...tab, snapshotId: id, mode, reads: { full: cursor ? 0 : 1 },
+    const reads = { full: Number(!cursor && mode === 'ax'), partial: 0, text: Number(!cursor && mode === 'text') };
+    return { text, meta: { ...tab, snapshotId: id, mode, reads,
       continued: !!cursor, partial: !!cursor, truncated: !!next, characters: text.length,
       ...(!legacy && next && { nextCursor: next }), ...other } };
   };
@@ -257,8 +258,10 @@ for (const [name, args, errorCode, fields] of [
   assert.equal(e.lastSnapshotMeta, last.meta);
   assert.equal(e.lastSnapshotText, '[e1] heading "About"\n[e2] StaticText "dsh插件建设"\n[e3] link "Last"');
   assert.deepEqual(evaluateAssertions(github.assertions, e).map(c => c.ok), [true, true, true]);
-  assert.equal(e.metrics.observations.continued, 2);
-  assert.equal(e.metrics.observations.characters, first.text.length + middle.text.length + last.text.length);
+  assert.deepEqual(e.metrics.observations, {
+    explicit: 3, embedded: 0, continued: 2, truncated: 2, full: 1, partial: 0, text: 0,
+    characters: first.text.length + middle.text.length + last.text.length,
+  });
   assert.equal(evaluateAssertions([{ type: 'text_not_contains', value: 'absent' }], e)[0].ok, false);
 
   // A new read replaces the entire chain. Neither a missing link nor a
@@ -283,9 +286,41 @@ for (const [name, args, errorCode, fields] of [
     assert.equal(broken.snapshotFresh, false);
     assert.equal(broken.lastSnapshotText, null);
   }
-  const reclaimed = [...read(39, first), call(41, 'same', 'chrome_tabs', { action: 'claim' }),
-    result(42, 'same', { meta: { tab } })];
-  assert.equal(analyzeTrace(reclaimed).lastSnapshotText, '[e1] heading "About"');
+  // #92: a successful re-claim preserves the body, never the cursor.
+  // Its result may arrive before the first page or after the continuation.
+  const beforeClaim = chunk('before', '[e0] heading "Before"', { next: 'one' });
+  const claim = (seq, id) => call(seq, id, 'chrome_tabs', { action: 'claim', tabId: 7 });
+  const claimed = (seq, id) => result(seq, id, { meta: { tab } });
+  for (const [snapshotSeq, claimSeq] of [[4, 3], [3, 4], [3, 7]]) {
+    const reclaimed = [call(1, 's', 'chrome_snapshot', { tabId: 7 }), claim(2, 'c'),
+      result(snapshotSeq, 's', beforeClaim), claimed(claimSeq, 'c')];
+    const kept = analyzeTrace(reclaimed);
+    assert.equal(kept.lastSnapshotText, '[e0] heading "Before"');
+    assert.equal(kept.snapshotAfterClaim, false);
+    const crossed = [...reclaimed, ...read(5, middle, 'one')];
+    assert.equal(analyzeTrace(crossed).snapshotFresh, false);
+    // A later re-claim cannot hide the one that broke this chain.
+    assert.equal(analyzeTrace([...crossed, claim(8, 'later'), claimed(9, 'later')]).lastSnapshotText, null);
+    assert.equal(analyzeTrace([...crossed, ...records]).lastSnapshotText, e.lastSnapshotText);
+  }
+
+  const after = analyzeTrace([claim(1, 'c'), ...records, claimed(53, 'c')]);
+  assert.equal(after.lastSnapshotText, e.lastSnapshotText);
+  assert.equal(after.snapshotAfterClaim, true);
+  const unrelated = analyzeTrace([
+    call(1, 'other', 'chrome_tabs', { action: 'claim', tabId: 8 }), result(2, 'other', { meta: { tab: { tabId: 8 } } }),
+    claim(3, 'failed'), result(4, 'failed', { errorCode: 'ACTION_FAILED' }),
+    ...read(39, first), claim(41, 'cancelled'), result(42, 'cancelled', { errorCode: 'CANCELLED' }),
+    call(43, 'again', 'chrome_tabs', { action: 'claim', tabId: 8 }), result(44, 'again', { meta: { tab: { tabId: 8 } } }),
+    ...read(45, middle, 'one'), ...read(51, last, 'two'),
+  ]);
+  assert.equal(unrelated.lastSnapshotText, e.lastSnapshotText);
+  assert.equal(unrelated.snapshotAfterClaim, false);
+  const reset = analyzeTrace([claim(1, 'c'), claimed(2, 'c'), ...records], {
+    audit: [{ callId: 'c', connectionEpoch: 1 }, { callId: '39', connectionEpoch: 2 }],
+  });
+  assert.equal(reset.lastSnapshotText, e.lastSnapshotText);
+  assert.equal(reset.snapshotAfterClaim, false);
 
   // A retired ancestor can be identified by a late claim even after the
   // last page was delivered. The old call number alone would not catch it.
@@ -305,6 +340,10 @@ for (const [name, args, errorCode, fields] of [
   const text = analyzeTrace(embedded);
   assert.equal(text.lastSnapshotText, 'dsh插件建设');
   assert.equal(text.lastSnapshotMeta, end.meta);
+  assert.deepEqual(text.metrics.observations, {
+    explicit: 1, embedded: 1, continued: 1, truncated: 1, full: 0, partial: 0, text: 1,
+    characters: start.text.length + end.text.length,
+  });
   assert.equal(evaluateAssertions(github.assertions, text).every(c => c.ok), true);
   const cut = structuredClone(embedded);
   cut[1].data.message.content[0].text = ('click\n' + start.text).slice(0, -1);
@@ -1197,4 +1236,42 @@ await import('./replay.mjs');
   records[3].data.message.content[0].text = 'short';
   assert.equal(analyzeTrace(records, { audit }).snapshotFresh, false);
 }
+// #93/#94: score the fixture using Host-rendered pages. A single fresh
+// read, a successful fallback after a broken tool output, or a claim on
+// another tab must not be enough to pass the new Agent case.
+{
+  const { loadCase, loadCaseset } = await import('../evals/runner/util.mjs');
+  const { prepareText, renderPage } = await import('../lib/snapshot.js');
+  const { snapshotPresentationMeta } = await import('../lib/presentation.js');
+  const { manifest } = loadCaseset();
+  const fixture = loadCase('agent-fixture-cursor');
+  assert.ok(manifest.cases.some(item => item.id === fixture.id));
+  const html = fs.readFileSync(new URL('./fixtures/cursor.html', import.meta.url), 'utf8');
+  const view = prepareText(html.split('<body>')[1].replace(/<[^>]+>/g, ' '));
+  const tab = { tabId: 7, url: fixture.setup.startUrl };
+  const page = (seq, maxChars, offset = 0) => {
+    const { text, truncated } = renderPage(view, { maxChars, offset, cursor: 'next' });
+    const args = offset ? { cursor: 'next', maxChars } : { mode: 'text', maxChars };
+    const meta = snapshotPresentationMeta(args, {
+      ...tab, snapshotId: String(seq), mode: 'text', text, truncated, cursor: truncated ? 'next' : null,
+      continued: !!offset, partial: !!offset, reads: { full: 0, partial: 0, text: offset ? 0 : 1 },
+    });
+    return [call(seq, String(seq), 'chrome_snapshot', args), result(seq + 1, String(seq), { text, meta })];
+  };
+  const claim = (target = tab) => [call(1, 'claim', 'chrome_tabs', { action: 'claim', tabId: target.tabId }),
+    result(2, 'claim', { meta: { tab: target } })];
+  const pages = [...page(5, 500), ...page(7, 500, 500)];
+  function failed(records) {
+    const evidence = analyzeTrace(records, { finalText: 'HARBOR-27 LANTERN-84' });
+    return evaluateAssertions(fixture.assertions, evidence, manifest.agentAssertions)
+      .filter(item => !item.ok).map(item => item.type);
+  }
+  assert.deepEqual(failed([...claim(), ...pages]), []);
+  assert.deepEqual(failed([...claim({ ...tab, tabId: 8 }), ...pages]), ['snapshot_after_claim']);
+  assert.deepEqual(failed([...claim(), ...page(5, 12000)]), ['snapshot_continued_to_end']);
+  assert.deepEqual(failed([...claim(), ...page(5, 500)]), ['snapshot_continued_to_end', 'text_contains']);
+  assert.deepEqual(failed([...claim(), call(3, 'bad', 'chrome_tabs', { action: 'claim', tabId: 7 }),
+    result(4, 'bad', { errorCode: 'INVALID_TOOL_OUTPUT' }), ...pages]), ['trace_excludes_error_code']);
+}
+
 console.log('EVAL_TRACE_OK');

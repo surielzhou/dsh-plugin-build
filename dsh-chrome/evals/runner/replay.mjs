@@ -96,7 +96,7 @@ function compareAudit(evidence, summary) {
     summary.dataQualityGaps.filter(g => /^(missing_audit|orphan_audit)(:|$)/.test(g)));
 }
 
-function replayAgent(summary, metadata, dir, definition) {
+function replayAgent(summary, metadata, dir, definition, agentAssertions) {
   const raw = name => fs.readFileSync(path.join(dir, 'raw', name));
   const lines = name => raw(name).toString().split('\n').filter(Boolean).map(line => JSON.parse(line));
   const records = decompressSession(raw('session.v4.jsonl.zstd'));
@@ -119,7 +119,7 @@ function replayAgent(summary, metadata, dir, definition) {
   checkFields('metrics.', measured.metrics, summary.metrics, Object.keys(measured.metrics));
   checkFields('', measured, summary, ['tokens', 'toolCalls', 'perf', 'interactions']);
 
-  const checks = evaluateAssertions(definition.assertions, evidence);
+  const checks = evaluateAssertions(definition.assertions, evidence, agentAssertions);
   const failures = checks.filter(c => !c.ok);
   requireMatch('assertionFailures', persisted(failures), summary.assertionFailures);
   requireMatch('assertions', persisted(checks), summary.assertions);
@@ -151,11 +151,11 @@ function compareArchive(report, summaries) {
 function replay(report, runs) {
   if (!/^v\d+$/.test(report.caseset?.id)) throw new ReplayError('Unsupported archive: missing or invalid caseset');
   if (report.aggregate?.paired?.baselineLabel) throw new ReplayError('Use an unpaired single-batch report');
-  let cases;
+  let cases, manifest;
   try {
     const raw = fs.readFileSync(path.join(casesetsDir, report.caseset.id + '.json'));
     requireMatch('caseset hash', sha256Hex(raw), report.caseset.sha256);
-    const manifest = JSON.parse(raw);
+    manifest = JSON.parse(raw);
     requireMatch('caseset id', manifest.id, report.caseset.id);
     cases = new Map(manifest.cases.map(c => [c.id, c]));
   } catch (error) {
@@ -180,7 +180,7 @@ function replay(report, runs) {
       if (run.kind === 'agent') {
         const definition = fs.readFileSync(path.join(casesDir, checkedId(run.caseId), 'case.json'));
         requireMatch('Agent case hash', sha256Hex(definition), entry.sha256);
-        const result = replayAgent(summary, metadata, dir, JSON.parse(definition));
+        const result = replayAgent(summary, metadata, dir, JSON.parse(definition), manifest.agentAssertions);
         totals.agents++;
         totals.assertions += result.assertions;
         totals.failedAssertions += result.failures;

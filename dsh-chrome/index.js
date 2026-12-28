@@ -581,7 +581,11 @@ export function apply(ctx, config) {
       const { entry, refsInvalidated, invalidatedSnapshotId } = registerTab(agent, tab, { claim: { hadSnapshot, verifiedSnapshotId } });
       if (context) context.binding = bindTabRequests(exec, tabId, entry);
       const notice = refsInvalidated ? ' Previous refs are stale. Run chrome_snapshot again.' : '';
-      return { ok: true, tab, refsInvalidated, invalidatedSnapshotId, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}` };
+      return {
+        ok: true, tab, refsInvalidated,
+        ...(invalidatedSnapshotId !== undefined && { invalidatedSnapshotId }),
+        summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}`,
+      };
     }
     checkClaim();
     throw new ChromeBridgeError('ACTION_FAILED', 'The tab kept changing during verification. Retry the claim.', { retryable: true });
@@ -1349,7 +1353,7 @@ export function apply(ctx, config) {
         const { tabId } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
         const result = await request('tabs.activate', { tabId }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
         state.activeTabId = tabId;
-        return { ok: true, tab: result?.tab, summary: `Activated tab ${tabId}.` };
+        return { ok: true, ...(result?.tab !== undefined && { tab: result.tab }), summary: `Activated tab ${tabId}.` };
       }
 
       if (action === 'close') {
@@ -1362,7 +1366,11 @@ export function apply(ctx, config) {
       if (action === 'group') {
         const { tabId } = ownedTab(agent, args.tabId !== undefined ? asTabId(args.tabId) : undefined);
         const result = await request('tabs.group', { tabId, title: args.title }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-        return { ok: true, groupId: result?.groupId, summary: `Grouped tab ${tabId}${result?.groupId !== undefined ? ` into group ${result.groupId}` : ''}.` };
+        const groupId = result?.groupId;
+        return {
+          ok: true, ...(groupId !== undefined && { groupId }),
+          summary: `Grouped tab ${tabId}${groupId !== undefined ? ` into group ${groupId}` : ''}.`,
+        };
       }
 
       if (action === 'mark') {

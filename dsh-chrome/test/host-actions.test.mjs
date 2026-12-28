@@ -2,9 +2,10 @@
 // the storage backend and transport. No DSH profile or Chrome process needed.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { registerHooks } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { mock } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { analyzeTrace } from '../evals/runner/trace.mjs';
 
 const peers = new Map([
@@ -24,12 +25,22 @@ const hooks = installed ? await (await import('./installed-dsh.mjs')).checkInsta
 const { apply } = await import('../index.js');
 const { BridgeServer } = await import('../lib/bridge.js');
 const { SiteStore } = await import('../lib/store.js');
+let snapshotJsonValue, validateJsonSchemaValue;
 if (installed) {
   const { HarnessError } = await import('@deepseek-ai/dsh-llm');
   const { ChromeBridgeError } = await import('../lib/errors.js');
   assert.ok(new ChromeBridgeError('ACTION_FAILED', 'test') instanceof HarnessError);
+  // Resolve the same lossless JSON check used by the installed tools pipeline.
+  const fromTools = createRequire(import.meta.resolve('@deepseek-ai/dsh-tools'));
+  ({ snapshotJsonValue } = await import(pathToFileURL(fromTools.resolve('@deepseek-ai/dsh-util-values'))));
+  ({ validateJsonSchemaValue } = await import('@deepseek-ai/dsh-tools'));
 }
 hooks.deregister();
+
+function checkJson(value, label) {
+  if (installed) assert.notEqual(snapshotJsonValue(value), undefined, label + ' failed DSH lossless JSON validation');
+  assert.deepEqual(JSON.parse(JSON.stringify(value)), value, label);
+}
 
 const A = 'https://a.test';
 const B = 'https://b.test';
@@ -93,6 +104,16 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     const target = page.tabs.find(t => t.tabId === params.tabId) ?? tab;
     switch (step) {
       case 'tabs.list': return page.listResponse ?? { tabs: page.tabs.map(t => ({ ...t })) };
+      case 'tabs.create': {
+        const created = { tabId: tabId + 1, url: params.url, title: '', active: params.active };
+        page.tabs.push(created);
+        return { tab: { ...created } };
+      }
+      case 'tabs.activate': return page.omitTabDetails ? {} : { tab: { ...target, active: true } };
+      case 'tabs.group': return page.omitTabDetails ? {} : { groupId: 0 };
+      case 'tabs.close':
+        page.tabs = page.tabs.filter(t => t.tabId !== params.tabId);
+        return { closed: true, tabId: params.tabId };
       case 'Accessibility.queryAXTree':
       case 'Accessibility.getPartialAXTree':
       case 'Accessibility.getFullAXTree':
@@ -168,7 +189,13 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
       } });
       return result.info.code;
     }
+    if (name === 'chrome_tabs') {
+      checkJson(result, 'chrome_tabs ' + args.action);
+      if (installed) assert.deepEqual(validateJsonSchemaValue(tool.output.schema, result), []);
+      checkJson(tool.output.render(args, result), 'chrome_tabs render');
+    }
     const meta = tool.output.presentationMeta?.(args, result);
+    if (name === 'chrome_tabs') checkJson(meta, 'chrome_tabs presentationMeta');
     records.push({ type: 'tool/result', seq: records.length, data: {
       meta, message: { toolCallId: callId, content: [{ type: 'text', text: result.observation ? tool.output.render(args, result)[0].text : result.text ?? '' }] },
     } });
@@ -181,6 +208,67 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
   const snapshot = await call('chrome_snapshot', {});
   assert.match(snapshot.text, /\[e1\]/);
   return { act, call, claim, trace, db, page, tab, runSitesCommand };
+}
+
+// #93: opt in separately from L1's 60 s budget. Use one tab per mode so both
+// views age on the same real clock. The default suite tests the exact boundary.
+if (process.argv.includes('--real-cursor-ttl')) {
+  const { call, page, tab } = await setup();
+  const other = tabId + 1;
+  page.tabs.push({ ...tab, tabId: other });
+  await call('chrome_tabs', { action: 'claim', tabId: other });
+  page.nodes = controls(100);
+  page.text = 'x'.repeat(3000);
+  const snap = args => call('chrome_snapshot', { maxChars: 500, ...args });
+  const first = [await snap({ tabId, mode: 'ax' }), await snap({ tabId: other, mode: 'text' })];
+  const start = Date.now();
+  await delay(10000);
+  const rotated = [];
+  for (const { tabId, cursor, mode } of first) {
+    assert.ok(cursor);
+    const next = await snap({ tabId, cursor });
+    assert.equal(next.mode, mode);
+    assert.ok(next.continued && next.cursor && next.cursor !== cursor);
+    rotated.push({ tabId, cursor: next.cursor });
+  }
+  const rotatedMs = Date.now() - start;
+  await delay(60500 - rotatedMs);
+  for (const args of rotated) await assert.rejects(snap(args), { code: 'STALE_STATE' });
+  const expiredMs = Date.now() - start;
+  assert.ok(expiredMs >= 60000 && expiredMs < 70000, 'Check before a renewed 60 s lifetime could expire');
+  mock.restoreAll();
+  console.log('REAL_CURSOR_TTL_OK', { modes: ['ax', 'text'], rotatedMs, expiredMs });
+  process.exit(0);
+}
+
+// #94: validate the raw result of every tab action, before rendering can hide
+// undefined fields. Keep the exact id when reclaim retires a known snapshot.
+{
+  const { call, page, claim, trace } = await setup();
+  const tabs = args => call('chrome_tabs', args);
+  const id = trace().lastSnapshotMeta.snapshotId;
+  const unchanged = await claim();
+  assert.equal(unchanged.refsInvalidated, false);
+  assert.ok(!Object.hasOwn(unchanged, 'invalidatedSnapshotId'));
+  page.loaderId = 'reloaded';
+  const reloaded = await claim();
+  assert.equal(reloaded.refsInvalidated, true);
+  assert.equal(reloaded.invalidatedSnapshotId, id);
+  assert.equal((await tabs({ action: 'release', tabId })).tabId, tabId);
+  const fresh = await claim();
+  assert.equal(fresh.refsInvalidated, false);
+  assert.ok(!Object.hasOwn(fresh, 'invalidatedSnapshotId'));
+  const created = await tabs({ action: 'create' });
+  const other = created.tab.tabId;
+  assert.equal((await tabs({ action: 'list' })).tabs.length, 2);
+  assert.equal((await tabs({ action: 'activate', tabId: other })).tab.tabId, other);
+  assert.equal((await tabs({ action: 'group', tabId: other })).groupId, 0);
+  page.omitTabDetails = true;
+  assert.ok(!Object.hasOwn(await tabs({ action: 'activate', tabId: other }), 'tab'));
+  assert.ok(!Object.hasOwn(await tabs({ action: 'group', tabId: other }), 'groupId'));
+  assert.ok((await tabs({ action: 'mark', tabId: other, mark: 'handoff' })).ok);
+  assert.equal((await tabs({ action: 'close', tabId: other })).tabId, other);
+  assert.equal((await tabs({ action: 'list' })).tabs.length, 1);
 }
 
 for (const action of ['click', 'wait', 'scroll']) {
@@ -1126,6 +1214,7 @@ for (const replace of [false, true]) {
   gate.resume();
   const result = await pending;
   assert.equal(result.refsInvalidated, !replace);
+  assert.ok(!Object.hasOwn(result, 'invalidatedSnapshotId'));
   assert.equal(trace().snapshotFresh, replace);
   if (next) {
     assert.doesNotMatch(result.summary, /stale/i);
@@ -1683,11 +1772,16 @@ for (const mode of ['ax', 'text']) {
   page.requests.length = 0;
   assert.equal(await snap({ mode, cursor: first.cursor }), 'INVALID_ARGS');
   await assert.rejects(snap({ cursor: 'unknown' }), { code: 'STALE_STATE' });
+  const before = trace().metrics.observations;
   const second = await snap({ cursor: first.cursor });
+  assert.deepEqual(second.reads, { full: 0, partial: 0, text: 0 });
   assert.equal(second.mode, mode);
   assert.notEqual(second.snapshotId, first.snapshotId);
   assert.ok(second.cursor && second.cursor !== first.cursor);
   const evidence = trace();
+  const after = evidence.metrics.observations;
+  for (const key of ['full', 'partial', 'text']) assert.equal(after[key], before[key], mode + ' ' + key);
+  assert.equal(after.continued, before.continued + 1);
   assert.equal(evidence.snapshotFresh, true);
   assert.equal(evidence.lastSnapshotMeta.snapshotId, second.snapshotId);
   assert.equal(evidence.lastSnapshotMeta.nextCursor, second.cursor);

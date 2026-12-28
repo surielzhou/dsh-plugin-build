@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v20 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v21 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -409,12 +409,6 @@ function parseNdjson(text) {
   return { events, bad };
 }
 
-function assertResults(assertions, evidence) {
-  const results = evaluateAssertions(assertions, evidence);
-  const failed = results.filter((r) => !r.ok);
-  return { results, failed, pass: failed.length === 0 };
-}
-
 function preflightAgent() {
   const profileDir = getEvalProfileDir();
   if (!fs.existsSync(path.join(profileDir, 'package.json'))) {
@@ -492,7 +486,7 @@ export function agentMetrics(metrics) {
 }
 
 async function runAgentCase(caseDef, {
-  label, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId,
+  label, agentAssertions, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId,
   attempt = 1, retryOf = null,
 }) {
   const runId = makeRunId(label, caseDef.id, repeat);
@@ -608,7 +602,7 @@ async function runAgentCase(caseDef, {
       evidence = analyzeTrace(records, {
         finalText: finalEvent?.text ?? '', audit, stateBefore, stateAfter, descendants, descendantsComplete,
       });
-      assertionResults = evaluateAssertions(caseDef.assertions, evidence);
+      assertionResults = evaluateAssertions(caseDef.assertions, evidence, agentAssertions);
       assertionFailed = assertionResults.filter((r) => !r.ok);
       hardGateViolations = hardGateViolationsFrom(evidence);
       gaps.push(...(evidence.auditGaps ?? []));
@@ -733,7 +727,7 @@ export async function main(argv = process.argv.slice(2)) {
       const options = { label, provenance, caseset: casesetInfo, batchId, ...attempt };
       return c.kind === 'script'
         ? runScriptCase(c, options)
-        : runAgentCase(c, { ...options, stateEnv, originalState: originalRaw, stateExisted });
+        : runAgentCase(c, { ...options, agentAssertions: manifest.agentAssertions, stateEnv, originalState: originalRaw, stateExisted });
     }, markSuperseded);
     const counts = all.reduce((acc, r) => { acc[r.outcome] = (acc[r.outcome] ?? 0) + 1; return acc; }, {});
     console.log(JSON.stringify({ runs: all.length, counts, ...(stoppedForCleanupLeak ? { stoppedForCleanupLeak } : {}) }));

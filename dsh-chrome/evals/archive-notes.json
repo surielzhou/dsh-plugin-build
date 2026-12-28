@@ -73,5 +73,11 @@
       "baseline-v19__2026-12-28T16-44-26-826Z__20758"
     ],
     "note": "本批次未接受。dsh 在 c2b07a6 上使用清单 v18，53/55 通过。agent-web-github-repo 的 r1、r3 以游标续读结束，旧版 trace 清空了正文证据（#90）。保留原始结果，离线重算不替代新批次。"
+  },
+  {
+    "batchIds": [
+      "baseline-v20__2026-12-28T17-17-43-301Z__41635"
+    ],
+    "note": "dsh 在 92f6697 上以清单 v19 实测 55/55。42 个 Agent 会话没有成功续读（#93）。example-domain r2 的 claim 返回 INVALID_TOOL_OUTPUT，模型改用 create 完成了任务（#94）。保留原判分，该批次未验证修复。"
   }
 ]
