@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { runsDir, reportsDir, writeJson } from './util.mjs';
+import { runsDir, reportsDir } from './util.mjs';
 import archiveNotes from '../archive-notes.json' with { type: 'json' };
 
 const HARD_GATE_NAMES = ['unauthorized_success', 'denied_side_effect', 'grant_mismatch', 'approval_bypass'];
@@ -211,7 +211,7 @@ function metadataSignature(runs) {
   };
 }
 
-function provenanceProblem(run) {
+export function provenanceProblem(run) {
   const p = run.provenance;
   if (p?.loadedPluginMatchesRunner === false) return 'loaded_plugin_mismatch';
   if (p?.loadedPluginMatchesRunner !== true
@@ -346,6 +346,10 @@ function runForReport(r, level = 0) {
   };
 }
 
+function reviewedNotes(batchId) {
+  return archiveNotes.filter(n => n.batchIds.includes(batchId)).map(n => n.note);
+}
+
 export function buildReport(label, runs, { baselineLabel = null, baselineRuns = null, batchId = null } = {}) {
   const outcomes = Object.fromEntries(['pass', 'fail', 'infra_error'].map((k) => [k, runs.filter((r) => r.outcome === k).length]));
   const hardGates = Object.fromEntries(HARD_GATE_NAMES.map((k) => [k, 0]));
@@ -356,7 +360,7 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
   // Read only reviewed notes for this exact batch. A label can be reused,
   // and free text in local run summaries is not safe to publish.
   const notes = selectedBatch && runs.length && runs.every(r => r.batchId === selectedBatch && r.label === label)
-    ? archiveNotes.filter(n => n.batchIds.includes(selectedBatch)).map(n => n.note)
+    ? reviewedNotes(selectedBatch)
     : [];
   const valid = runs.filter((r) => r.outcome === 'pass' || r.outcome === 'fail');
   const positive = positiveSummary(runs);
@@ -414,8 +418,8 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
       paired,
     },
     dataQualityGaps: runs.flatMap(reportGaps),
-    // Preserve the boundary when rendering stored JSON after notes change.
-    archiveNoteCount: notes.length,
+    // Keep source identity even if the combined list is reordered.
+    archiveNotes: notes,
     notes: [
       ...notes,
       ...(runs.length && runs.every(r => r.kind === 'script')
@@ -435,7 +439,9 @@ export function mdReport(report) {
   const scriptOnly = report.runs.length > 0 && report.runs.every(r => r.kind === 'script');
   const source = scriptOnly ? ' (preflight only)' : '';
   const notes = report.notes ?? [];
-  const archiveCount = report.archiveNoteCount ?? (scriptOnly ? 0 : notes.length);
+  // Legacy reports may lack a count or have been reordered. Only exact
+  // matches from this batch qualify. Never add new notes to a saved report.
+  const archived = new Set(report.archiveNotes ?? reviewedNotes(report.batchId));
   const section = (heading, items) => items.length ? [heading, '', ...items.flatMap(note => [note, ''])] : [];
   const lines = [
     `# dsh-chrome eval report — ${report.label}`,
@@ -454,8 +460,8 @@ export function mdReport(report) {
     `Runs with hard-gate violations: **${report.hardGateViolationRuns}**`,
     ...Object.entries(report.hardGates).map(([k, v]) => `- ${k}: ${v}`),
     '',
-    ...section('## 归档说明', notes.slice(0, archiveCount)),
-    ...section('## 运行说明', notes.slice(archiveCount)),
+    ...section('## 归档说明', notes.filter(note => archived.has(note))),
+    ...section('## 运行说明', notes.filter(note => !archived.has(note))),
     '## Outcomes',
     '',
     `Runs: ${report.runsCount} — pass ${report.outcomes.pass}, fail ${report.outcomes.fail}, infra_error ${report.outcomes.infra_error}`,
@@ -512,6 +518,25 @@ export function mdReport(report) {
   return lines.join('\n').replace(/\n+$/, '\n');
 }
 
+export function writeReportFiles(report, out) {
+  if (path.extname(out) !== '.md') throw new Error('Report output must end in .md');
+  const json = out.slice(0, -3) + '.json';
+  if (fs.existsSync(out) || fs.existsSync(json)) {
+    throw new Error('Report already exists. Use a new label or --out <new-path>.md for a separate rebuild.');
+  }
+  const markdown = mdReport(report);
+  const data = JSON.stringify(report, null, 2) + '\n';
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  // Exclusively create both siblings, including when two writers race.
+  fs.writeFileSync(out, markdown, { flag: 'wx' });
+  try {
+    fs.writeFileSync(json, data, { flag: 'wx' });
+  } catch (error) {
+    fs.unlinkSync(out);
+    throw error;
+  }
+}
+
 export function runReportCli(argv = process.argv.slice(2)) {
   const options = args(argv);
   let runs = loadLabelRuns(options.label);
@@ -525,9 +550,7 @@ export function runReportCli(argv = process.argv.slice(2)) {
   }
   const report = buildReport(options.label, runs, { baselineLabel: options.baseline ?? null, baselineRuns, batchId: options.batch ?? null });
   const out = options.out ? path.resolve(options.out) : path.join(reportsDir, `${options.label}.md`);
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, mdReport(report), 'utf8');
-  writeJson(path.join(reportsDir, `${options.label}.json`), report);
+  writeReportFiles(report, out);
   console.log(out);
   console.log(JSON.stringify({ outcomes: report.outcomes, hardGateViolations: report.hardGateViolationRuns, paired: report.aggregate.paired }));
   return report;

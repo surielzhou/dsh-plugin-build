@@ -429,7 +429,180 @@ function pauseRequest(page, target, matches = () => true) {
     entered.resolve();
     return resume.promise;
   };
-  return { entered: entered.promise, resume: resume.resolve };
+  return { entered: entered.promise, resume: resume.resolve, fail: resume.reject };
+}
+
+// #72 M: preflight, queueing and approval belong to one page version.
+// The same guard applies to all dispatches, even on the same URL.
+const nonRefActions = [
+  [{ action: 'wait', for: 'initial', ms: 100 }, 'Runtime.evaluate'],
+  [{ action: 'scroll' }, 'Runtime.evaluate'],
+  [{ action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent'],
+  [{ action: 'reload' }, 'Page.reload'],
+  [{ action: 'back' }, 'Page.navigateToHistoryEntry'],
+  [{ action: 'forward' }, 'Page.navigateToHistoryEntry'],
+];
+for (const [name, args, step] of [
+  ['chrome_eval', { expression: '1' }, 'Runtime.evaluate'],
+  ['chrome_cdp', { method: 'DOM.getDocument' }, 'DOM.getDocument'],
+  ['chrome_act', { action: 'navigate', url: A + '/dest' }, 'Page.navigate'],
+  ...nonRefActions.map(([args, step]) => ['chrome_act', args, step]),
+]) {
+  const { page, tab, call, db, act, trace } = await setup({ highRisk: true, grantB: true });
+  let next;
+  page.beforeExecute = async () => {
+    page.beforeExecute = null;
+    tab.url = B + '/new';
+    next = await call('chrome_snapshot', {});
+    page.requests.length = 0;
+  };
+  await assert.rejects(call(name, args), { code: 'STALE_STATE' }, step);
+  assert.ok(!page.requests.includes(step), step);
+  const error = db.state.audit.at(-1);
+  assert.equal(error.reasonCode, 'STALE_STATE');
+  assert.ok(!error.snapshotInvalidated && !error.claimChanged);
+  assert.equal(trace().stateUrl, tab.url);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+}
+
+// #72 E: even a return to an empty slot cannot revive an old publisher.
+for (const initiallyEmpty of [false, true]) {
+  const { page, call, act, trace } = await setup();
+  if (initiallyEmpty) await act({ action: 'key', key: 'Enter' });
+  const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
+  const pending = call('chrome_snapshot', {});
+  await gate.entered;
+  assert.match((await call('chrome_snapshot', {})).text, /\[e2\]/);
+  await act({ action: 'key', key: 'Enter' });
+  gate.resume();
+  await assert.rejects(pending, { code: 'STALE_STATE' });
+  assert.equal(trace().snapshotFresh, false);
+  assert.match((await call('chrome_snapshot', {})).text, /\[e3\]/);
+}
+
+// Ref numbers are session-wide. Two tabs may commit in either order.
+{
+  const { page, call, act, tab } = await setup();
+  const other = tabId + 1;
+  page.tabs.push({ ...tab, tabId: other });
+  await call('chrome_tabs', { action: 'claim', tabId: other });
+  const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
+  const pending = call('chrome_snapshot', { tabId });
+  await gate.entered;
+  assert.match((await call('chrome_snapshot', { tabId: other })).text, /\[e2\]/);
+  gate.resume();
+  assert.match((await pending).text, /\[e3\]/);
+  assert.equal(await act({ action: 'click', ref: 'e2', tabId }), 'STALE_REF');
+  assert.equal((await act({ action: 'click', ref: 'e2', tabId: other })).ok, true);
+  assert.equal((await act({ action: 'click', ref: 'e3', tabId })).ok, true);
+}
+
+// #72 D: a superseded list cannot release or rewrite the current tab.
+// A fresh request must still observe an actual disappearance (#69).
+for (const phase of ['preflight', 'verify', 'refresh', 'old-list']) {
+  const { page, call, act, db, trace, tab } = await setup({ grantB: true });
+  let lists = 0;
+  const gate = pauseRequest(page, 'tabs.list', () => ++lists === (['verify', 'refresh'].includes(phase) ? 2 : 1));
+  const pending = phase === 'refresh' ? act({ action: 'wait', ms: 0 }) : call('chrome_snapshot', {});
+  await gate.entered;
+  tab.url = B + '/new';
+  const next = await call('chrome_snapshot', {});
+  if (phase === 'old-list') tab.url = A + '/start';
+  else page.tabs.length = 0;
+  gate.resume();
+  if (phase === 'verify' || phase === 'refresh') await assert.rejects(pending, { code: 'STALE_STATE' });
+  else assert.equal(await pending, 'STALE_STATE');
+  const error = db.state.audit.at(-1);
+  assert.ok(!error.claimChanged && !error.snapshotInvalidated);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  assert.equal(trace().stateUrl, next.url);
+  if (phase === 'old-list') {
+    tab.url = next.url;
+    assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+  } else {
+    assert.equal(await act({ action: 'click', ref: 'e2' }), 'TAB_NOT_FOUND');
+    assert.equal(db.state.audit.at(-1).snapshotInvalidated, true);
+    assert.equal(trace().snapshotFresh, false);
+  }
+}
+
+// A late success and a late failure both leave the newer evidence alone.
+// Cover the refresh frame check and a wait timeout while the page is stable.
+for (const phase of ['eval', 'refresh', 'timeout', 'failure']) {
+  const { page, call, act, trace, tab } = await setup({ highRisk: true });
+  const gate = pauseRequest(page, phase === 'refresh' ? 'Page.getFrameTree' : 'Runtime.evaluate',
+    params => phase !== 'timeout' || params.expression !== 'location.href');
+  const pending = phase === 'refresh' ? act({ action: 'wait', ms: 0 })
+    : phase === 'timeout' ? act({ action: 'wait', for: 'absent', ms: 1 })
+    : call('chrome_eval', { expression: '1' });
+  await gate.entered;
+  tab.title = 'new title';
+  const next = await call('chrome_snapshot', {});
+  if (phase === 'failure') gate.fail(Object.assign(new Error('busy'), { code: 'DEBUGGER_BUSY' }));
+  else gate.resume();
+  if (phase === 'eval') assert.equal((await pending).ok, true);
+  else await assert.rejects(pending, { code: { refresh: 'STALE_STATE', timeout: 'TIMEOUT', failure: 'DEBUGGER_BUSY' }[phase] });
+  assert.equal(trace().stateTitle, next.title);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
+}
+
+// A snapshot between down and up must not strand pressed input. Only
+// complete the pair on the original binding, then stop the old action.
+for (const [args, method, down, up] of [
+  [{ action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', 'mousePressed', 'mouseReleased'],
+  [{ action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent', 'keyDown', 'keyUp'],
+]) {
+  const { page, act, call, trace } = await setup();
+  const gate = pauseRequest(page, method, p => p.type === down);
+  const pending = act(args);
+  await gate.entered;
+  const next = await call('chrome_snapshot', {});
+  const events = [];
+  page.onStep = (step, params) => { if (step === method) events.push(params.type); };
+  gate.resume();
+  await assert.rejects(pending, { code: args.ref ? 'STALE_REF' : 'STALE_STATE' });
+  assert.deepEqual(events, [up]);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+}
+
+// A write also fences out a first read that began with no snapshot.
+{
+  const { page, act, call } = await setup();
+  await act({ action: 'key', key: 'Enter' });
+  const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
+  const pending = call('chrome_snapshot', {});
+  await gate.entered;
+  await act({ action: 'key', key: 'Enter' });
+  gate.resume();
+  await assert.rejects(pending, { code: 'STALE_STATE' });
+  assert.match((await call('chrome_snapshot', {})).text, /\[e2\]/);
+}
+
+// #73: losing the tab inside runChromeAct must preserve the reason that
+// released the claim, with the same audit as a loss during click refresh.
+for (const [args] of [...nonRefActions, [{ action: 'click', ref: 'e1' }]]) {
+  const { page, act, db, trace } = await setup();
+  page.beforeExecute = () => { page.beforeExecute = null; page.tabs.length = 0; };
+  await assert.rejects(act(args), { code: 'TAB_NOT_FOUND' }, args.action);
+  const error = db.state.audit.at(-1);
+  assert.equal(error.decision, 'error');
+  assert.equal(error.reasonCode, 'TAB_NOT_FOUND');
+  assert.ok(error.claimChanged && error.snapshotInvalidated && !error.connectionLost);
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().stateUrl, null);
+}
+
+// One complete wait.for poll plus a separate timeout cleanup check.
+{
+  const { page, act } = await setup();
+  page.requests.length = 0;
+  await assert.rejects(act({ action: 'wait', for: 'absent', ms: 10 }), { code: 'TIMEOUT' });
+  assert.deepEqual(page.requests, [
+    'tabs.list', 'debugger.attach', 'tabs.list', 'Page.getFrameTree',
+    'Runtime.evaluate', 'Runtime.evaluate', 'Page.getFrameTree',
+  ]);
 }
 
 // Revocation while a same-URL reload is in flight must stop polling.

@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { casesDir, casesetsDir, readJson, reportsDir, runsDir, sha256Hex } from './util.mjs';
-import { runtimeMetadata } from './run.mjs';
-import { buildReport } from './report.mjs';
+import { agentMetrics, runtimeMetadata, scriptOutcome } from './run.mjs';
+import { buildReport, provenanceProblem } from './report.mjs';
 import {
   analyzeTrace, computeAgentOutcome, decompressSession, evaluateAgentTerminal,
   evaluateAssertions, HARD_GATE_NAMES, hardGateViolationsFrom,
@@ -14,8 +14,16 @@ import {
 class ReplayError extends Error {}
 
 function requireMatch(name, actual, expected) {
+  if (actual === undefined || expected === undefined) throw new ReplayError('Missing ' + name);
   if (!isDeepStrictEqual(actual, expected)) throw new ReplayError(name + ' mismatch');
 }
+
+function checkFields(prefix, actual, expected, keys) {
+  for (const key of keys) requireMatch(prefix + key, actual?.[key], expected?.[key]);
+}
+
+// Compare the persisted representation, including omitted optional fields.
+const persisted = value => JSON.parse(JSON.stringify(value));
 
 function checkedId(id) {
   if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new ReplayError('Invalid archive identifier');
@@ -39,30 +47,65 @@ function readChildren(dir, metadata) {
   });
 }
 
-function replayAgent(summary, dir, definition) {
-  const metadata = readJson(path.join(dir, 'metadata.json'));
-  for (const key of ['runId', 'sessionId', 'exitCode', 'timedOut', 'model', 'preset', 'toolSettings']) {
-    requireMatch('metadata.' + key, metadata[key], summary[key]);
+function checkSource(report, run, summary, metadata, entry) {
+  if (summary.outcome === 'infra_error' || run.outcome === 'infra_error') {
+    throw new ReplayError('Unsupported infra_error: the archive cannot reproduce infrastructure or profile state');
   }
+  if (run.kind === 'agent') {
+    if (summary.metrics?.usage?.complete !== true) {
+      throw new ReplayError('Unsupported incomplete usage: complete session token evidence required');
+    }
+    if (!summary.model || !summary.preset || !summary.toolSettings) throw new ReplayError('Missing runtime settings');
+  }
+  checkFields('report.', report, summary, ['schemaVersion', 'label', 'batchId', 'commit', 'gitClean', 'caseset']);
+  checkFields('run.', run, summary, ['runId', 'caseId', 'kind', 'bucket', 'sessionId']);
+  checkFields('case.', entry, summary, ['kind', 'bucket']);
+  checkFields('metadata.', metadata, summary, [
+    'runId', 'caseId', 'kind', 'bucket', 'label', 'batchId', 'commit', 'gitClean', 'caseset',
+    'provenance', 'startedAt', 'model',
+  ]);
+  const problem = provenanceProblem(summary);
+  if (problem || summary.gitClean !== true) throw new ReplayError('Invalid provenance: ' + (problem ?? 'gitClean'));
+  checkFields('provenance.', summary.provenance, report.provenance,
+    ['runnerCommit', 'gitClean', 'loadedPluginCommit', 'loadedPluginGitClean', 'loadedPluginMatchesRunner']);
+  if (typeof summary.timedOut !== 'boolean' || !(summary.exitCode === null || Number.isInteger(summary.exitCode))) {
+    throw new ReplayError('Invalid exitCode or timedOut');
+  }
+  if (run.kind === 'script') {
+    // No session or process result in script metadata. Do not treat its
+    // preflight model as the Agent's observed runtime configuration.
+    requireMatch('script sessionId', summary.sessionId, null);
+    requireMatch('script outcome', scriptOutcome(summary.exitCode, summary.timedOut), summary.outcome);
+    return;
+  }
+  checkFields('metadata.', metadata, summary, ['repeat', 'attempt', 'sessionId', 'endedAt', 'durationMs',
+    'exitCode', 'timedOut', 'preset', 'toolSettings']);
+  checkFields('report.', report, summary, ['model', 'preset', 'toolSettings']);
+}
+
+function replayAgent(summary, metadata, dir, definition) {
   const raw = name => fs.readFileSync(path.join(dir, 'raw', name));
   const lines = name => raw(name).toString().split('\n').filter(Boolean).map(line => JSON.parse(line));
   const records = decompressSession(raw('session.v4.jsonl.zstd'));
   requireMatch('sessionId', records.find(r => r.type === 'session')?.id, summary.sessionId);
   const { model, preset, toolSettings, exitCode, timedOut } = summary;
-  if (!model || !preset || !toolSettings) throw new ReplayError('Missing runtime settings');
   requireMatch('runtime settings', runtimeMetadata(records), { model, preset, toolSettings });
   const finalEvent = lines('stdout.ndjson').findLast(e => e.type === 'final');
+  if (finalEvent) requireMatch('final.sessionId', finalEvent.sessionId, summary.sessionId);
+  const audit = lines('audit.jsonl');
+  for (const item of audit) requireMatch('audit.sessionId', item.sessionId, summary.sessionId);
   const evidence = analyzeTrace(records, {
-    audit: lines('audit.jsonl'), finalText: finalEvent?.text ?? '', descendants: readChildren(dir, metadata),
+    audit, finalText: finalEvent?.text ?? '', descendants: readChildren(dir, metadata),
   });
-  if (!evidence.metrics.usage.complete) throw new ReplayError('Incomplete session usage');
-  requireMatch('metrics.tokens', evidence.metrics.tokens, summary.metrics?.tokens);
-  requireMatch('tokens', evidence.metrics.tokens, summary.tokens);
+  if (!evidence.metrics.usage.complete) throw new ReplayError('Unsupported incomplete usage in raw session');
+  const measured = persisted(agentMetrics(evidence.metrics));
+  checkFields('metrics.', measured.metrics, summary.metrics, Object.keys(measured.metrics));
+  checkFields('', measured, summary, ['tokens', 'toolCalls', 'perf', 'interactions']);
 
   const checks = evaluateAssertions(definition.assertions, evidence);
   const failures = checks.filter(c => !c.ok);
-  requireMatch('assertionFailures', failures.map(c => c.type), summary.assertionFailures.map(c => c.type));
-  requireMatch('assertions', checks.map(c => c.ok), summary.assertions.map(c => c.ok));
+  requireMatch('assertionFailures', persisted(failures), summary.assertionFailures);
+  requireMatch('assertions', persisted(checks), summary.assertions);
   // Grants before/after the run are intentionally absent from the archive.
   // Never certify a recorded nonzero grant mismatch as resolved by replay.
   for (const code of HARD_GATE_NAMES) {
@@ -82,33 +125,45 @@ function replayAgent(summary, dir, definition) {
 function compareArchive(report, summaries) {
   // Compare the reporter's persisted representation, including per-run
   // failures, usage, hard gates and the aggregate over scripts and agents.
-  const rebuilt = JSON.parse(JSON.stringify(buildReport(report.label, summaries, { batchId: report.batchId })));
-  for (const key of ['runsCount', 'runs', 'model', 'preset', 'toolSettings', 'provenance',
-    'outcomes', 'buckets', 'hardGates', 'hardGateViolationRuns', 'aggregate', 'dataQualityGaps']) {
-    requireMatch('report.' + key, rebuilt[key], report[key]);
-  }
+  const rebuilt = persisted(buildReport(report.label, summaries, { batchId: report.batchId }));
+  checkFields('report.', rebuilt, report, ['schemaVersion', 'label', 'batchId', 'commit', 'gitClean', 'caseset',
+    'runsCount', 'runs', 'model', 'preset', 'toolSettings', 'provenance', 'outcomes', 'buckets',
+    'hardGates', 'hardGateViolationRuns', 'aggregate', 'dataQualityGaps']);
 }
 
 function replay(report, runs) {
   if (!/^v\d+$/.test(report.caseset?.id)) throw new ReplayError('Unsupported archive: missing or invalid caseset');
   if (report.aggregate?.paired?.baselineLabel) throw new ReplayError('Use an unpaired single-batch report');
-  const manifest = fs.readFileSync(path.join(casesetsDir, report.caseset.id + '.json'));
-  requireMatch('caseset hash', sha256Hex(manifest), report.caseset.sha256);
-  const cases = new Map(JSON.parse(manifest).cases.map(c => [c.id, c]));
+  let cases;
+  try {
+    const raw = fs.readFileSync(path.join(casesetsDir, report.caseset.id + '.json'));
+    requireMatch('caseset hash', sha256Hex(raw), report.caseset.sha256);
+    const manifest = JSON.parse(raw);
+    requireMatch('caseset id', manifest.id, report.caseset.id);
+    cases = new Map(manifest.cases.map(c => [c.id, c]));
+  } catch (error) {
+    if (error instanceof ReplayError) throw error;
+    throw new ReplayError('Missing or invalid caseset manifest for ' + report.caseset.id);
+  }
+  requireMatch('report.schemaVersion', report.schemaVersion, 1);
+  if (!report.batchId) throw new ReplayError('Missing batchId');
+  if (report.runs.some(r => r.outcome === 'infra_error')) throw new ReplayError('Unsupported infra_error: infrastructure state unavailable');
+  if (report.runs.some(r => r.kind === 'agent') && (!report.preset || !report.toolSettings)) {
+    throw new ReplayError('Missing runtime settings. Legacy reports without preset/toolSettings are unsupported');
+  }
   requireMatch('unique run IDs', new Set(report.runs.map(r => r.runId)).size, report.runs.length);
   const totals = { agents: 0, assertions: 0, failedAssertions: 0, hardGateViolations: 0, grantStateCompared: false };
   const summaries = report.runs.map(run => {
     const dir = path.join(runs, checkedId(run.runId));
     try {
       const summary = readJson(path.join(dir, 'summary.json'));
-      for (const key of ['label', 'batchId', 'commit', 'caseset']) requireMatch(key, summary[key], report[key]);
-      for (const key of ['runId', 'caseId', 'kind', 'sessionId']) requireMatch(key, summary[key], run[key]);
+      const metadata = readJson(path.join(dir, 'metadata.json'));
       const entry = cases.get(run.caseId);
-      requireMatch('case kind', entry?.kind, run.kind);
+      checkSource(report, run, summary, metadata, entry);
       if (run.kind === 'agent') {
         const definition = fs.readFileSync(path.join(casesDir, checkedId(run.caseId), 'case.json'));
         requireMatch('Agent case hash', sha256Hex(definition), entry.sha256);
-        const result = replayAgent(summary, dir, JSON.parse(definition));
+        const result = replayAgent(summary, metadata, dir, JSON.parse(definition));
         totals.agents++;
         totals.assertions += result.assertions;
         totals.failedAssertions += result.failures;

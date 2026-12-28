@@ -50,6 +50,8 @@ const PUNCTUATION = Object.freeze({
   '`': ['Backquote', 192],
 });
 
+const FATAL_PROBE_ERRORS = new Set(['CANCELLED', 'CONNECTION_LOST', 'NOT_CONNECTED', 'STALE_STATE', 'STALE_REF', 'TAB_NOT_FOUND']);
+
 const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key']);
 
 export function actionInvalidatesRefs(action) {
@@ -159,7 +161,7 @@ async function documentState(call) {
     const value = payload?.result?.value;
     if (value && typeof value === 'object') return value;
   } catch (error) {
-    if (error?.code === 'CANCELLED' || error?.code === 'CONNECTION_LOST' || error?.code === 'NOT_CONNECTED') throw error;
+    if (FATAL_PROBE_ERRORS.has(error?.code)) throw error;
   }
   return null;
 }
@@ -227,17 +229,18 @@ async function settleAfterAction(call, before, timeoutMs, signal, isUrlAuthorize
 
 // Check at each ref-dependent dispatch, including after asynchronous node
 // resolution. The frame probe itself uses the unguarded bridge to avoid recursion.
-async function attachPage({ request, tabId, timeouts, signal, checkRef }) {
+async function attachPage({ request, releaseInput = request, tabId, timeouts, signal, checkRef }) {
   await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
-  async function call(method, params = {}, timeoutMs = timeouts.toolDefaultMs) {
-    const response = await request('cdp', { tabId, method, params }, { timeoutMs, signal });
+  const cdp = send => async (method, params = {}, timeoutMs = timeouts.toolDefaultMs) => {
+    const response = await send('cdp', { tabId, method, params }, { timeoutMs, signal });
     return response?.result;
-  }
+  };
+  const call = cdp(request);
   async function refCall(...args) {
     await checkRef();
     return call(...args);
   }
-  return { call, refCall: checkRef ? refCall : call };
+  return { call, refCall: checkRef ? refCall : call, release: cdp(releaseInput) };
 }
 
 async function resolveRefObject(call, refs, ref) {
@@ -255,7 +258,7 @@ async function resolveRefObject(call, refs, ref) {
     if (!objectId) throw new Error('no objectId');
     return { objectId, entry };
   } catch (error) {
-    if (['STALE_REF', 'CANCELLED', 'CONNECTION_LOST', 'NOT_CONNECTED', 'TIMEOUT', 'PAUSED'].includes(error?.code)) throw error;
+    if (FATAL_PROBE_ERRORS.has(error?.code) || ['TIMEOUT', 'PAUSED'].includes(error?.code)) throw error;
     throw new ChromeBridgeError('STALE_REF', `Ref ${ref} no longer resolves to a page element. Run chrome_snapshot again and use the new refs.`);
   }
 }
@@ -312,7 +315,7 @@ export async function inspectClickDestination(options) {
  */
 export async function runChromeAct(options) {
   const { action, args, refs, timeouts, signal, isUrlAuthorized, checkRef, checkPage, checkTarget } = options;
-  const { call, refCall } = await attachPage(options);
+  const { call, refCall, release } = await attachPage(options);
   const currentPage = checkPage ?? (() => rootFrame(call));
 
   if (action === 'navigate') {
@@ -393,7 +396,7 @@ export async function runChromeAct(options) {
     for (let count = 1; count <= clickCount; count += 1) {
       // A hover or a previous click may navigate. Keep press/release paired.
       await refCall('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button, buttons: buttonsBit, clickCount: count, modifiers: mask });
-      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: count, modifiers: mask });
+      await release('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: count, modifiers: mask });
     }
     const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, button, clickCount, url: state?.url, title: state?.title };
@@ -504,7 +507,7 @@ export async function runChromeAct(options) {
     } else {
       await call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
     }
-    await call('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+    await release('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
     const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, key: descriptor.key, url: state?.url, title: state?.title };
   }
@@ -549,7 +552,7 @@ async function documentHref(call) {
     const value = payload?.result?.value;
     return typeof value === 'string' ? value : null;
   } catch (error) {
-    if (error?.code === 'CANCELLED' || error?.code === 'CONNECTION_LOST' || error?.code === 'NOT_CONNECTED') throw error;
+    if (FATAL_PROBE_ERRORS.has(error?.code)) throw error;
     return null;
   }
 }
@@ -567,7 +570,7 @@ async function pageContains(call, href, needle) {
     });
     return payload?.result?.value === true;
   } catch (error) {
-    if (['CANCELLED', 'CONNECTION_LOST', 'NOT_CONNECTED'].includes(error?.code)) throw error;
+    if (FATAL_PROBE_ERRORS.has(error?.code)) throw error;
     return false;
   }
 }

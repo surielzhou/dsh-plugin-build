@@ -186,15 +186,17 @@ export function analyzeTrace(records, options = {}) {
   let currentEpoch = 0;
   let evidenceTab = null;
   let lastState = null;
-  let lastStateSeq = -1;
+  let lastStateCallSeq = -1;
   let lastTabsList = null;
 
-  function invalidateTab(tabId, beforeSeq = Infinity) {
+  // Results select the page in completion order, but DSH may record all
+  // calls before any result. Compare producer call numbers on both sides.
+  function invalidateTab(tabId, beforeCallSeq = Infinity) {
     // Snapshot content and the most recent action metadata can have
     // different ages. A late result must never erase newer evidence.
     const snapshot = snapshots.get(tabId);
-    if (snapshot && snapshot.seq < beforeSeq) snapshots.set(tabId, null);
-    if (tabId === evidenceTab && lastStateSeq < beforeSeq) lastState = null;
+    if (snapshot && snapshot.callSeq < beforeCallSeq) snapshots.set(tabId, null);
+    if (tabId === evidenceTab && lastStateCallSeq < beforeCallSeq) lastState = null;
   }
 
   const auditByCall = new Map();
@@ -250,14 +252,15 @@ export function analyzeTrace(records, options = {}) {
       if (Array.isArray(meta?.tabs)) lastTabsList = meta.tabs;
       if (meta?.refsInvalidated || ['close', 'release'].includes(call.args?.action)) invalidateTab(tabId);
     } else if (HIGH_RISK_PAGE_TOOLS.has(call.name)) {
-      invalidateTab(tabId);
+      invalidateTab(tabId, call.seq);
     } else if (call.name === 'chrome_snapshot' || call.name === 'chrome_act') {
+      if (call.name === 'chrome_act' && snapshots.get(tabId)?.callSeq > call.seq) continue;
       evidenceTab = tabId;
       if (meta?.refsInvalidated || meta?.originAuthorizationRequired) invalidateTab(tabId);
       lastState = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
-      lastStateSeq = result.seq;
+      lastStateCallSeq = call.seq;
       if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
-        snapshots.set(tabId, { seq: result.seq, text: textOf(message), meta: meta ?? null });
+        snapshots.set(tabId, { callSeq: call.seq, text: textOf(message), meta: meta ?? null });
       }
     }
   }

@@ -252,9 +252,9 @@ export function apply(ctx, config) {
     }
   }
 
-  async function request(method, params, options = {}, checkBinding) {
+  async function request(method, params, options = {}, checkBinding, checkDispatch = checkBinding) {
     await ensureBridge();
-    checkBinding?.();
+    checkDispatch?.();
     if (bridge.hasConnection()) bridgeConnectedOnce = true;
     const waitForConnectionMs = options.waitForConnectionMs
       ?? (bridgeConnectedOnce ? 0 : connectionWaitMs);
@@ -272,22 +272,34 @@ export function apply(ctx, config) {
     const current = () => isQueuedActionCurrent({
       epoch, currentEpoch: connectionEpoch, tabId, entry, tabs: sessions.get(agent)?.tabs,
     });
+    let missingTab;
     function check() {
+      // This binding can be the reason the tab is no longer owned.
+      if (missingTab) throw missingTab;
       if (!current()) {
         throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome tab binding changed. List and claim again, then check the page before retrying.');
       }
     }
-    // The final verification of an in-flight read sends more requests.
-    // Those probes must not adopt a snapshot published by a concurrent call.
-    const initialSnapshotId = entry.snapshotId;
-    let sentSnapshotId = initialSnapshotId;
-    let missingTab = false;
-    const send = (method, params, options) => {
-      if (current()) sentSnapshotId = entry.snapshotId;
-      return request(method, params, { ...options, waitForConnectionMs: 0 }, check);
-    };
+    // Capture once, including an empty slot. Only this call's own retirement
+    // advances its version. A probe never adopts another call's publication.
+    let version = entry.snapshotVersion;
+    const ownsVersion = () => version === entry.snapshotVersion;
+    function checkVersion() {
+      check();
+      if (!ownsVersion()) {
+        stopDispatch(exec, entry, policyContext.get(exec)?.checkRef ? 'STALE_REF' : 'STALE_STATE');
+      }
+    }
+    // Claim verification has its own retry loop. Finishing an input pair
+    // also requires the same binding, even if the snapshot changed.
+    const sendBound = (method, params, options) =>
+      request(method, params, { ...options, waitForConnectionMs: 0 }, check);
+    const send = (method, params, options) => method === 'cdp'
+      ? request(method, params, { ...options, waitForConnectionMs: 0 }, check, checkVersion)
+      : sendBound(method, params, options);
     return {
-      check, send, epoch, current, initialSnapshotId,
+      check, send, sendBound, epoch, current, checkVersion, ownsVersion,
+      didRetire() { version = entry.snapshotVersion; },
       // Preflight, execution and post-action refresh must agree on who
       // retired the refs when Chrome stops exposing the tab.
       async readExposedTab() {
@@ -295,14 +307,14 @@ export function apply(ctx, config) {
         check();
         const tab = listed?.tabs?.find(item => item.tabId === tabId);
         if (tab) return tab;
-        missingTab = true;
+        checkVersion();
+        missingTab = new ChromeBridgeError('TAB_NOT_FOUND', 'The tab is no longer exposed. List and claim a tab again.');
         invalidateSnapshot(entry, exec);
         releaseTab(agent, tabId);
-        throw new ChromeBridgeError('TAB_NOT_FOUND', 'The tab is no longer exposed. List and claim a tab again.');
+        throw missingTab;
       },
       get connectionLost() { return epoch !== connectionEpoch; },
       get claimChanged() { return epoch === connectionEpoch && !current(); },
-      get sentSnapshotId() { return sentSnapshotId; },
       get shouldReportInvalidation() {
         // A disconnect or a changed document retires the snapshot for all
         // pending calls. A competing tool reports only its own cleanup.
@@ -320,19 +332,28 @@ export function apply(ctx, config) {
 
   /** @param {{ snapshotId: string, callId?: string }} retirement Omitted callId invalidates all callers on this entry. */
   function retireSnapshot(entry, retirement) {
+    entry.snapshotVersion++;
     entry.retirement = retirement;
     entry.snapshotId = null;
     entry.refs = null;
     entry.loaderId = null;
   }
 
-  function invalidateSnapshot(entry, exec) {
-    if (!entry.snapshotId) return;
+  function invalidateSnapshot(entry, exec, { mutation = false } = {}) {
     const binding = policyContext.get(exec)?.binding;
-    // A fresh snapshot can arrive after dispatch but before re-claim.
-    if (binding?.claimChanged && entry.snapshotId !== binding.sentSnapshotId) return;
+    if (binding && !binding.ownsVersion()) return;
+    if (!entry.snapshotId) {
+      // A pending first snapshot can predate a write even with no refs to
+      // retire. Fence it out without inventing an audit invalidation.
+      if (mutation) {
+        entry.snapshotVersion++;
+        binding?.didRetire();
+      }
+      return;
+    }
     const retirement = { snapshotId: entry.snapshotId, callId: exec?.callId };
     retireSnapshot(entry, retirement);
+    binding?.didRetire();
     // A same-document claim may have inherited these exact refs while the
     // request was in flight. Never clear a genuinely newer snapshot.
     const live = sessions.get(exec?.agent)?.tabs.get(entry.tabId);
@@ -363,8 +384,7 @@ export function apply(ctx, config) {
   function stopDispatch(exec, entry, code) {
     const policy = policyContext.get(exec);
     policy.executionDenied = true;
-    const reading = exec.name === 'chrome_snapshot' || exec.name === 'chrome_screenshot';
-    if (!reading || entry.snapshotId === policy.binding.initialSnapshotId) invalidateSnapshot(entry, exec);
+    invalidateSnapshot(entry, exec);
     throw new ChromeBridgeError(code, 'Chrome page or site access changed. Check the tab and request authorization again.');
   }
 
@@ -392,6 +412,7 @@ export function apply(ctx, config) {
     checkOrigin(exec, entry, tab.url, pageOrigin);
     const frame = await mainFrame(binding.send, tabId, exec.signal);
     checkOrigin(exec, entry, frame?.url, pageOrigin);
+    binding.checkVersion();
     if (previousFrame && (previousFrame.loaderId !== frame.loaderId
       || previousFrame.url !== frame.url || previousFrame.urlFragment !== frame.urlFragment)) {
       stopDispatch(exec, entry, 'STALE_STATE');
@@ -473,7 +494,7 @@ export function apply(ctx, config) {
     // different snapshot needs verification, even on the last attempt.
     if (!recorded || !canRead(store.state)) return;
     try {
-      if (await sameDocument(entry, binding.send, exec.signal)) return snapshotId;
+      if (await sameDocument(entry, binding.sendBound, exec.signal)) return snapshotId;
     } catch (error) {
       if (error?.code === 'CANCELLED') throw error;
       // The caller checks cancellation and binding loss before committing.
@@ -561,6 +582,7 @@ export function apply(ctx, config) {
       mark: previous?.mark ?? null,
       url: tab.url,
       title: tab.title,
+      snapshotVersion: previous?.snapshotVersion ?? 0,
       snapshotId: previous?.snapshotId ?? null,
       refs: previous?.refs ?? null,
       loaderId: previous?.loaderId ?? null,
@@ -1042,6 +1064,7 @@ export function apply(ctx, config) {
     let tab;
     try {
       tab = await binding.readExposedTab();
+      binding.checkVersion();
     } catch (error) {
       const code = typeof error?.code === 'string' ? error.code : 'CONNECTION_LOST';
       await auditDeny(exec, undefined, actionClass, code);
@@ -1333,36 +1356,30 @@ export function apply(ctx, config) {
       const { frame } = await verifyPage(exec, entry, binding);
       let compressed;
       let actualMode = mode;
-      const startRef = state.nextRef;
+      let verified;
       if (mode === 'ax') {
+        let nodes;
         try {
           const response = await binding.send('cdp', {
             tabId,
             method: 'Accessibility.getFullAXTree',
             params: {},
           }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
-          compressed = compressAxTree(response?.result?.nodes, {
-            maxNodes: DEFAULTS.snapshotMaxNodes,
-            maxChars: maxChars,
-            startRef,
-          });
-          if (!compressed.text) throw new Error('empty accessibility tree');
+          nodes = response?.result?.nodes;
         } catch (error) {
           // Accessibility can be empty on some pages; fall back to visible text.
-          if (error?.code === 'CANCELLED' || error?.code === 'CONNECTION_LOST') throw error;
-          await verifyPage(exec, entry, binding, frame);
-          actualMode = 'text';
-          const response = await binding.send('cdp', {
-            tabId,
-            method: 'Runtime.evaluate',
-            params: {
-              expression: "document.body ? document.body.innerText : ''",
-              returnByValue: true,
-            },
-          }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
-          compressed = compressPageText(response?.result?.result?.value ?? '', { maxChars });
+          if (['CANCELLED', 'CONNECTION_LOST', 'STALE_STATE'].includes(error?.code)) throw error;
         }
-      } else {
+        // Allocate session-wide refs only after the last asynchronous check.
+        // No other tab can publish between compression and commit.
+        verified = await verifyPage(exec, entry, binding, frame);
+        binding.checkVersion();
+        compressed = compressAxTree(nodes, {
+          maxNodes: DEFAULTS.snapshotMaxNodes, maxChars, startRef: state.nextRef,
+        });
+      }
+      if (!compressed?.text) {
+        actualMode = 'text';
         const response = await binding.send('cdp', {
           tabId,
           method: 'Runtime.evaluate',
@@ -1372,14 +1389,13 @@ export function apply(ctx, config) {
           },
         }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
         compressed = compressPageText(response?.result?.result?.value ?? '', { maxChars });
+        verified = await verifyPage(exec, entry, binding, frame);
       }
-
-      const { tab } = await verifyPage(exec, entry, binding, frame);
-      if (entry.snapshotId && entry.snapshotId !== binding.initialSnapshotId) {
-        stopDispatch(exec, entry, 'STALE_STATE');
-      }
+      binding.checkVersion();
+      const { tab } = verified;
       const snapshotId = randomUUID();
-      state.nextRef = Math.max(state.nextRef, startRef + (compressed.elementCount || 0));
+      state.nextRef += compressed.elementCount;
+      entry.snapshotVersion++;
       entry.snapshotId = snapshotId;
       entry.retirement = null;
       entry.loaderId = frame.loaderId ?? null;
@@ -1465,6 +1481,7 @@ export function apply(ctx, config) {
           try {
             return await runChromeAct({
               request: binding.send,
+              releaseInput: binding.sendBound,
               tabId, action, args, refs: entry.refs,
               // The queue and any approval can outlive the original document.
               checkRef: policy?.checkRef,
@@ -1481,7 +1498,7 @@ export function apply(ctx, config) {
           } catch (error) {
             // A replacement claim has already checked the document. The
             // interrupted wait has no evidence about that claim's page.
-            if (action === 'wait' && args.for && entry.snapshotId && binding.current()) {
+            if (action === 'wait' && args.for && entry.snapshotId && binding.current() && binding.ownsVersion()) {
               // Preserve the original failure. Keep refs only when we can
               // positively identify the same, still-authorized document.
               const unchanged = error?.code === 'TIMEOUT' && !exec.signal?.aborted
@@ -1493,12 +1510,13 @@ export function apply(ctx, config) {
           } finally {
             if (mutating) {
               if (policy?.checkRef) invalidateRefSnapshot(entry, exec, args.ref);
-              else invalidateSnapshot(entry, exec);
+              else invalidateSnapshot(entry, exec, { mutation: true });
             }
           }
         },
         refresh: async () => {
           const tab = await binding.readExposedTab();
+          binding.checkVersion();
 
           // Clear refs before any grant/audit I/O. Also detect same-origin
           // navigation and reloads that take place during wait or scroll.
@@ -1512,6 +1530,7 @@ export function apply(ctx, config) {
               throw error;
             }
           }
+          binding.checkVersion();
           if (stale) invalidateSnapshot(entry, exec);
           entry.url = tab.url;
           entry.title = after.allowed ? tab.title : '';
@@ -1519,7 +1538,7 @@ export function apply(ctx, config) {
             await store.touchGrant(after.origin).catch(() => {});
             await audit(exec, { origin: after.origin, actionClass, decision: 'allow' });
           }
-          binding.check();
+          binding.checkVersion();
           return {
             url: after.allowed ? tab.url : null,
             title: after.allowed ? tab.title : null,
@@ -1706,7 +1725,7 @@ export function apply(ctx, config) {
         };
         if (bounded.truncated) value.originalLength = bounded.originalLength;
       } finally {
-        invalidateSnapshot(entry, exec);
+        invalidateSnapshot(entry, exec, { mutation: true });
       }
       return value;
     },
@@ -1755,7 +1774,7 @@ export function apply(ctx, config) {
         };
         if (bounded.truncated) value.originalLength = bounded.originalLength;
       } finally {
-        invalidateSnapshot(entry, exec);
+        invalidateSnapshot(entry, exec, { mutation: true });
       }
       return value;
     },

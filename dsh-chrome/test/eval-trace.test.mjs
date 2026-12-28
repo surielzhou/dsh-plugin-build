@@ -198,6 +198,38 @@ for (const name of ['chrome_act', 'chrome_upload', 'chrome_eval', 'chrome_cdp'])
   assert.equal(e.snapshotFresh, false);
 }
 
+// #76: DSH can emit every call in a turn before the first result.
+// Keep completion order fixed and reverse only the producers' order (#70).
+for (const [name, args, errorCode, fields] of [
+  ['chrome_eval', {}, 'EVAL_FAILED', { snapshotInvalidated: true }],
+  ['chrome_act', { action: 'scroll' }, 'TAB_NOT_FOUND', { claimChanged: true }],
+  ['chrome_act', { action: 'wait', for: 'text' }, 'TIMEOUT', {}],
+  ['chrome_cdp', {}, null, {}],
+]) {
+  for (const late of [false, true]) {
+    const meta = { tabId: 7, url: 'https://a.test/start', title: 'Page' };
+    const records = [
+      call(late ? 11 : 10, 's', 'chrome_snapshot'),
+      call(late ? 10 : 11, 'x', name, args),
+    ].sort((a, b) => a.seq - b.seq);
+    records.push(result(12, 's', { meta, text: 'document' }), result(13, 'x', { errorCode }));
+    const e = analyzeTrace(records, { audit: [
+      { callId: 's', tabId: 7, decision: 'allow' },
+      { callId: 'x', tabId: 7, decision: 'allow' },
+      ...(errorCode ? [{ callId: 'x', tabId: 7, decision: 'error', reasonCode: errorCode, ...fields }] : []),
+    ] });
+    assert.equal(e.snapshotFresh, late, errorCode ?? name);
+    assert.equal(e.lastSnapshotText, late ? 'document' : null);
+    assert.equal(e.stateUrl, late ? meta.url : null);
+    assert.equal(e.stateTitle, late ? meta.title : null);
+    const checks = evaluateAssertions([
+      { type: 'text_contains', value: 'document' }, { type: 'url_contains', value: 'a.test' },
+      { type: 'title_contains', value: 'Page' },
+    ], e);
+    assert.deepEqual(checks.map(c => c.ok), [late, late, late]);
+  }
+}
+
 // #70 K/L: an older call can report retirement during preflight or
 // after re-claim. Only evidence preceding the call can be retired.
 for (const claimChanged of [false, true]) {
@@ -805,11 +837,25 @@ const runtimeChanges = [];
       const rebuilt = buildReport(label, [fixture]);
       assert.ok(rebuilt.notes.includes(note));
       const saved = JSON.parse(JSON.stringify(rebuilt));
-      saved.notes = [...saved.notes.map(n => n + ' (archived)'), 'run note'];
+      saved.archiveNotes = saved.notes.map(n => n + ' (archived)');
+      saved.notes = ['run note', ...saved.archiveNotes];
       const rendered = mdReport(saved);
       assert.ok(rendered.indexOf('## 归档说明') < rendered.indexOf(note + ' (archived)'));
       assert.match(rendered, /## 运行说明\n\nrun note/);
       assert.doesNotMatch(rendered.split('## 运行说明').at(-1), /\(archived\)/);
+      // A legacy report may have no boundary, or an obsolete count. Its
+      // stored text still belongs to the exact batch, in any order.
+      const legacy = { ...rebuilt, notes: ['smoke only — not a baseline or candidate acceptance report',
+        note, 'incomparable batches: test', '1 passed positive runs lack usable usage'] };
+      delete legacy.archiveNotes;
+      for (const count of [undefined, 0, 99]) {
+        const md = mdReport({ ...legacy, archiveNoteCount: count });
+        const [archived, runtime] = md.split('## 运行说明');
+        assert.ok(archived.includes('## 归档说明') && archived.includes(note));
+        assert.doesNotMatch(archived, /smoke only|incomparable batches: test|lack usable usage/);
+        assert.ok(runtime.includes('smoke only') && runtime.includes('incomparable batches: test')
+          && runtime.includes('lack usable usage') && !runtime.includes(note));
+      }
       const next = { ...fixture, batchId: 'new-batch' };
       assert.deepEqual(buildReport(label, [next]).notes, []);
       assert.deepEqual(buildReport(label, [fixture, next]).notes, []);

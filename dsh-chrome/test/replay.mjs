@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zstdCompressSync } from 'node:zlib';
-import { buildReport } from '../evals/runner/report.mjs';
+import { buildReport, writeReportFiles } from '../evals/runner/report.mjs';
 import { runtimeMetadata } from '../evals/runner/run.mjs';
 import { analyzeTrace, evaluateAssertions } from '../evals/runner/trace.mjs';
 import { loadCase, loadCaseset, writeJson } from '../evals/runner/util.mjs';
@@ -33,21 +33,44 @@ const { manifest, manifestSha } = loadCaseset();
 const arithmetic = loadCase('negative-arithmetic');
 const evidence = analyzeTrace(records, { finalText: '42' });
 const original = {
+  schemaVersion: 1, repeat: 1, attempt: 1, startedAt: '2026-12-28T00:00:00Z', endedAt: '2026-12-28T00:00:01Z', durationMs: 1000,
+  provenance: { runnerCommit: 'fixture-commit', gitClean: true, loadedPluginCommit: 'fixture-commit',
+    loadedPluginGitClean: true, loadedPluginMatchesRunner: true },
   runId, sessionId, label, batchId: 'fixture-batch', commit: 'fixture-commit', gitClean: true,
   kind: 'agent', caseId: arithmetic.id, bucket: arithmetic.bucket, caseset: { id: manifest.id, sha256: manifestSha },
   ...runtimeMetadata(records), metrics: evidence.metrics, tokens: evidence.metrics.tokens,
+  toolCalls: { chrome: 0, errors: 0, all: 0, allErrors: 0, byName: {} },
+  perf: { e2eMs: evidence.metrics.e2eMs, chromeToolLatencySamplesMs: [] },
+  interactions: evidence.metrics.interactions,
   hardGates: evidence.hardGates, hardGateViolations: [], exitCode: 0, timedOut: false,
   terminalReason: 'completed', outcome: 'pass', assertionFailures: [],
   assertions: evaluateAssertions(arithmetic.assertions, evidence),
 };
 
-function check(mutate, expectedError) {
+function check(mutate, expectedError, withScript = false) {
   const summary = structuredClone(original);
-  const report = buildReport(label, [summary]);
-  const metadata = { ...original, descendantSessionIds: [] };
-  const final = { type: 'final', text: '42', reason: { kind: 'completed' } };
+  const script = withScript && {
+    schemaVersion: 1, runId: 'script-run', label, kind: 'script', caseId: 'l1-eval-trace', bucket: 'l1_script',
+    batchId: summary.batchId, commit: summary.commit, gitClean: true, caseset: summary.caseset,
+    provenance: summary.provenance, startedAt: summary.startedAt, model: { model: 'preflight' },
+    outcome: 'pass', exitCode: 0, timedOut: false, tokens: 0, sessionId: null,
+  };
+  const report = buildReport(label, withScript ? [script, summary] : [summary]);
+  const metadata = { ...structuredClone(original), descendantSessionIds: [] };
+  const final = { type: 'final', sessionId, text: '42', reason: { kind: 'completed' } };
   const children = [];
-  mutate({ report, summary, metadata, final, children });
+  const audit = [];
+  const scriptMeta = withScript && structuredClone(script);
+  if (withScript) {
+    delete scriptMeta.exitCode;
+    delete scriptMeta.timedOut;
+  }
+  mutate({ report, summary, metadata, final, children, audit, script, scriptMeta });
+  if (withScript) {
+    writeJson(path.join(tmp.path, script.runId, 'metadata.json'), scriptMeta);
+    writeJson(path.join(tmp.path, script.runId, 'summary.json'), script);
+  }
+  fs.writeFileSync(path.join(dir, 'raw', 'audit.jsonl'), audit.map(a => JSON.stringify(a)).join('\n'));
   writeJson(path.join(tmp.path, label + '.json'), report);
   writeJson(path.join(dir, 'summary.json'), summary);
   writeJson(path.join(dir, 'metadata.json'), metadata);
@@ -69,10 +92,40 @@ function check(mutate, expectedError) {
 
 try {
   fs.mkdirSync(path.join(dir, 'raw'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'raw', 'audit.jsonl'), '');
   fs.writeFileSync(path.join(dir, 'raw', 'session.v4.jsonl.zstd'),
     zstdCompressSync(Buffer.from(records.map(r => JSON.stringify(r)).join('\n'))));
   check(() => {});
+  check(() => {}, null, true);
+  check(({ scriptMeta }) => { scriptMeta.commit = 'other'; }, /metadata.commit/, true);
+  check(({ script }) => { script.exitCode = 1; }, /script outcome/, true);
+  check(({ report }) => { report.caseset.id = 'v999999'; }, /caseset manifest/i);
+  check(({ report }) => { report.gitClean = false; }, /gitClean/);
+  check(({ report, summary, metadata }) => {
+    for (const item of [report, summary, metadata]) delete item.commit;
+  }, /commit/);
+  for (const field of ['commit', 'batchId', 'gitClean', 'kind', 'caseId', 'label', 'provenance']) {
+    check(({ metadata }) => { metadata[field] = 'other'; }, new RegExp('metadata.' + field));
+  }
+  check(({ summary, metadata }) => {
+    summary.provenance.loadedPluginCommit = metadata.provenance.loadedPluginCommit = 'other';
+  }, /provenance/);
+  check(({ summary, metadata, report }) => {
+    summary.bucket = metadata.bucket = 'positive_browser_execution';
+    Object.assign(report, buildReport(label, [summary]));
+  }, /bucket/);
+  check(({ summary, report }) => {
+    summary.metrics.chromeToolCalls = summary.toolCalls.chrome = 37;
+    Object.assign(report, buildReport(label, [summary]));
+  }, /metrics/);
+  check(({ final }) => { final.sessionId = 'other'; }, /final.sessionId/);
+  check(({ audit }) => { audit.push({ sessionId: 'other', callId: 'call1' }); }, /audit.sessionId/);
+  check(({ summary }) => {
+    summary.outcome = 'infra_error';
+    summary.dataQualityGaps = ['state_storage_memory_only'];
+    summary.sessionId = null;
+  }, /Unsupported.*infra_error/);
+  check(({ summary }) => { summary.metrics.usage.complete = false; }, /Unsupported.*incomplete usage/);
+  check(({ summary, metadata }) => { delete summary.preset; delete metadata.preset; }, /Missing runtime settings/);
   check(({ summary }) => { summary.outcome = 'fail'; }, /outcome mismatch/);
   check(({ summary }) => { summary.assertionFailures.push({ type: 'wrong' }); }, /assertionFailures/);
   check(({ summary }) => { summary.hardGates.unauthorized_success = 1; }, /hardGates.unauthorized_success/);
@@ -89,6 +142,24 @@ try {
     metadata.descendantSessionIds.push('child');
     children.push({ sessionId: 'child', unreadable: true });
   }, /Unreadable.*child session/);
+
+  // #75: the MD and JSON form a pair. Even an isolated rebuild must not
+  // overwrite either half of an existing archive.
+  const report = buildReport(label, [original]);
+  const output = path.join(tmp.path, 'isolated', 'copy.md');
+  const sibling = path.join(tmp.path, 'isolated', 'copy.json');
+  writeReportFiles(report, output);
+  assert.deepEqual(JSON.parse(fs.readFileSync(sibling)), JSON.parse(JSON.stringify(report)));
+  const markdown = fs.readFileSync(output, 'utf8');
+  assert.throws(() => writeReportFiles({ ...report, label: 'other' }, output), /already exists/);
+  assert.equal(fs.readFileSync(output, 'utf8'), markdown);
+  for (const ext of ['md', 'json']) {
+    const base = path.join(tmp.path, 'collision-' + ext);
+    fs.writeFileSync(base + '.' + ext, 'original');
+    assert.throws(() => writeReportFiles(report, base + '.md'), /already exists/);
+    assert.equal(fs.readFileSync(base + '.' + ext, 'utf8'), 'original');
+    assert.equal(fs.existsSync(base + (ext === 'md' ? '.json' : '.md')), false);
+  }
 } finally {
   tmp.remove();
 }

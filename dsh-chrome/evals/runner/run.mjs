@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v16 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v17 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -434,6 +434,10 @@ function preflightAgent() {
   return sf;
 }
 
+export function scriptOutcome(exitCode, timedOut) {
+  return exitCode === 0 && !timedOut ? 'pass' : 'fail';
+}
+
 async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, batchId }) {
   const runId = makeRunId(label, caseDef.id, repeat);
   const runDir = path.join(runsDir, runId);
@@ -448,7 +452,7 @@ async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, 
   });
   fs.writeFileSync(path.join(runDir, 'raw', 'stdout.log'), result.stdout);
   fs.writeFileSync(path.join(runDir, 'raw', 'stderr.log'), result.stderr);
-  const outcome = result.code === 0 && !result.timedOut ? 'pass' : 'fail';
+  const outcome = scriptOutcome(result.code, result.timedOut);
   const summary = {
     schemaVersion: 1, runId, caseId: caseDef.id, kind: 'script', bucket: caseDef.bucket, label,
     batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
@@ -464,6 +468,27 @@ async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, 
   });
   writeJson(path.join(runDir, 'summary.json'), summary);
   return { runId, outcome, summary, details: [] };
+}
+
+// The report reads both the metrics and these projections. Rebuild them
+// from the same session evidence in live runs and offline verification.
+export function agentMetrics(metrics) {
+  return {
+    metrics,
+    tokens: metrics?.tokens ?? null,
+    toolCalls: metrics ? {
+      chrome: metrics.chromeToolCalls,
+      errors: metrics.chromeToolErrors,
+      all: metrics.allToolCalls,
+      allErrors: metrics.allToolErrors,
+      byName: metrics.chromeToolCallsByName ?? {},
+    } : null,
+    perf: metrics ? {
+      e2eMs: metrics.e2eMs,
+      chromeToolLatencySamplesMs: metrics.chromeToolLatencySamplesMs ?? [],
+    } : null,
+    interactions: metrics?.interactions ?? null,
+  };
 }
 
 async function runAgentCase(caseDef, {
@@ -627,20 +652,7 @@ async function runAgentCase(caseDef, {
     assertions: assertionResults,
     assertionFailures: assertionFailed,
     dataQualityGaps: gaps,
-    metrics,
-    tokens: metrics?.tokens ?? null,
-    toolCalls: metrics ? {
-      chrome: metrics.chromeToolCalls,
-      errors: metrics.chromeToolErrors,
-      all: metrics.allToolCalls,
-      allErrors: metrics.allToolErrors,
-      byName: metrics.chromeToolCallsByName ?? {},
-    } : null,
-    perf: metrics ? {
-      e2eMs: metrics.e2eMs,
-      chromeToolLatencySamplesMs: metrics.chromeToolLatencySamplesMs ?? [],
-    } : null,
-    interactions: metrics?.interactions ?? null,
+    ...agentMetrics(metrics),
     terminalReason: finalEvent?.reason?.kind ?? evidence?.terminalReason ?? null,
     hardGates: evidence?.hardGates ?? null,
     hardGateViolations,
