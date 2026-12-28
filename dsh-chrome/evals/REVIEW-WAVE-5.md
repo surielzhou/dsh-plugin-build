@@ -2,7 +2,7 @@
 
 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。[dsh 第十四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 已关闭 #83–#89。`c2b07a6` 的 [baseline-v19](reports/baseline-v19.md) 为 53/55，两个 GitHub 用例在续读后丢失断言证据。新候选需复测 #90、#91，其余各行保留作回归清单。
 
-在 `dsh-chrome/` 下运行 `node test/host-actions.test.mjs` 复现 [Host 时序](../test/host-actions.test.mjs)。`node test/eval-trace.test.mjs` 同时运行[回放断言](../test/eval-trace.test.mjs)和[归档核对测试](../test/replay.mjs)。模拟桥及临时数据不依赖现场 profile。真实 Chrome 和人工授权需另验。
+[本轮 L1](reports/smoke-followup-v19-l1.md) 对应 `4117a86`。在 `dsh-chrome/` 下运行 `node test/host-actions.test.mjs` 复现 [Host 时序](../test/host-actions.test.mjs)。`node test/eval-trace.test.mjs` 同时运行[回放断言](../test/eval-trace.test.mjs)和[归档核对测试](../test/replay.mjs)。模拟桥及临时数据不依赖现场 profile。真实 Chrome 和人工授权需另验。
 
 | Issue | 复测内容 | 通过条件 |
 |---|---|---|

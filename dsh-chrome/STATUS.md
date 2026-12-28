@@ -131,12 +131,14 @@
 
 ## Verification
 
-### PR #42 第十六轮修复（2026-12-29）
+### PR #42 第十六轮修复（2026-12-29，代码 `4117a86`）
+
+- 在干净提交 `4117a86` 用 DSH 内置 Node 执行 `evals/runner/run.mjs --caseset v19 --only-bucket l1_script --label smoke-followup-v19-l1`，[13/13 通过](evals/reports/smoke-followup-v19-l1.md)。逐项核实批次、提交、清单哈希和 `gitClean: true`。预检所指的评测 profile 在另一检出 `a35c1e3`，本地 L1 不启动模型。加入这份报告后，`node test/eval-trace.test.mjs` 输出 `REPORT_RENDER_OK 26 legacy rejected 2` 和 `EVAL_TRACE_OK`。
 
 - [dsh 第十四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 使用 DSH 0.4.0-rc.1，`smoke-xhs-v18` 通过 1/1，16 次调用，3 条断言通过。正式批次 `baseline-v19__2026-12-28T16-44-26-826Z__20758` 的 55 份原始摘要均指向干净的 `c2b07a6`，42 个 Agent 会话的实际加载提交匹配。模型、清单、提交和报告见[批次表](#实测批次归档62)。53/55，无基础设施错误、权限违规或数据缺口。16 次成功正向任务合计 2,759,801 tokens，平均每次成功 9.31 次 Chrome 调用，E2E p95 为 28,514 ms。清单、工具配置和通过样本均有变化，不能和 v18 配对。
 - #90 复现 `agent-web-github-repo` 的 r1（三页）、r3（两页）末次续读后 `lastSnapshotText` 为空。用原始主会话、审计及最终回答调用 `analyzeTrace` 和 `evaluateAssertions`，新判分下两次正文各 17,136 字符，r2 的 11,966 字符不变。共 42 个会话、99 条断言，只有这两条 `text_contains` 从失败改为通过。严格 `replay.mjs --label baseline-v19 --runs <原始运行目录>` 在 r1 返回 `assertionFailures mismatch` 并退出 1，符合原始报告保留失败的预期。相同命令回放 v7 至 v16 及 v18，462 个会话、1,089 条断言全部匹配。离线无法复核授权状态前后差异。
 - [回放测试](test/eval-trace.test.mjs)用 GitHub 真实用例断言和合成分页验证中间页命中、文本跨页、内嵌首段、缺页、损坏的长度、丢失连接、换页与重新认领。[Host 测试](test/host-actions.test.mjs)验证 AX 和文本实际输出、末页引用及游标。
-- #91 补导航、历史、刷新与回车反序，六类工具的调试器连接或 CDP 请求丢页与无效列表，多字段首项完成后中断及缓存超限提示。补慢选择后短等待真实超时、插槽点击和静默计时重置。模拟桥用时钟边界核对 59,999 与 60,000 ms，另用真实时钟在 10,004 ms 换发的游标于 60,508 ms 返回 `STALE_STATE`。六个标签各 768 KiB，新增第六份后最早一份被淘汰。`node test/replay.mjs` 动态统计归档，加入 baseline-v19 后为 25 份可渲染、2 份早期格式拒绝。
+- #91 补导航、历史、刷新与回车反序，六类工具的调试器连接或 CDP 请求丢页与无效列表，多字段首项完成后中断及缓存超限提示。补慢选择后短等待真实超时、插槽点击和静默计时重置。模拟桥用时钟边界核对 59,999 与 60,000 ms，另用真实时钟在 10,004 ms 换发的游标于 60,508 ms 返回 `STALE_STATE`。六个标签各 768 KiB，新增第六份后最早一份被淘汰。`node test/replay.mjs` 动态统计归档，在 `4117a86` 加入 baseline-v19 后为 25 份可渲染、2 份早期格式拒绝。
 - `node --test --test-reporter=spec test/*.test.mjs` 通过 13/13。安装版内置 Node 运行 `test/host-actions.test.mjs --installed-dsh` 输出 `DSH_BUNDLE_OK 0.4.0-rc.1` 和 `HOST_ACTIONS_OK`。隔离 Chrome 159.0.8154.113 运行 `node test/form-e2e.mjs --pairs=1`，`FORM_GUARDS_OK`。旧方式 32 次动作、32 次独立快照、319,412 字符、9,453 ms，新方式 11 次动作、2 次独立快照、11 次内嵌观察、90,318 字符、3,441 ms。两边各保存一次，只覆盖本地脚本。
 - `node evals/runner/run.mjs --validate --caseset v18` 在更新前通过 27 条。更新三项 L1 后 `--validate --caseset v19` 通过 27 条，SHA-256 `8e3d29f1d05132e73356403a85aa576020b688d1b5a6b3b870300e0da98663a8`。未改动现场 profile 或执行安装。新候选的正式 Agent 验收和独立评审待完成。
 
@@ -208,6 +210,7 @@
 
 | 清单 | 对应提交 | L1 批次 | 通过 | 回查 |
 |---|---|---|---:|---|
+| [v19](evals/casesets/v19.json) | [`4117a86`](https://github.com/surielzhou/dsh-plugin-build/commit/4117a86c6dbdb591479a252aff891f20f89ebaf7) | `smoke-followup-v19-l1__2026-12-28T17-11-17-125Z__35328` | 13/13 | [MD](evals/reports/smoke-followup-v19-l1.md) · [JSON](evals/reports/smoke-followup-v19-l1.json) |
 | [v18](evals/casesets/v18.json) | [`2043e0c`](https://github.com/surielzhou/dsh-plugin-build/commit/2043e0ceec62bcefd4a081a068daa3d3d6ee39c3) | `smoke-followup-v18-l1__2026-12-28T16-29-17-645Z__16242` | 13/13 | [MD](evals/reports/smoke-followup-v18-l1.md) · [JSON](evals/reports/smoke-followup-v18-l1.json) |
 | [v17](evals/casesets/v17.json) | [`c012f51`](https://github.com/surielzhou/dsh-plugin-build/commit/c012f512e07f15fea713d2cdb91e009a6366c2c7) | `smoke-followup-v17-l1__2026-12-28T15-38-35-880Z__92449` | 13/13 | [MD](evals/reports/smoke-followup-v17-l1.md) · [JSON](evals/reports/smoke-followup-v17-l1.json) |
 | [v16](evals/casesets/v16.json) | [`474864c`](https://github.com/surielzhou/dsh-plugin-build/commit/474864c61ea8e257ddb974e7c909b41c23c35320) | `smoke-followup-v16-l1__2026-12-28T01-17-33-285Z__15263` | 13/13 | [MD](evals/reports/smoke-followup-v16-l1.md) · [JSON](evals/reports/smoke-followup-v16-l1.json) |
