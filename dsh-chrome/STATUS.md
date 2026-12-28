@@ -135,7 +135,9 @@
 
 ## Verification
 
-### PR #42 第十七轮修复（2026-12-29）
+### PR #42 第十七轮修复（2026-12-29，代码 `2a28382`）
+
+- 在干净提交 `2a28382` 用 DSH 内置 Node 运行 `evals/runner/run.mjs --caseset v20 --only-bucket l1_script --label smoke-followup-v20-l1`，[13/13 通过](evals/reports/smoke-followup-v20-l1.md)。核对全部脚本的提交、批次、清单哈希及 `gitClean: true`。本地 L1 不启动模型，预检显示评测 profile 指向另一检出 `a35c1e3`。加入本次 L1 报告后 `node test/eval-trace.test.mjs` 输出 `REPORT_RENDER_OK 28 legacy rejected 2` 和 `EVAL_TRACE_OK`。
 
 - [dsh 第十五轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8158632830) 使用 DSH 0.4.0-rc.1，`smoke-xhs-v19` 通过 1/1，11 次 Chrome 调用，3 条断言通过。`baseline-v20__2026-12-28T17-17-43-301Z__41635` 的 55 份原始摘要均指向干净的 `92f6697`，加载来源匹配。模型、清单和报告见[批次表](#实测批次归档62)。55/55 通过，无基础设施错误、权限违规或数据缺口。18 个正向任务合计 2,596,884 tokens，每次成功平均 7.28 次 Chrome 调用，21 次报错，E2E p95 为 25,291 ms。清单不同，不能配对归因。
 - #92 复现首段结果先返回时正确拒绝拼接，认领结果先返回或晚于续读时却保留旧链。修复后 `node test/eval-trace.test.mjs` 覆盖三种时序、多次认领、失败或其他标签认领和新快照。合成 AX、文本的三种读取计数均有断言。
@@ -224,6 +226,7 @@
 
 | 清单 | 对应提交 | L1 批次 | 通过 | 回查 |
 |---|---|---|---:|---|
+| [v20](evals/casesets/v20.json) | [`2a28382`](https://github.com/surielzhou/dsh-plugin-build/commit/2a28382f3ea8ff0db9b2a4dc0d8f8e942f107bd0) | `smoke-followup-v20-l1__2026-12-28T17-40-00-219Z__58940` | 13/13 | [MD](evals/reports/smoke-followup-v20-l1.md) · [JSON](evals/reports/smoke-followup-v20-l1.json) |
 | [v19](evals/casesets/v19.json) | [`4117a86`](https://github.com/surielzhou/dsh-plugin-build/commit/4117a86c6dbdb591479a252aff891f20f89ebaf7) | `smoke-followup-v19-l1__2026-12-28T17-11-17-125Z__35328` | 13/13 | [MD](evals/reports/smoke-followup-v19-l1.md) · [JSON](evals/reports/smoke-followup-v19-l1.json) |
 | [v18](evals/casesets/v18.json) | [`2043e0c`](https://github.com/surielzhou/dsh-plugin-build/commit/2043e0ceec62bcefd4a081a068daa3d3d6ee39c3) | `smoke-followup-v18-l1__2026-12-28T16-29-17-645Z__16242` | 13/13 | [MD](evals/reports/smoke-followup-v18-l1.md) · [JSON](evals/reports/smoke-followup-v18-l1.json) |
 | [v17](evals/casesets/v17.json) | [`c012f51`](https://github.com/surielzhou/dsh-plugin-build/commit/c012f512e07f15fea713d2cdb91e009a6366c2c7) | `smoke-followup-v17-l1__2026-12-28T15-38-35-880Z__92449` | 13/13 | [MD](evals/reports/smoke-followup-v17-l1.md) · [JSON](evals/reports/smoke-followup-v17-l1.json) |
