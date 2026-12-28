@@ -2,7 +2,7 @@
 
 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。[dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 在 `6e3e5ae` 通过小红书 smoke 和 [baseline-v18](reports/baseline-v18.md) 55/55，关闭 #72–#82。表单证据限[接口与脚本](FORM-E2E.md)。本轮验证以下七项。
 
-在 `dsh-chrome/` 下运行 `node test/host-actions.test.mjs` 复现 [Host 时序](../test/host-actions.test.mjs)。`node test/eval-trace.test.mjs` 同时运行[回放断言](../test/eval-trace.test.mjs)和[归档核对测试](../test/replay.mjs)。模拟桥及临时数据不依赖现场 profile。真实 Chrome 和人工授权需另验。
+[本轮本地 L1 报告](reports/smoke-followup-v18-l1.md)对应 `2043e0c`。在 `dsh-chrome/` 下运行 `node test/host-actions.test.mjs` 复现 [Host 时序](../test/host-actions.test.mjs)。`node test/eval-trace.test.mjs` 同时运行[回放断言](../test/eval-trace.test.mjs)和[归档核对测试](../test/replay.mjs)。模拟桥及临时数据不依赖现场 profile。真实 Chrome 和人工授权需另验。
 
 | Issue | 复测内容 | 通过条件 |
 |---|---|---|
@@ -34,7 +34,7 @@
 | #67 | 在非目标动作中多传未授权或被封禁的 `url`，对照 `create`、`navigate` 和 `download` 真正使用的目标、`meta.url` 和审计 | 仅多传参数时 `unauthorized_success` 为 0。未授权或已封禁的实际目标却返回成功时为 1 |
 | #63 F | 让前两次 `Page.getFrameTree` 各触发一次新快照，在第三次 `tabs.claim.verify` 排队时封禁站点，再继续认领。另测首轮撤销站点授权 | 返回 `ok: true`、`refsInvalidated: true`，提示重新取快照，地址和快照证据已清空。第三轮封禁只有两次主帧读取和两条核对许可，首轮撤销两项均为零。两种情况都无 `ACTION_FAILED` |
 | #63 G | 暂停认领的主帧读取，改变加载标识，让 `click e1` 报 `STALE_REF` 后放行。另测放行前取 e2 | 无新快照时结果带 `refsInvalidated: true`，摘要提示 `chrome_snapshot`，下一次无快照认领不重复提示。已取得且核实 e2 时不报失效，回放仍指向 e2，点击成功 |
-| #64 | 打开 [Verification](../STATUS.md#verification) 中 v11 至 v17 的 L1 报告。用各自对应提交校验清单，核对原批次编号和 13 个 runId。用当前报告器和原始批次摘要重建报告 | 每个版本各 27 条、L1 各 13/13，脚本无 sessionId。历史清单与当前 case 文件不匹配时拒绝校验。报告先列权限门槛，按批次保留归档说明，不从同名标签的其他批次复制 |
+| #64 | 打开 [Verification](../STATUS.md#verification) 中 v11 至 v18 的 L1 报告。用各自对应提交校验清单，核对原批次编号和 13 个 runId。用当前报告器和原始批次摘要重建报告 | 每个版本各 27 条、L1 各 13/13，脚本无 sessionId。历史清单与当前 case 文件不匹配时拒绝校验。报告先列权限门槛，按批次保留归档说明，不从同名标签的其他批次复制 |
 | #60 C | 挂起重新认领的 `Page.getFrameTree`，导航到新地址、更新标题并取 e2，再放行。另在两次 `tabs.list` 中分别挂起 | 返回新 URL 和标题，`refsInvalidated: false`。回放保留 e2 和新页面证据，e2 可点击。单纯导航未取新快照时旧引用失效，单改标题时 e1 仍可点击 |
 | #60 D | 核对中先取 e2，再保持 URL 重载，改变 `loaderId`。在末次列表读取时重复。另测只取 e2 和每轮都取新快照 | 重载后认领即提示 `refsInvalidated: true`，点击前快照、URL、标题和正文已清空，e2 报 `STALE_REF`。仅刷新时保留 e2。连续三轮变化返回可重试的 `ACTION_FAILED`，原归属下 e4 仍能点击 |
 | #61 取消与竞争 | 让一次 e1 点击停在预检后。重新认领，分别在主帧读取及末次列表读取时用 `AbortController` 取消，放行成功响应。另测竞争认领和断连 | 两次取消均报 `CANCELLED` 且原点击成功。另一次认领成功后旧请求报 `CONNECTION_LOST`，有 `claimChanged`，保留仍有效的 e1 或新 e2。模拟桥断连时旧调用审计同时有 `connectionLost` 与 `snapshotInvalidated` |

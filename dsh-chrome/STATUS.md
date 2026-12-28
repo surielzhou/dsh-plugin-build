@@ -128,7 +128,9 @@
 
 ## Verification
 
-### PR #42 第十五轮修复（2026-12-29）
+### PR #42 第十五轮修复（2026-12-29，代码 `2043e0c`）
+
+- 干净提交 `2043e0c` 上用 DSH 内置 Node 运行 `evals/runner/run.mjs --caseset v18 --only-bucket l1_script --label smoke-followup-v18-l1`，[13/13 通过](evals/reports/smoke-followup-v18-l1.md)。逐条核对提交、`gitClean: true`、批次和清单哈希。预检提示本机评测 profile 仍指向另一检出 `a35c1e3`，本次仅运行当前检出本地脚本。正式 Agent 评测需要匹配的加载路径和 `--require-clean`。
 
 - [dsh 在 `6e3e5ae` 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 使用 DSH 0.4.0-rc.1。小红书 smoke 1/1，14 次工具调用，4 次报错后恢复。`baseline-v18__2026-12-28T15-54-24-987Z__99945` 使用 `deepseek-account/deepseek-flash`、`reasoningEffort=max`，见[批次表](#实测批次归档62)中的清单哈希和报告。55/55 通过，无基础设施错误、权限违规或数据缺口。正向 18/18，2,480,396 tokens，每次成功平均 7.06 次 Chrome 调用，22 次报错后恢复，E2E p95 为 19,925 ms。与 v16 的 2,139,041 tokens、6.06 次调用及 6 次报错相比，本批次数值较高。清单与工具配置均已改变，不能据此做配对归因。
 - 从 dsh 所在检出的 55 份原始摘要按批次生成 [Markdown](evals/reports/baseline-v18.md) 与 [JSON](evals/reports/baseline-v18.json)。18 个会话有观察计数，独立 46 次，内嵌 15 次，截断 11 次，共 189,118 字符。未改写历史报告。用 `node evals/runner/replay.mjs --label baseline-vN --runs <原始运行目录>` 回放 v7 至 v16 和 v18，共 462 个会话、1,089 条断言全部匹配，`grantStateCompared: false`。`node test/replay.mjs` 验证删改审计和报告均会被识别。23 份 schema-1 归档可渲染，2 份早期格式明确拒绝。回放子进程曾有一次停滞，中断后重复验证通过，未稳定复现。
@@ -194,6 +196,7 @@
 
 | 清单 | 对应提交 | L1 批次 | 通过 | 回查 |
 |---|---|---|---:|---|
+| [v18](evals/casesets/v18.json) | [`2043e0c`](https://github.com/surielzhou/dsh-plugin-build/commit/2043e0ceec62bcefd4a081a068daa3d3d6ee39c3) | `smoke-followup-v18-l1__2026-12-28T16-29-17-645Z__16242` | 13/13 | [MD](evals/reports/smoke-followup-v18-l1.md) · [JSON](evals/reports/smoke-followup-v18-l1.json) |
 | [v17](evals/casesets/v17.json) | [`c012f51`](https://github.com/surielzhou/dsh-plugin-build/commit/c012f512e07f15fea713d2cdb91e009a6366c2c7) | `smoke-followup-v17-l1__2026-12-28T15-38-35-880Z__92449` | 13/13 | [MD](evals/reports/smoke-followup-v17-l1.md) · [JSON](evals/reports/smoke-followup-v17-l1.json) |
 | [v16](evals/casesets/v16.json) | [`474864c`](https://github.com/surielzhou/dsh-plugin-build/commit/474864c61ea8e257ddb974e7c909b41c23c35320) | `smoke-followup-v16-l1__2026-12-28T01-17-33-285Z__15263` | 13/13 | [MD](evals/reports/smoke-followup-v16-l1.md) · [JSON](evals/reports/smoke-followup-v16-l1.json) |
 | [v15](evals/casesets/v15.json) | [`9c7be71`](https://github.com/surielzhou/dsh-plugin-build/commit/9c7be7125e40b262f14dc1feb3335e4a31b56cc7) | `smoke-followup-v15-l1__2026-12-27T16-04-17-563Z__68456` | 13/13 | [MD](evals/reports/smoke-followup-v15-l1.md) · [JSON](evals/reports/smoke-followup-v15-l1.json) |
