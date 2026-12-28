@@ -32,6 +32,7 @@ export function snapshotPresentationMeta(_args, value) {
     ...(value?.reads && {
       reads: value.reads, characters: value.text.length, continued: value.continued,
       partial: value.partial, diff: value.diff,
+      ...(value.cursor && { nextCursor: value.cursor }),
     }),
   };
 }

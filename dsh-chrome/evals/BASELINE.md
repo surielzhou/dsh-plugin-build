@@ -4,9 +4,10 @@
 
 ## Baseline 状态
 
+- [dsh 第十四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 在 `c2b07a6` 上以清单 v18 完成 [baseline-v19](reports/baseline-v19.md)（[JSON](reports/baseline-v19.json)）。53/55，未接受。GitHub 仓库页 r1、r3 以游标续读结束，旧评测器丢弃了正文。#90 修复后离线重算仅这两条断言改变。正式验收仍需新批次 55/55、无权限违规、无基础设施错误、无数据缺口。
 - [dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 在 `6e3e5ae` 上使用 DSH 0.4.0-rc.1 和 caseset v17 通过 55/55 次运行。正向任务 18/18，合计 2,480,396 tokens，每次成功平均 7.06 次 Chrome 调用，共 22 次报错，均恢复。无基础设施错误、数据缺口或权限违规。见 [Markdown](reports/baseline-v18.md) 和 [JSON](reports/baseline-v18.json)。
-- 实测有四种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 改为 `a60e9f81…`（32 个工具）。跨批次的 token 差异不能归因于插件优化。
-- 当前清单为 [v18](casesets/v18.json)，SHA-256 `6465e65777bfa48dece4361dc72aae5c6834f97a86fdaea271a54a35d9bd5ba5`。更新快照、动作、Host 和回放四项 L1，保留 14 条 Agent 用例。当前待测批次 `baseline-v19`。`baseline-v17` 编号保留给 `e586e60` 与清单 v16，未归档实测。详见[长表单验证](FORM-E2E.md)和[历史报告](../STATUS.md#verification)。
+- 实测有五种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 改为 `a60e9f81…`，v19 为 `89bc835c…`，各有 32 个工具。跨批次的 token 差异不能归因于插件优化。
+- 当前清单为 [v19](casesets/v19.json)，SHA-256 `8e3d29f1d05132e73356403a85aa576020b688d1b5a6b3b870300e0da98663a8`。更新动作、Host 和回放三项 L1，保留 14 条 Agent 用例和原断言。当前待测批次 `baseline-v20`。`baseline-v17` 编号保留给 `e586e60` 与清单 v16，未归档实测。详见[长表单验证](FORM-E2E.md)和[历史报告](../STATUS.md#verification)。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
@@ -61,6 +62,6 @@
 - baseline 与 candidate 的摘要分别放 `evals/reports/`（`*.json` + `*.md`），raw trace / 截图在 `evals/runs/`（本地 gitignored）。
 - 由插件主 dsh 会话运行并生成报告；另一个 Agent 按 review issue / 评审流程复核摘要与数据一致性。报告必须能回到 case → run → sessionId。
 - 把提交号、用例集 SHA-256、模型、日期与同一批次的两份报告链接写入 [STATUS.md 的 Verification](../STATUS.md#verification)，在任何优化实现前锁定。工具配置变化时在报告中记录 `toolSettings` 和可比性结论。PR 评论保留复测现场，报告与记录随分支提交。
-- baseline-v6 至 v16 及 v18 均按原始 `batchId` 归档。`generatedAt` 是生成报告的时点，运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
+- baseline-v6 至 v16 及 v18、v19 均按原始 `batchId` 归档。`generatedAt` 是生成报告的时点，运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
 - [archive-notes.json](archive-notes.json) 按完整批次编号保存脱敏说明。用当前报告器和原始 `runs/` 摘要重建时，执行 `report.mjs --label <label> --batch <batchId> --out <新路径>.md`。Markdown 与 JSON 在同一目录新建。任一文件已存在即拒绝写入。相同标签的其他批次不会继承归档说明。仅运行脚本时，模型和插件匹配值均来自预检。
 - 历史偏差（#75）可从 Git 追溯。[9ab8a4a](https://github.com/surielzhou/dsh-plugin-build/commit/9ab8a4a) 改过 baseline-v6 至 v12 的说明，变更前版本见 [16e51c7](https://github.com/surielzhou/dsh-plugin-build/tree/16e51c7/dsh-chrome/evals/reports)。[9c7be71](https://github.com/surielzhou/dsh-plugin-build/commit/9c7be71) 为 13 份已发布 JSON 补过 `archiveNoteCount`，其中 baseline-v6 至 v14 共 9 份，smoke-followup-v11 至 v14 的 L1 共 4 份。同期新增的 baseline-v15 单独计。补字段前版本见 [589bc38](https://github.com/surielzhou/dsh-plugin-build/tree/589bc38/dsh-chrome/evals/reports)。这些历史操作没有建立改写旧报告的例外。本轮保持所有已发布文件原样，兼容逻辑见[指标说明](METRICS.md)。

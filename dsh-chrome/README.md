@@ -93,7 +93,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v18](evals/reports/baseline-v18.md)（`6e3e5ae`）。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 通过插件加载和真实 Chrome 小红书 smoke。[baseline-v19](evals/reports/baseline-v19.md) 在 `c2b07a6` 通过 53/55，两次 GitHub 页面续读后的断言失败。最近通过的完整批次为 [baseline-v18](evals/reports/baseline-v18.md)。
 
 1. **注册 native host**：
    ```bash
@@ -123,7 +123,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md)提供当前 v18 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v18-l1.md)和离线回放命令。已核对 baseline-v7 至 v16 和 v18 的归档。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v19 清单的校验、L1 批量运行和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

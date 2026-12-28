@@ -230,6 +230,94 @@ for (const [name, args, errorCode, fields] of [
   }
 }
 
+// #90: reduced Agent fixture using the real GitHub case assertions. The
+// old Host exposed the next cursor only in its final truncation hint.
+{
+  const github = JSON.parse(fs.readFileSync(new URL('../evals/cases/agent-web-github-repo/case.json', import.meta.url)));
+  const tab = { tabId: 7, title: 'dsh-plugin-build', url: github.setup.startUrl };
+  const prefix = '[Continuing the frozen snapshot. Prior refs have expired.]\n';
+  const chunk = (id, body, { mode = 'ax', cursor, next, legacy = false, ...other } = {}) => {
+    const hint = next ? '\n[' + (mode === 'ax' ? 'snapshot' : 'text')
+      + ' truncated: character limit (6000); continue with chrome_snapshot(' + JSON.stringify({ cursor: next }) + ').]' : '';
+    const text = (cursor ? prefix : '') + body + hint;
+    return { text, meta: { ...tab, snapshotId: id, mode, reads: { full: cursor ? 0 : 1 },
+      continued: !!cursor, partial: !!cursor, truncated: !!next, characters: text.length,
+      ...(!legacy && next && { nextCursor: next }), ...other } };
+  };
+  const read = (seq, part, cursor) => [
+    call(seq, String(seq), 'chrome_snapshot', { tabId: part.meta.tabId, cursor }),
+    result(seq + 1, String(seq), part),
+  ];
+  const first = chunk('a', '[e1] heading "About"', { next: 'one', legacy: true });
+  const middle = chunk('b', '[e2] StaticText "dsh插件建设"', { cursor: 'one', next: 'two', legacy: true });
+  const last = chunk('c', '[e3] link "Last"', { cursor: 'two', legacy: true });
+  const records = [...read(39, first), ...read(45, middle, 'one'), ...read(51, last, 'two')];
+  const e = analyzeTrace(records);
+  assert.equal(e.snapshotFresh, true);
+  assert.equal(e.lastSnapshotMeta, last.meta);
+  assert.equal(e.lastSnapshotText, '[e1] heading "About"\n[e2] StaticText "dsh插件建设"\n[e3] link "Last"');
+  assert.deepEqual(evaluateAssertions(github.assertions, e).map(c => c.ok), [true, true, true]);
+  assert.equal(e.metrics.observations.continued, 2);
+  assert.equal(e.metrics.observations.characters, first.text.length + middle.text.length + last.text.length);
+  assert.equal(evaluateAssertions([{ type: 'text_not_contains', value: 'absent' }], e)[0].ok, false);
+
+  // A new read replaces the entire chain. Neither a missing link nor a
+  // retired snapshot can be repaired by another successful cursor result.
+  const replacement = chunk('d', '[e4] link "Another"');
+  assert.equal(analyzeTrace([...records, ...read(53, replacement)]).lastSnapshotText, replacement.text);
+  for (const [gap, page = middle, cursor = 'one', audit = []] of [
+    [[], last, 'two'], [[], middle, 'wrong'],
+    [[], { ...middle, meta: { ...middle.meta, tabId: 8 } }],
+    [[], { ...middle, meta: { ...middle.meta, mode: 'text' } }],
+    [[], { ...middle, meta: { ...middle.meta, url: tab.url + '/new' } }],
+    [[], { ...middle, meta: { ...middle.meta, snapshotId: 'a' } }],
+    [[], middle, 'one', [{ callId: '39', connectionEpoch: 1 }, { callId: '45', connectionEpoch: 2 }]],
+    [read(41, replacement)],
+    [[call(41, 'same', 'chrome_tabs', { action: 'claim' }), result(42, 'same', { meta: { tab } })]],
+    [[call(41, 'w', 'chrome_act', { action: 'click' }), result(42, 'w', { meta: { ...tab, refsInvalidated: true } })]],
+    [[call(41, 'r', 'chrome_tabs', { action: 'claim' }), result(42, 'r', {
+      meta: { tab, refsInvalidated: true, invalidatedSnapshotId: 'a' },
+    })]],
+  ]) {
+    const broken = analyzeTrace([...read(39, first), ...gap, ...read(45, page, cursor)], { audit });
+    assert.equal(broken.snapshotFresh, false);
+    assert.equal(broken.lastSnapshotText, null);
+  }
+  const reclaimed = [...read(39, first), call(41, 'same', 'chrome_tabs', { action: 'claim' }),
+    result(42, 'same', { meta: { tab } })];
+  assert.equal(analyzeTrace(reclaimed).lastSnapshotText, '[e1] heading "About"');
+
+  // A retired ancestor can be identified by a late claim even after the
+  // last page was delivered. The old call number alone would not catch it.
+  const lateClaim = [call(38, 'claim', 'chrome_tabs', { action: 'claim' }), ...records,
+    result(53, 'claim', { meta: { tab, refsInvalidated: true, invalidatedSnapshotId: 'a' } })];
+  assert.equal(analyzeTrace(lateClaim).snapshotFresh, false);
+
+  // Text is whitespace-normalized before pagination. A word may straddle
+  // the split, including when the first page came from an action.
+  const start = chunk('s', 'dsh插', { mode: 'text', next: 'x' });
+  const end = chunk('t', '件建设', { mode: 'text', cursor: 'x' });
+  const embedded = [
+    call(1, 'act', 'chrome_act', { action: 'click', observe: 'full' }),
+    result(2, 'act', { text: 'click\n' + start.text, meta: { ...tab, refsInvalidated: true, observation: start.meta } }),
+    ...read(3, end, 'x'),
+  ];
+  const text = analyzeTrace(embedded);
+  assert.equal(text.lastSnapshotText, 'dsh插件建设');
+  assert.equal(text.lastSnapshotMeta, end.meta);
+  assert.equal(evaluateAssertions(github.assertions, text).every(c => c.ok), true);
+  const cut = structuredClone(embedded);
+  cut[1].data.message.content[0].text = ('click\n' + start.text).slice(0, -1);
+  assert.equal(analyzeTrace(cut).lastSnapshotText, null);
+  // A damaged recording must not manufacture a match across omitted text.
+  const longer = chunk('s', 'dsh插...omitted...', { mode: 'text', next: 'x' });
+  for (const [a, b] of [[{ ...longer, text: start.text }, end], [start, { ...end, text: end.text + '!' }]]) {
+    const damaged = analyzeTrace([...read(1, a), ...read(3, b, 'x')]);
+    assert.equal(damaged.lastSnapshotText, null);
+    assert.equal(evaluateAssertions(github.assertions, damaged).at(-1).ok, false);
+  }
+}
+
 // #83/#84: within one tab, reversing the two completions cannot let an
 // older call overwrite, retire or resurrect newer page evidence.
 {
@@ -265,6 +353,10 @@ for (const [name, args, errorCode, fields] of [
     [snapshot(old), ['chrome_cdp', {}, {}], null, null],
     [snapshot(old), ['chrome_upload', {}, {}], null, null],
     [snapshot(old), key, current, null],
+    ...['navigate', 'back', 'forward', 'reload'].map(action =>
+      [snapshot(old), act(action, { ...current, refsInvalidated: true }), current, null]),
+    [snapshot(old), ['chrome_act', { action: 'type', pressEnter: true },
+      { meta: { ...current, refsInvalidated: true } }], current, null],
     [snapshot(old), ['chrome_tabs', { action: 'release' }, {}], null, null],
     [snapshot(old), ['chrome_tabs', { action: 'close' }, {}], null, null],
     [snapshot(old), ['chrome_act', { action: 'scroll' }, { errorCode: 'TAB_NOT_FOUND' }], null, null],

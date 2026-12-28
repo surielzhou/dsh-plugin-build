@@ -58,6 +58,7 @@
 - `chrome_tool_calls`（name 以 `chrome_` 开头）与 `all_tool_calls`；按工具名 / `actionClass` / act action 分桶。
 - `chrome_tool_errors = 失败结果数 / 总 chrome 调用数`；`error_code_histogram`。
 - `chrome_tool_calls_per_success = Σ chrome_tool_calls / 成功 run 数`，**只取 `bucket=positive_browser_execution`**（权限边界/negative 另报，不混入分母）。
+- 续读的 `text_contains` 在[可核对的同一冻结视图](RUNNER.md)中累计正文。`characters` 仍按各次实际返回的字符数相加，包含提示，只计一次。`continued` 计续读页数，续读不新增全树、局部树或文本读取。
 - 新版 `metrics.observations` 按成功结果区分独立 `explicit` 和内嵌 `embedded`，记录 `continued`、`truncated` 与两类快照的合计 `characters`。`full`、`partial` 和 `text` 统计实际快照读取请求，包含局部回退全树的两次请求。等待探测和失败调用不在该计数。旧记录没有这些计数时不补零。
 - 报告将八项计数写入 `runs[].observations`，只收录有观测指标的 Agent 运行。全批次跨桶加总至 `aggregate.observations`，其中 `runs` 为有计数的运行数。Markdown 的 **Snapshot observations** 给出相同分母和合计。没有计数的运行省略该字段，整批均无计数时也省略汇总与对应章节。字符数只统计快照正文，不能代替模型 token 用量。
 - `duplicate_calls`：相邻两次 chrome 工具名与参数（规范化后）相同；重试/死循环观察用。

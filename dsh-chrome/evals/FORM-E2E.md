@@ -53,4 +53,4 @@
 | [#81](https://github.com/surielzhou/dsh-plugin-build/issues/81) | 异步 combobox、独立 listbox、同名拒绝、原生 select、独立输入确认、字段替换后停止 | 核对业务组件的 ARIA 关联、选中结果、字段重绘、隐式提交风险和逐字段状态。未验证特定框架版本或无关联的虚拟列表 |
 | [#82](https://github.com/surielzhou/dsh-plugin-build/issues/82) | 500 ms 延迟选项由一次 click 等到，等待超时只点一次 | 按场景比较固定 wait 次数、工具耗时和端到端耗时，复核取消、重载与静默条件 |
 
-[dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 在 `6e3e5ae` 通过上述 #77–#82 接口与脚本验收，已关闭原单。报告见 [caseset v17 的 baseline-v18](reports/baseline-v18.md)。上表的日期字段是输入日期字符串的文本框。后续候选对原生日期控件在写入前拒绝，新增真实 `input[type=date]` 用例。#83–#89 的复测使用 [caseset v18](casesets/v18.json) 和新批次 `baseline-v19`，见[复测清单](REVIEW-WAVE-5.md)。
+[dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 在 `6e3e5ae` 通过上述 #77–#82 接口与脚本验收，已关闭原单。报告见 [caseset v17 的 baseline-v18](reports/baseline-v18.md)。上表的日期字段是输入日期字符串的文本框。后续候选对原生日期控件在写入前拒绝，新增真实 `input[type=date]` 用例。[dsh 第十四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 已关闭 #83–#89。[baseline-v19](reports/baseline-v19.md) 在两次 GitHub 续读后断言失败，见 [#90 与 #91 复测清单](REVIEW-WAVE-5.md)。

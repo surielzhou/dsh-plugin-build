@@ -1,6 +1,6 @@
 {
   "id": "l1-act-helpers",
-  "version": 4,
+  "version": 5,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 act helper 纯函数",

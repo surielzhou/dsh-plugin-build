@@ -187,11 +187,17 @@ try {
     children.push({ sessionId: 'child', unreadable: true });
   }, /Unreadable.*child session/);
 
-  // #89: reject pre-schema reports explicitly. Preserve missing measurements.
-  for (const legacy of ['baseline', 'smoke-all']) {
-    const raw = fs.readFileSync(new URL('../evals/reports/' + legacy + '.json', import.meta.url));
-    assert.throws(() => mdReport(JSON.parse(raw)), /Unsupported.*schemaVersion/);
+  // #89/#91: check the actual inventory, including newly published batches.
+  const archiveDir = new URL('../evals/reports/', import.meta.url);
+  const archived = fs.readdirSync(archiveDir).filter(name => name.endsWith('.json'));
+  const legacy = ['baseline.json', 'smoke-all.json'];
+  for (const name of legacy) assert.ok(archived.includes(name));
+  for (const name of archived) {
+    const report = JSON.parse(fs.readFileSync(new URL(name, archiveDir)));
+    if (legacy.includes(name)) assert.throws(() => mdReport(report), /Unsupported.*schemaVersion/);
+    else assert.match(mdReport(report), /^# dsh-chrome eval report/, name);
   }
+  console.log('REPORT_RENDER_OK', archived.length - legacy.length, 'legacy rejected', legacy.length);
   const legacyRun = structuredClone(original);
   delete legacyRun.metrics.observations;
   assert.equal(buildReport(label, [legacyRun]).aggregate.observations, undefined);

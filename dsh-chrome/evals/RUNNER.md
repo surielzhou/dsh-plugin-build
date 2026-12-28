@@ -15,10 +15,10 @@
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 从 `dsh-chrome/` 运行。当前用例集为 v18，`baseline-v19` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
-  - `run.mjs --caseset v18 --label baseline-v19 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v18 --label smoke-xhs-v18 --require-clean` 单独检查小红书用例，结果不计分。
-  - `report.mjs --label baseline-v19` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v19` 配对。
+- 从 `dsh-chrome/` 运行。当前用例集为 v19，`baseline-v20` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
+  - `run.mjs --caseset v19 --label baseline-v20 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v19 --label smoke-xhs-v19 --require-clean` 单独检查小红书用例，结果不计分。
+  - `report.mjs --label baseline-v20` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v20` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -43,7 +43,8 @@
 ## L3 断言：冻结 trace 证据（review #10）
 
 - run 结束后**不再读活页面**（`onTurnStopping` + headless exit 都会结束它）。断言只用已冻结的浏览器证据做确定性比较。DSH `session.v4` 的 `tool/result` 记录里，模型可见文本在 `data.message.content`；**结构化证据在 `data.meta`（来自工具 `output.presentationMeta`，不发给模型、零 token）**。
-  - `chrome_snapshot` 的 meta 保留标签、URL、标题、模式、截断原因、数量与快照编号。新结果另带 `reads`、`characters`、`continued`、`partial`、`diff`。续读的冻结页不能作为当前页面断言依据，局部或截断视图不能证明内容不存在。
+  - `chrome_snapshot` 的 meta 保留标签、URL、标题、模式、截断原因、数量与快照编号。新结果另带 `reads`、`characters`、`continued`、`partial`、`diff`。有下一页时在 meta 提供 `nextCursor`，动作内嵌观察沿用同一规则。续读成功后，按同一连接、标签、URL、模式和相邻游标累计已交付的正文，只保留末页元数据。旧版从截断提示末行核对游标。中间换页、失效、链断或上一页已被认领操作明确作废，均不能沿用旧证据。
+  - `snapshotFresh` 表示这份观察尚未被已知操作作废。冻结续读不会重新采样 DOM。`text_contains` 可验证已读文字。续读、局部或截断视图不能证明内容不存在，`text_not_contains` 不通过。AX 按行拼接，移除提示和删除行，文本按原分片无分隔拼接。
   - `chrome_act` 的 meta 保留动作、标签、最新 URL 和标题，以及旧引用失效标记。`observation` 携带新快照元数据。先清理旧版本，再按实际交付的正文长度提取末尾观察。AX 只采信有引用的实际行，剔除删除标记和提示。动作说明、选项摘要和模型回答都不能充当页面证据。
   - `chrome_tabs list` meta：`action / tabs[] / tab / count / groupId`（tabs 含 tabId/windowId/active/pinned/discarded/groupId/url/title/owned）。成功的 `close` 和 `release` 返回实际目标 `tabId`，省略参数时也能定位。重新认领时以最后核对的快照为准。若相对这份快照 URL 已变、同 URL 发生重载或无法核实当前文档，`claim` 的元数据含 `tab.tabId` 和 `refsInvalidated: true`，直接清除该页旧证据。
   - `chrome_download` meta：`action / downloadDirectory / id / filename / bytes / downloads[]`；文件内容可在 run 后按 filename 读。
@@ -89,6 +90,6 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 复现入口
 
-- [v18 清单](casesets/v18.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。历史清单必须与当时的 `case.json` 一起使用。不同检出不共享 `runs/`，用[批次与报告](../STATUS.md#verification)定位对应提交。L1 不启动模型，预检的 profile 路径差异不代表 L1 加载了该插件。
+- [v19 清单](casesets/v19.json) 固定 27 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。历史清单必须与当时的 `case.json` 一起使用。不同检出不共享 `runs/`，用[批次与报告](../STATUS.md#verification)定位对应提交。L1 不启动模型，预检的 profile 路径差异不代表 L1 加载了该插件。
 - [离线回放](README.md) 逐项核对清单、报告、`metadata.json` 和 `summary.json` 的来源及清洁状态。L1 按摘要中退出码与超时标志验证结果。Agent 从会话、审计和终态重算断言、工具指标、用量与结果，再对照逐条记录、权限计数与整批 `aggregate`。缺清单、旧配置、用例哈希不匹配、基础设施失败和用量不全分别报告原因并非零退出。回放不重新执行 L1、访问 profile 或重建当时的授权状态。
 - 从原始 `audit.jsonl` 重算 `missing`、`orphan` 的调用编号列表，核对摘要中的 `auditJoin` 与 `hardGateEvidence.auditJoin`。同步核对 `dataQualityGaps` 中的 `missing_audit:N`、`orphan_audit:N` 及报告逐条与整批脱敏代码。任一不符均非零退出。离线缺少授权状态产生的 `grant_state_unavailable` 不参与这一比较，运行环境独有的缺口仍只能从摘要对照报告。回放也按[指标定义](METRICS.md)核对成功快照的观测计数及汇总，原始记录未采集的指标不补零。

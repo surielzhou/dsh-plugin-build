@@ -134,7 +134,11 @@ function formPage() {
   const context = { document, window, location: { href: frame.url }, Event, HTMLInputElement: Input,
     getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, clearTimeout,
     MutationObserver: class {
-      observe() { document.observing = true; }
+      constructor(callback) { this.callback = callback; }
+      observe() {
+        document.observing = true;
+        document.onObserve?.(this.callback);
+      }
       disconnect() { document.observing = false; }
     },
   };
@@ -246,6 +250,29 @@ for (const independent of [false, true]) {
   }
 }
 
+// #91: a light-DOM span belongs to the host but renders inside a shadow
+// button. Following parentElement first would reverse both outcomes.
+for (const ref of ['e1', 'e2']) {
+  const { act, document, inputs: [button, host], Input, events } = formPage();
+  host.localName = 'div';
+  host.shadowRoot = { host };
+  button.localName = 'button';
+  button.matches = selector => selector.includes('button,');
+  button.getRootNode = () => host.shadowRoot;
+  const slot = Object.assign(new Input('slot'), { localName: 'slot', parentElement: button });
+  document.overlay = Object.assign(new Input('light'), {
+    localName: 'span', parentElement: host, assignedSlot: slot,
+  });
+  const pending = act({ action: 'click', ref, waitFor: { selector: '#a' } });
+  if (ref === 'e1') {
+    assert.ok((await pending).settled);
+    assert.deepEqual(events, ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  } else {
+    await assert.rejects(pending, { code: 'OBSCURED' });
+    assert.deepEqual(events, []);
+  }
+}
+
 // #88: separate refusal by the last checkRef from a transport failure
 // after sending the first field. No entered value belongs in error text.
 for (const sent of [false, true]) {
@@ -319,6 +346,25 @@ for (const when of ['before', 'hover', 'after-click']) {
   await assert.rejects(act(key({ selector: '#a' })), { code: 'STALE_STATE' });
 }
 
+// #91: quiet starts over on each mutation. The first timer would expire
+// shortly after the second mutation if the observer failed to reset it.
+{
+  const { act, document } = formPage();
+  let lastChange;
+  document.onObserve = notify => {
+    for (const delay of [30, 60]) setTimeout(() => {
+      document.body.innerText += '.';
+      lastChange = performance.now();
+      notify();
+    }, delay);
+  };
+  const result = await act({ action: 'key', key: 'Tab', waitFor: { quiet: 90, timeoutMs: 1500 } });
+  assert.ok(result.settled);
+  assert.equal(document.body.innerText, '..');
+  assert.ok(performance.now() - lastChange >= 85, 'waited for quiet after the last change');
+  assert.equal(document.observing, false);
+}
+
 // A cancelled press needs its paired release if it reached the transport.
 // A pre-dispatch cancellation must not invent an up event, and a release
 // failure on a lost claim must not be retried on a new one.
@@ -389,8 +435,14 @@ for (const mode of ['ambiguous', 'normal', 'collapsed', 'recycled', 'submit']) {
   assert.equal(objects.size, 2);
 }
 
-// #85: the 5s search budget and post-action wait are independent.
-for (const mode of ['delayed', 'selected', 'unconfirmed']) {
+// #85 / #91: the 5s search budget and post-action wait are independent.
+for (const [mode, waitFor] of [
+  ['delayed', { selector: '#a', timeoutMs: 100 }],
+  ['delayed-timeout', { text: 'missing', timeoutMs: 100 }],
+  ['async-result', { text: 'ready', timeoutMs: 60000 }],
+  ['selected', { selector: '#a', timeoutMs: 60000 }],
+  ['unconfirmed', { selector: '#a', timeoutMs: 100 }],
+]) {
   const { act, events, document, inputs: [list, option], objects, request } = formPage();
   list.localName = 'div';
   list.attrs = { role: 'listbox', 'aria-owns': 'unrelated' };
@@ -399,7 +451,7 @@ for (const mode of ['delayed', 'selected', 'unconfirmed']) {
   option.list = list;
   option.attrs = { role: 'option', 'aria-selected': String(mode === 'selected') };
   option.innerText = 'Local item';
-  if (mode === 'delayed') {
+  if (mode === 'delayed' || mode === 'delayed-timeout') {
     option.hidden = true;
     setTimeout(() => { option.hidden = false; }, 220);
   }
@@ -411,15 +463,30 @@ for (const mode of ['delayed', 'selected', 'unconfirmed']) {
     if (mode !== 'unconfirmed') option.attrs['aria-selected'] = 'true';
   };
   const budgets = [];
-  const choice = act({ action: 'choose', ref: 'e1', option: 'Local item',
-    waitFor: { selector: '#a', timeoutMs: mode === 'selected' ? 60000 : 100 } }, {
+  const waits = [];
+  const choice = act({ action: 'choose', ref: 'e1', option: 'Local item', waitFor }, {
     request(method, payload, options) {
       if (payload.params?.functionDeclaration?.includes('findOption')) budgets.push(options.timeoutMs);
+      if (payload.method === 'Runtime.evaluate' && payload.params.awaitPromise) {
+        assert.equal(option.attrs['aria-selected'], 'true');
+        waits.push(options.timeoutMs);
+        if (mode === 'async-result' && waits.length === 1) {
+          setTimeout(() => { document.body.innerText = 'ready'; }, 20);
+        }
+      }
       return request(method, payload, options);
     },
   });
-  if (mode === 'unconfirmed') await assert.rejects(choice, { code: 'TIMEOUT' });
-  else assert.equal((await choice).selected, option.innerText);
+  if (mode === 'unconfirmed' || mode === 'delayed-timeout') {
+    await assert.rejects(choice, { code: 'TIMEOUT' });
+  } else {
+    const result = await choice;
+    assert.equal(result.selected, option.innerText);
+    assert.ok(result.settled);
+  }
+  if (mode === 'unconfirmed') assert.deepEqual(waits, []);
+  else assert.ok(waits.length && waits.every(ms => ms > 0 && ms <= waitFor.timeoutMs));
+  if (mode === 'async-result') assert.ok(waits.length >= 2 && waits[0] > 5000);
   assert.ok(budgets[0] > 100 && budgets.every(ms => ms <= 5000));
   assert.deepEqual(events, mode === 'selected' ? [] : ['mouseMoved', 'mousePressed', 'mouseReleased']);
   assert.equal(objects.size, 2);

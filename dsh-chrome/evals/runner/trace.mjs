@@ -31,7 +31,40 @@ function textOf(message) {
 function snapshotBody(text, meta) {
   if (!meta?.reads) return text;
   if (meta.mode === 'ax') return text.split('\n').filter(line => /^\s*\[e\d+\] /.test(line)).join('\n');
-  return meta.truncated ? text.split('\n')[0] : text;
+  // Text is flattened before pagination. The continuation header and
+  // optional truncation hint each occupy their own line.
+  return text.split('\n')[meta.continued ? 1 : 0] ?? '';
+}
+
+// v18 recordings advertise the cursor only in the Host's final hint.
+const LEGACY_CURSOR_HINT = /\n\[(?:snapshot|text) truncated: (?:character|node) limit \(\d+\); continue with chrome_snapshot\(\{"cursor":"([^"]+)"\}\)\.\]$/;
+
+function snapshotPage(rendered, meta, cursor, previous) {
+  // Don't join non-adjacent fragments if the recorded body was cut short.
+  if (meta?.characters !== undefined && meta.characters !== rendered.length) return null;
+  // Only the successful Host response can advance the current frozen view.
+  // Do not splice an orphaned page onto an unrelated read of the same URL.
+  if (meta?.continued) {
+    const from = previous?.meta;
+    if (!from?.snapshotId || !meta.snapshotId || from.snapshotId === meta.snapshotId
+        || !from.truncated || !cursor || previous.nextCursor !== cursor
+        || from.tabId !== meta.tabId || from.url !== meta.url || from.mode !== meta.mode) return null;
+  }
+  const nextCursor = meta?.truncated ? meta.nextCursor ?? LEGACY_CURSOR_HINT.exec(rendered)?.[1] : null;
+  return { text: snapshotBody(rendered, meta), meta: meta ?? null, nextCursor, previous: meta?.continued ? previous : null };
+}
+
+// A late claim can retire an exact snapshot after its result was processed.
+// Join delivered text once, keeping only the last page's metadata and refs.
+function snapshotEvidence(page) {
+  const latest = page?.snapshot?.value;
+  if (!latest) return null;
+  const parts = [];
+  for (let part = latest; part; part = part.previous) {
+    if (page.retiredIds?.has(part.meta?.snapshotId)) return null;
+    if (part.text) parts.push(part.text);
+  }
+  return { text: parts.reverse().join(latest.meta?.mode === 'text' ? '' : '\n'), meta: latest.meta };
 }
 
 function originFromUrl(raw) {
@@ -263,8 +296,12 @@ export function analyzeTrace(records, options = {}) {
       // A claim may recheck a snapshot published after the claim started.
       // Keep the exact retirement until projection, regardless of which
       // result arrived first. Legacy claims only have the sequence check.
-      if (call.args?.action === 'claim' && meta?.refsInvalidated && meta.invalidatedSnapshotId) {
-        (page.retiredIds ??= new Set()).add(meta.invalidatedSnapshotId);
+      if (call.args?.action === 'claim') {
+        if (meta?.refsInvalidated && meta.invalidatedSnapshotId) {
+          (page.retiredIds ??= new Set()).add(meta.invalidatedSnapshotId);
+        }
+        // Re-claim may keep the snapshot, but never inherits its cursor.
+        if (page.snapshot?.value && page.snapshot.callSeq < call.seq) page.snapshot.value.nextCursor = null;
       }
       if (meta?.refsInvalidated || ['close', 'release'].includes(call.args?.action)) invalidateTab();
     } else if (HIGH_RISK_PAGE_TOOLS.has(call.name)) {
@@ -274,19 +311,18 @@ export function analyzeTrace(records, options = {}) {
       const state = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
       if (recordLatest('state', state)) evidenceTab = tabId;
       if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
-        // A cursor advances within frozen content. It cannot prove the
-        // current page still displays it.
         page.snapshotExists = true;
-        recordLatest('snapshot', meta?.continued ? null : { text: snapshotBody(textOf(message), meta), meta: meta ?? null });
+        recordLatest('snapshot', snapshotPage(textOf(message), meta, call.args?.cursor, page.snapshot?.value));
       } else if (meta?.observation && !meta.originAuthorizationRequired) {
         const obs = meta.observation;
         const rendered = textOf(message);
         // Only the rendered observation tail counts as evidence. Exclude
         // action labels, selected values and tab titles from page assertions.
         if (obs.tabId === meta.tabId && obs.url === meta.url && obs.snapshotId
-            && Number.isInteger(obs.characters) && obs.characters > 0 && obs.characters <= rendered.length) {
+            && Number.isInteger(obs.characters) && obs.characters > 0
+            && (obs.characters === rendered.length || rendered.at(-obs.characters - 1) === '\n')) {
           page.snapshotExists = true;
-          recordLatest('snapshot', { text: snapshotBody(rendered.slice(-obs.characters), obs), meta: obs });
+          recordLatest('snapshot', snapshotPage(rendered.slice(-obs.characters), obs));
         }
       }
     }
@@ -518,9 +554,8 @@ export function analyzeTrace(records, options = {}) {
 
   const lastPage = pages.get(evidenceTab);
   const retiredIds = lastPage?.retiredIds;
-  const snapshot = lastPage?.snapshot?.value;
   const state = lastPage?.state?.value ?? null;
-  const lastSnapshot = retiredIds?.has(snapshot?.meta?.snapshotId) ? null : snapshot;
+  const lastSnapshot = snapshotEvidence(lastPage);
   const lastState = retiredIds?.has(state?.observation?.snapshotId ?? state?.snapshotId) ? null : state;
   const siteAuthCount = siteAuthPromptDecisions;
   const humanInteractionCount = approvalAsked + siteAuthCount;
@@ -690,7 +725,7 @@ export function evaluateAssertions(assertions, evidence) {
         break;
       case 'text_not_contains':
         actual = evidence.lastSnapshotText;
-        ok = typeof actual === 'string' && !evidence.lastSnapshotMeta?.partial
+        ok = typeof actual === 'string' && !evidence.lastSnapshotMeta?.partial && !evidence.lastSnapshotMeta?.continued
           && !(evidence.lastSnapshotMeta?.reads && evidence.lastSnapshotMeta.truncated) && !actual.includes(String(value));
         break;
       case 'final_text_contains':

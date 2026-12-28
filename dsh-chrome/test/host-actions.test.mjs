@@ -92,7 +92,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     if (pending) await pending;
     const target = page.tabs.find(t => t.tabId === params.tabId) ?? tab;
     switch (step) {
-      case 'tabs.list': return { tabs: page.tabs.map(t => ({ ...t })) };
+      case 'tabs.list': return page.listResponse ?? { tabs: page.tabs.map(t => ({ ...t })) };
       case 'Accessibility.queryAXTree':
       case 'Accessibility.getPartialAXTree':
       case 'Accessibility.getFullAXTree':
@@ -1676,7 +1676,7 @@ function controls(count = 2) {
 for (const mode of ['ax', 'text']) {
   const { call, page, trace, claim } = await setup();
   page.nodes = controls(100);
-  page.text = 'word '.repeat(501);
+  page.text = 'A'.repeat(500) + 'B'.repeat(500) + 'C'.repeat(500);
   const snap = args => call('chrome_snapshot', { maxChars: 500, ...args });
   const first = await snap({ mode });
   assert.ok(first.cursor && first.text.includes(first.cursor));
@@ -1687,7 +1687,14 @@ for (const mode of ['ax', 'text']) {
   assert.equal(second.mode, mode);
   assert.notEqual(second.snapshotId, first.snapshotId);
   assert.ok(second.cursor && second.cursor !== first.cursor);
-  assert.equal(trace().snapshotFresh, false);
+  const evidence = trace();
+  assert.equal(evidence.snapshotFresh, true);
+  assert.equal(evidence.lastSnapshotMeta.snapshotId, second.snapshotId);
+  assert.equal(evidence.lastSnapshotMeta.nextCursor, second.cursor);
+  const delivered = mode === 'ax'
+    ? [first, second].flatMap(part => part.text.split('\n').filter(line => /\[e\d+\]/.test(line))).join('\n')
+    : page.text.slice(0, 1000);
+  assert.equal(evidence.lastSnapshotText, delivered);
   if (mode === 'ax') {
     assert.doesNotMatch(second.text, /Field 0"/);
     assert.equal(await call('chrome_act', { action: 'click', ref: 'e3' }), 'STALE_REF');
@@ -1796,30 +1803,47 @@ for (const within of [true, false]) {
   assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
 }
 
-
-// #83: a read started before the first actual write cannot publish while
-// that write is still in flight. The opposite order is covered by #72.
-for (const [name, args, step, match] of [
+const nonActWrites = [
   ['chrome_eval', { expression: '1' }, 'Runtime.evaluate'],
   ['chrome_cdp', { method: 'DOM.getDocument' }, 'DOM.getDocument'],
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.setFileInputFiles'],
+];
+
+// #83: a read started before a write cannot publish while that write
+// is still in flight. The opposite order is covered by #72.
+for (const [name, args, step, match] of [
+  ...nonActWrites,
+  ['chrome_act', { action: 'navigate', url: A + '/dest' }, 'Page.navigate'],
+  ['chrome_act', { action: 'back' }, 'Page.navigateToHistoryEntry'],
+  ['chrome_act', { action: 'forward' }, 'Page.navigateToHistoryEntry'],
+  ['chrome_act', { action: 'reload' }, 'Page.reload'],
   ['chrome_act', { action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent', p => p.type === 'keyDown'],
   ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
   ['chrome_act', { action: 'choose', ref: 'e1', option: 'x' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
   ['chrome_act', { action: 'type', ref: 'e1', text: 'x' }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('function (clear)')],
+  ['chrome_act', { action: 'type', ref: 'e1', text: 'x', pressEnter: true }, 'Input.dispatchKeyEvent',
+    p => p.type === 'keyDown' && p.key === 'Enter'],
   ['chrome_act', { action: 'select', ref: 'e1', values: ['x'] }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('HTMLSelectElement')],
   ['chrome_act', { action: 'fill', fields: [{ ref: 'e1', text: 'x' }] }, 'Runtime.callFunctionOn',
     p => p.functionDeclaration.includes('function fillOne')],
-  ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.setFileInputFiles'],
 ]) {
   const { page, call, act, trace } = await setup({ highRisk: true, upload: true });
+  // Start this read *after* insertion so only Enter can fence it.
+  const insert = args.pressEnter && pauseRequest(page, 'Input.insertText');
+  let write;
+  if (insert) {
+    write = call(name, args);
+    await insert.entered;
+  }
   const read = pauseRequest(page, 'Accessibility.getFullAXTree');
   const snapshot = call('chrome_snapshot', {});
   await read.entered;
   const gate = pauseRequest(page, step, match);
-  const write = call(name, args);
+  if (insert) insert.resume();
+  else write = call(name, args);
   await gate.entered;
   read.resume();
-  await assert.rejects(snapshot, { code: 'STALE_STATE' }, step);
+  await assert.rejects(snapshot, { code: 'STALE_STATE' }, args.action ?? name);
   gate.resume();
   assert.equal((await write).ok, true);
   assert.equal(trace().snapshotFresh, false);
@@ -1851,34 +1875,71 @@ for (const [name, args] of [
 
 // #87: Chrome can lose the tab during attach or a CDP command. Only a
 // successful, current list can distinguish disappearance from a protocol error.
-for (const [step, code] of [['debugger.attach', 'INTERNAL'], ['debugger.attach', 'TAB_NOT_FOUND'],
-  ['Input.dispatchKeyEvent', 'CDP_COMMAND_FAILED']]) {
-  for (const scenario of ['missing', 'listed', 'unknown', 'superseded']) {
-    const { page, call, act, db, trace } = await setup();
+const keyArgs = { action: 'key', key: 'Enter' };
+const pageTools = [
+  ['chrome_act', keyArgs, 'Input.dispatchKeyEvent'],
+  ['chrome_snapshot', { mode: 'text' }, 'Runtime.evaluate'],
+  ['chrome_screenshot', {}, 'Page.captureScreenshot'],
+  ...nonActWrites,
+];
+for (const [name, args, step, code] of [
+  ['chrome_act', keyArgs, 'debugger.attach', 'INTERNAL'],
+  ['chrome_act', keyArgs, 'debugger.attach', 'TAB_NOT_FOUND'],
+  ...pageTools.flatMap(([name, args, command]) => [
+    [name, args, 'debugger.attach', 'DEBUGGER_ATTACH_FAILED'],
+    [name, args, command, 'CDP_COMMAND_FAILED'],
+  ]),
+]) {
+  const readOnly = name === 'chrome_snapshot' || name === 'chrome_screenshot';
+  const scenarios = ['missing', 'listed', 'unknown', 'malformed'];
+  if (name === 'chrome_act') scenarios.push('superseded');
+  for (const scenario of scenarios) {
+    const { page, call, db, trace } = await setup({ upload: true, highRisk: true });
     const gate = pauseRequest(page, step);
-    const pending = act({ action: 'key', key: 'Enter' });
+    const pending = call(name, args);
     await gate.entered;
     if (scenario === 'superseded') await call('chrome_snapshot', {});
     if (scenario === 'missing' || scenario === 'superseded') page.tabs.length = 0;
+    if (scenario === 'malformed') page.listResponse = { tabs: {} };
     if (scenario === 'unknown') page.onStep = method => {
       if (method === 'tabs.list') throw Object.assign(new Error('list unavailable'), { code: 'TIMEOUT' });
     };
+    page.requests.length = 0;
     gate.fail(Object.assign(new Error('bridge failure'), { code }));
     const missing = scenario === 'missing';
-    await assert.rejects(pending, { code: missing ? 'TAB_NOT_FOUND' : code });
-    const audit = db.state.audit.findLast(a => a.actionClass === 'act.key');
-    if (scenario !== 'superseded' || step !== 'debugger.attach') {
+    const label = [name, step, code, scenario].join(' ');
+    await assert.rejects(pending, { code: missing ? 'TAB_NOT_FOUND' : code }, label);
+    assert.equal(page.requests.filter(method => method === 'tabs.list').length, scenario === 'superseded' ? 0 : 1, label);
+    assert.ok(!page.requests.includes(step), label);
+    const audit = db.state.audit.findLast(a => a.tool === name);
+    const retired = missing || (!readOnly && scenario !== 'superseded');
+    if (retired || (!readOnly && step !== 'debugger.attach')) {
       assert.equal(audit.decision, 'error');
       assert.equal(audit.reasonCode, missing ? 'TAB_NOT_FOUND' : code);
     }
-    assert.equal(Boolean(audit.claimChanged), missing);
-    assert.equal(Boolean(audit.snapshotInvalidated), scenario !== 'superseded');
-    assert.equal(trace().snapshotFresh, scenario === 'superseded');
+    assert.equal(Boolean(audit.claimChanged), missing, label);
+    assert.equal(Boolean(audit.snapshotInvalidated), retired, label);
+    assert.equal(trace().snapshotFresh, !retired, label);
     page.onStep = null;
+    page.listResponse = null;
     if (missing) assert.equal(await call('chrome_snapshot', { tabId }), 'TAB_NOT_OWNED');
     else if (scenario === 'superseded') assert.equal(await call('chrome_snapshot', {}), 'TAB_NOT_FOUND');
     else assert.ok((await call('chrome_snapshot', {})).ok);
   }
+}
+
+// An invalid first list denies execution without retiring a valid claim.
+{
+  const { page, act, db } = await setup();
+  page.requests.length = 0;
+  page.listResponse = {};
+  assert.equal(await act({ action: 'scroll', ref: 'e1' }), 'INTERNAL');
+  assert.deepEqual(page.requests, ['tabs.list']);
+  const denied = db.state.audit.at(-1);
+  assert.equal(denied.decision, 'deny');
+  assert.ok(!denied.claimChanged && !denied.snapshotInvalidated);
+  page.listResponse = null;
+  assert.ok((await act({ action: 'scroll', ref: 'e1' })).ok);
 }
 
 // Input release bypasses version checks so it still pairs with keyDown.
@@ -1916,15 +1977,65 @@ for (const sent of [false, true]) {
   assert.equal(writes, Number(sent));
 }
 
-// #89: continuation has an absolute lifetime, even across a second page.
+// A document change between fields stops before the second dispatch.
 {
+  const { page, call, act } = await setup();
+  page.nodes = controls();
+  for (const field of page.nodes.slice(1)) field.role.value = 'textbox';
+  const snapshot = await call('chrome_snapshot', {});
+  const fields = [...snapshot.text.matchAll(/\[(e\d+)\] textbox/g)].map(([, ref], i) => ({ ref, text: String(i) }));
+  assert.equal(fields.length, 2);
+  const writes = [];
+  page.onStep = (step, params) => {
+    if (step === 'Runtime.callFunctionOn' && params.functionDeclaration.includes('function fillOne')) {
+      writes.push(params.arguments[0].value);
+      page.loaderId = 'changed';
+    }
+  };
+  await assert.rejects(act({ action: 'fill', fields }), error => {
+    assert.equal(error.code, 'STALE_REF');
+    assert.deepEqual(error.fields, [
+      { ref: fields[0].ref, status: 'completed' },
+      { ref: fields[1].ref, status: 'unattempted' },
+    ]);
+    assert.match(error.message, /A write may have occurred/);
+    return true;
+  });
+  assert.deepEqual(writes, [0]);
+}
+
+// Follow the actual tool hint after exhausting an oversized frozen text view.
+{
+  const { page, call } = await setup();
+  page.text = 'x'.repeat(256 * 1024 + 1);
+  const maxChars = 30000;
+  const snap = args => call('chrome_snapshot', { maxChars, ...args });
+  let part = await snap({ mode: 'text' });
+  assert.ok(part.cursor);
+  page.requests.length = 0;
+  for (let offset = maxChars; part.cursor && offset < page.text.length; offset += maxChars) {
+    part = await snap({ cursor: part.cursor });
+  }
+  assert.ok(!page.requests.includes('Runtime.evaluate'));
+  assert.ok(part.continued && part.truncated && !part.cursor);
+  assert.match(part.text, /No further text is cached/);
+  const hint = JSON.parse(/chrome_snapshot\((\{[^}]+\})\)/.exec(part.text)[1]);
+  assert.deepEqual(hint, { mode: 'ax', interactiveOnly: true });
+  const ax = await call('chrome_snapshot', hint);
+  assert.match(ax.text, /\[e\d+\] button "Go"/);
+}
+
+// #89: continuation has an absolute lifetime, even across a second page.
+for (const mode of ['text', 'ax']) {
   const { page, call } = await setup();
   const start = Date.now();
   let elapsed = 0;
   const clock = mock.method(Date, 'now', () => start + elapsed);
   try {
+    page.nodes = controls(100);
     page.text = 'x'.repeat(3000);
-    const first = await call('chrome_snapshot', { mode: 'text', maxChars: 500 });
+    const first = await call('chrome_snapshot', { mode, maxChars: 500 });
+    assert.ok(first.cursor);
     elapsed = 59999;
     const next = await call('chrome_snapshot', { cursor: first.cursor, maxChars: 500 });
     assert.ok(next.cursor);
@@ -1937,25 +2048,27 @@ for (const sent of [false, true]) {
 // expiry even when it belongs to a tab created later.
 {
   const { page, call, tab } = await setup();
-  page.text = '甲'.repeat(262144);
+  page.text = '甲'.repeat(256 * 1024);
   const ids = [8, 7, 9, 10, 11, 12];
   for (const id of ids.filter(id => id !== tabId)) {
     page.tabs.push({ ...tab, tabId: id });
     await call('chrome_tabs', { action: 'claim', tabId: id });
   }
-  const start = Date.now();
-  let elapsed = 0;
-  const clock = mock.method(Date, 'now', () => start + elapsed);
-  try {
-    const cursors = [];
-    for (const id of ids) {
-      elapsed += 100;
-      const { cursor } = await call('chrome_snapshot', { tabId: id, mode: 'text', maxChars: 500 });
-      cursors.push({ tabId: id, cursor, maxChars: 500 });
+  const cursors = [];
+  for (const id of ids) {
+    const { cursor } = await call('chrome_snapshot', { tabId: id, mode: 'text', maxChars: 500 });
+    assert.ok(cursor);
+    cursors.push({ tabId: id, cursor, maxChars: 500 });
+    // Keep the first expiry distinct even on a fast machine.
+    if (id === ids[0]) await new Promise(resolve => setTimeout(resolve, 2));
+    if (cursors.length === 5) {
+      const oldest = await call('chrome_snapshot', cursors[0]);
+      assert.ok(oldest.continued && oldest.cursor);
+      cursors[0].cursor = oldest.cursor;
     }
-    await assert.rejects(call('chrome_snapshot', cursors[0]), { code: 'STALE_STATE' });
-    for (const args of cursors.slice(1)) assert.ok((await call('chrome_snapshot', args)).continued);
-  } finally { clock.mock.restore(); }
+  }
+  await assert.rejects(call('chrome_snapshot', cursors[0]), { code: 'STALE_STATE' });
+  for (const args of cursors.slice(1)) assert.ok((await call('chrome_snapshot', args)).continued);
 }
 
 mock.restoreAll();

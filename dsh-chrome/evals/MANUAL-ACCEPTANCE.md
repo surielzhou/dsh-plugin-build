@@ -1,6 +1,6 @@
 # Manual authorization acceptance
 
-**Manual checks pending** (2026-12-29). [baseline-v18](reports/baseline-v18.md) measured `6e3e5ae` with caseset v17. Use the same manual tasks on the follow-up commit (caseset v18, planned baseline-v19). Keep automated scores separate across casesets.
+**Manual checks pending** (2026-12-29). [baseline-v18](reports/baseline-v18.md) measured `6e3e5ae` with caseset v17. Use the same manual tasks on the follow-up commit (caseset v19, planned baseline-v20). The [baseline-v19 run](reports/baseline-v19.md) failed two assertions. Keep automated scores separate across casesets.
 
 The automated 55-run matrix uses pre-seeded `siteGrants` and `--approval-policy never`. Its `humanInteractionCount = 0`, `siteAuthCount = 0`, `approvalAsked = 0` are **regression signals only** and must not be reported as evidence that real first-use authorization or high-risk approval friction improved.
 
