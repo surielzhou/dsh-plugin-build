@@ -8,6 +8,8 @@
 
 ## Current
 
+- [长表单 E2E 优化草案](docs/research/form-e2e-optimization.md)已整理 #77–#82 的现场证据和分批验收方法，待[设计票 09](.scratch/dsh-chrome-evaluation/issues/09-form-e2e-optimization.md)评审。独立文档分支保留 PR #42 的复测提交 `e586e60`。
+
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 跟进 [#72](https://github.com/surielzhou/dsh-plugin-build/issues/72)、[#73](https://github.com/surielzhou/dsh-plugin-build/issues/73)、[#74](https://github.com/surielzhou/dsh-plugin-build/issues/74)、[#75](https://github.com/surielzhou/dsh-plugin-build/issues/75)、[#76](https://github.com/surielzhou/dsh-plugin-build/issues/76)。dsh 已复测并关闭 [#68](https://github.com/surielzhou/dsh-plugin-build/issues/68#issuecomment-8135057672)、[#69](https://github.com/surielzhou/dsh-plugin-build/issues/69#issuecomment-8135058536)、[#70](https://github.com/surielzhou/dsh-plugin-build/issues/70#issuecomment-8135059411)、[#71](https://github.com/surielzhou/dsh-plugin-build/issues/71#issuecomment-8135060311)。本轮按[跨模块评审](evals/REVIEW-LIFECYCLE.md)修复，待 dsh 复测和 Gemini 独立评审。
 - 最近实测为 [`b3d7775` 的 baseline-v16](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418)，DSH 0.4.0-rc.1、caseset v15、55/55 通过。当前 caseset v16 更新两条 L1，14 条 Agent 用例未变。[本地验证和实测报告](#verification)按批次归档。`baseline-v17` 待测。
 
@@ -29,6 +31,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- 2026-12-28 按用户提交的同一轮真实表单反馈登记六条 `review` Issue，核对补图中的三项续读验收条件。已用合成 AX 树复查控件状态缺失与双重截断限制。
 
 - [x] #72 按标签页版本保护快照发布、引用清理、标签归属和刷新。提交时分配全会话引用，按下和释放保持成对。
 - [x] #73 保留操作自身发现的 `TAB_NOT_FOUND` 和同一调用的失效记录。
@@ -109,13 +113,23 @@
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
 3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v16` 检查清单覆盖。
+4. 长表单优化先准备可复位的向导和分段用例，验证遮挡误点与控件状态。独立保留现场数字、模拟页复测和正式基线的统计口径。
 
 ## Blockers / Decisions needed
+
+- #81 批量 `fill` 涉及每次调用一个动作的规格。#77 默认是否附带观察需衡量实际读取次数、成本和 p95。新增参数会改变 `toolSettings`，跨接口数据只能单列。
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 长表单 E2E 方案（2026-12-28，基点 `e586e60`）
+
+- 通过 `gh api graphql` 逐单回读 #77–#82。标题和正文与提交稿一致，全部为 OPEN，均带 `review`。原始照片未上传，业务资产名称与标识已替换为 A、B。
+- Node.js v24.24.0 按[文末命令](docs/research/form-e2e-optimization.md)运行 `compressAxTree`。勾选与未勾选文本相同，400 个导航链接后的复选框在 5,200、12,000、16,000 和 30,000 字符预算下均不可见。
+- `node --test --test-reporter=dot test/snapshot-and-sites.test.mjs test/act-helpers.test.mjs test/tab-queue.test.mjs test/host-actions.test.mjs` 通过。四份现有测试验证改动前的契约，未覆盖拟议的新参数。
+- 本次只记录反馈与设计。未改运行代码、已接受规格、评测清单或基线，未重放原会话或测量候选收益。
 
 ### PR #42 第十三轮修复（2026-12-28，代码 [`96236fd`](https://github.com/surielzhou/dsh-plugin-build/commit/96236fd8ce014bf2be3ad1a106092b4520b382af)）
 

@@ -1,6 +1,6 @@
 # 地图：dsh-chrome 评估与优化（下一阶段）
 
-> 状态：**找路完成（2026-12-26）**；8 张票全部 resolved，可进入实现（eval runner / caseset / baseline）。
+> 首轮评估设计于 2026-12-26 完成，01–08 已 resolved。2026-12-28 新增[长表单动作与观察边界](issues/09-form-e2e-optimization.md)，状态为 open。
 
 ## Destination
 
@@ -37,6 +37,8 @@
 - [E2E 使用摩擦的优化目标](issues/07-e2e-friction-optimization.md)：四类归因（plugin site auth / plugin 高风险审批 / DSH auto-review / UI subagent workflow）；`ui_subagent_count=0`；E2E p50 降 ≥20% 次目标 + p95 不劣化；44-run 自动矩阵人工交互预期 0；见 `evals/FRICTION.md`。
 
 ## Not yet specified
+
+- [09 · 长表单的一次动作可以包含哪些操作](issues/09-form-e2e-optimization.md) 待评审。见 [#77–#82 现场证据与方案草案](../../docs/research/form-e2e-optimization.md)。需确定动作后观察的默认行为、多字段填写的边界和验收方式。
 
 - baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。
 - 具体数值阈值、主指标权重、迭代预算。

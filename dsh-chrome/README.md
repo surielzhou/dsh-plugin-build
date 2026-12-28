@@ -150,6 +150,7 @@ dsh-chrome/
 - [最终验收清单](docs/FINAL-ACCEPTANCE.md) — S1–S6 结果与已知限制
 - [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
+- [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md) — #77–#82 评审草案，拟议参数和表单动作尚未提供
 - [调研文档](docs/research/)
   - [codex-chrome.md](docs/research/codex-chrome.md)
   - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md)
