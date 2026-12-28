@@ -4,9 +4,9 @@
 
 ## Baseline 状态
 
-- 最近实测为 [`28bc566` 的 baseline-v15](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8124293571)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v14 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,058,771 tokens，算术平均 114,376.17，几何平均 102,232.48，按用例等权的端到端耗时 p50 为 6,764 ms。正向任务出现 4 次 `TAB_RESTRICTED`，均在拒绝后恢复。见 [Markdown](reports/baseline-v15.md) 和 [JSON](reports/baseline-v15.json)。
-- 实测有三种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v15 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后四批的工具配置相同，但用例集不同，仍不可配对。跨批次的 token 差异不能归因于插件优化。
-- 当前用例集为 [v15](casesets/v15.json)，SHA-256 `f41ad84935e994e4a08ef057c604761bb14af68644e58eff8ead0c300ff86cc5`。相对 v14 更新 `l1-act-helpers`、`l1-host-actions` 和 `l1-eval-trace`，覆盖文本等待、快照并发、标签消失、证据顺序与归档对照。14 条 Agent 用例未变。**baseline-v16 待 dsh 实测**。复现 v14 使用 `28bc566`，其余版本见[历史清单和报告](../STATUS.md#verification)。
+- 最近实测为 [`b3d7775` 的 baseline-v16](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v15 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,139,041 tokens，算术平均 118,835.61，几何平均 102,422.95，按用例等权的端到端耗时 p50 为 7,796.5 ms。正向任务出现 6 次 `TAB_RESTRICTED`，均在拒绝后恢复。见 [Markdown](reports/baseline-v16.md) 和 [JSON](reports/baseline-v16.json)。
+- 实测有三种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。跨批次的 token 差异不能归因于插件优化。
+- 当前用例集为 [v16](casesets/v16.json)，SHA-256 `5fee60f810f96714b93f007d1919835c5384adf558d36593528131179bca81a7`。相对 v15 更新 `l1-host-actions` 和 `l1-eval-trace`，覆盖快照版本、丢页、调用顺序、归档核对和只读保护。14 条 Agent 用例未变。**baseline-v17 待 dsh 实测**。复现 v15 使用 `b3d7775`，其余版本见[历史清单和报告](../STATUS.md#verification)。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
@@ -61,5 +61,6 @@
 - baseline 与 candidate 的摘要分别放 `evals/reports/`（`*.json` + `*.md`），raw trace / 截图在 `evals/runs/`（本地 gitignored）。
 - 由插件主 dsh 会话运行并生成报告；另一个 Agent 按 review issue / 评审流程复核摘要与数据一致性。报告必须能回到 case → run → sessionId。
 - 把提交号、用例集 SHA-256、模型、日期与同一批次的两份报告链接写入 [STATUS.md 的 Verification](../STATUS.md#verification)，在任何优化实现前锁定。工具配置变化时在报告中记录 `toolSettings` 和可比性结论。PR 评论保留复测现场，报告与记录随分支提交。
-- baseline-v6 至 v15 均按原始 `batchId` 归档。`generatedAt` 是生成报告的时点，运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
-- [archive-notes.json](archive-notes.json) 按完整批次编号保存已脱敏的环境差异等归档说明。重建时用当前版本的 `report.mjs` 和对应批次的原始 `runs/` 摘要，在有该批次记录的检出执行 `report.mjs --label <label> --batch <batchId>`。权限门槛先于归档说明和自动生成的运行说明。相同标签的其他批次不会继承归档说明。仅运行脚本的报告中，模型和插件匹配值均来自预检。
+- baseline-v6 至 v16 均按原始 `batchId` 归档。`generatedAt` 是生成报告的时点，运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
+- [archive-notes.json](archive-notes.json) 按完整批次编号保存脱敏说明。用当前报告器和原始 `runs/` 摘要重建时，执行 `report.mjs --label <label> --batch <batchId> --out <新路径>.md`。Markdown 与 JSON 在同一目录新建。任一文件已存在即拒绝写入。相同标签的其他批次不会继承归档说明。仅运行脚本时，模型和插件匹配值均来自预检。
+- 历史偏差（#75）可从 Git 追溯。[9ab8a4a](https://github.com/surielzhou/dsh-plugin-build/commit/9ab8a4a) 改过 baseline-v6 至 v12 的说明，变更前版本见 [16e51c7](https://github.com/surielzhou/dsh-plugin-build/tree/16e51c7/dsh-chrome/evals/reports)。[9c7be71](https://github.com/surielzhou/dsh-plugin-build/commit/9c7be71) 为 13 份已发布 JSON 补过 `archiveNoteCount`，其中 baseline-v6 至 v14 共 9 份，smoke-followup-v11 至 v14 的 L1 共 4 份。同期新增的 baseline-v15 单独计。补字段前版本见 [589bc38](https://github.com/surielzhou/dsh-plugin-build/tree/589bc38/dsh-chrome/evals/reports)。这些历史操作没有建立改写旧报告的例外。本轮保持所有已发布文件原样，兼容逻辑见[指标说明](METRICS.md)。

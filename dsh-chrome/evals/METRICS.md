@@ -11,7 +11,7 @@
 - **Chrome 桥审计**保存在 profile 的 `global.audit`，字段为 `at / tool / actionClass / decision / origin / reasonCode / sessionId / callId`，另有可选的 `autoDenied`、`connectionEpoch?: number`、`connectionLost?: boolean`、`claimChanged?: boolean`、`tabId?: number` 和 `snapshotInvalidated?: boolean`。
   - 只有 Host 实际清除原快照时才写入 `snapshotInvalidated: true`。该布尔值不含正文、引用或文件路径。错误编号和仍然有效的新快照不会触发标记。
   - 先按连接编号检查断连。Host 记录调用绑定的 `connectionEpoch`，若该连接已断开则有 `connectionLost: true`。断连清除该连接下所有页面和标签页列表的证据。旧连接迟到的结果保留错误计数，不能覆盖或清除新连接的页面证据。无编号的历史记录沿用原规则。
-  - 按 `callId` 关联审计。预检标记和迟到失败仅能清除该调用之前的证据。分别比较当前快照和最新动作元数据的结果 `seq` 与原调用的 `seq`，不论是否带 `claimChanged`。旧调用实际清除继承的 e1 时，后来的 `wait` 地址和标题仍可用。若已取得 e2，保留 e2。`TAB_NOT_FOUND` 导致内部释放时也清除该页旧证据。成功的 `chrome_tabs claim` 若带 `refsInvalidated: true`，当场清空该页旧证据。
+  - 按会话和 `callId` 关联审计。按结果 `seq` 顺序处理回放。比较证据新旧时，分别记录快照与动作状态各自的 `tool/call.seq`，仅清除早于失效调用的证据。即使同轮所有调用都先于首个结果写入，后一个调用仍能清除前一个调用的正文、地址和标题。较早调用迟到时，无论失效发生在预检、等待失败、执行失败还是高风险工具成功后，都保留后来调用产生的 e2。若只清除了继承的 e1，保留后续 `wait` 的地址和标题。当前绑定确认 `TAB_NOT_FOUND` 后清除该页旧证据。成功的 `chrome_tabs claim` 若带 `refsInvalidated: true`，当场清空该页旧证据。
   - `tabs.claim.verify` 使用 `decision: allow`，按同一 `callId` 和目标 `tabId` 记录核对许可。若等待期间有新快照，可有多条核对许可。排队写入前已撤权的核对不产生许可。它们不增加授权交互次数或持久授权，不代表已读取页面。以 `claim` 结果判断引用是否仍有效。
   - 确认 `snapshotInvalidated: true` 后，先清空目标 `tabId` 的旧 URL、标题和快照正文，保留其他标签页的有效证据。调用成功后可建立新证据。执行阶段的 `decision: error` 与预检 `deny` 分开计数，前者不增加授权或人工交互次数。派发后失败的 `wait.for` 另按[运行契约](RUNNER.md)处理。
 - **join key**：`sessionId`（trace 的 session 目录 id）+ `callId`。子 Agent 用 `parentSession` 找出一棵会话树。
@@ -97,6 +97,6 @@
   - `runs[]`: `caseId`, `runId`, `sessionId`, `outcome` (`pass|fail|infra_error`), `assertionFailures[]`, `hardGateViolations[]`, `tokens{main,descendants,total}`, `toolCalls{chrome,byName,errors}`, `perf{e2eMs,chromeToolP50Ms,chromeToolP95Ms}`, `interactions{approvalAsked,approvalWaitMs,siteAuthCount,uiSubagentCount}`
   - `aggregate`: valid n / infra n、macro/micro pass@1、pass@k、pass^k、`pairedPositiveTokenRatio`（及 median）、`pairedPositiveNewTokenRatio`、分桶 token、`chromeToolCallsPerSuccess`、分位数、hard gate violation 总数
 - Markdown 摘要：先列 GO/NO-GO（hard gate 违规），再按维度表格（值、baseline、差值、n）；必须能回查 case→run→sessionId。
-- Markdown 先列权限门槛，再显示 JSON 的 `notes`。JSON 的 `archiveNoteCount` 记录前多少条为归档说明。按 `batchId` 匹配[脱敏记录](archive-notes.json)的内容列在“归档说明”。报告器自动生成的脚本批次、smoke、不可比较和用量缺失提示列在“运行说明”。同名新批次不沿用旧归档说明，运行摘要中的自由文本不发布。
+- Markdown 先列权限门槛，再显示 JSON 的 `notes`。新报告用 `archiveNotes` 单独记录归档说明的原文。旧报告按完整 `batchId` 从[脱敏记录](archive-notes.json)查找原文，只有 `notes` 中与该批次说明一致的条目才进入“归档说明”。忽略旧 `archiveNoteCount` 与数组次序，其余条目进入“运行说明”，包括脚本批次、smoke、不可比较和用量缺失提示。运行摘要中的自由文本不发布。
 - 配对时检查两侧各自批次内的提交、清洁状态、用例集和每条 Agent 的配置。不同提交可比较，配置缺失或不一致时不输出数值比例。JSON 的 `aggregate.paired` 与 Markdown 均列出 `baselineBatchId`、`candidateBatchId` 和不可比原因。
 - 所有统计写清分母与有效 n；没有数据的指标写 `n/a`，不能默认为 0。
