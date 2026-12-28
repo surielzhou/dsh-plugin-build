@@ -78,6 +78,19 @@ const state = await bridge.request('state.get', {}, { timeoutMs: 5000 });
 assert.equal(state.connected, true);
 console.log('STATE_GET_OK');
 
+// No write notification on a pre-cancelled request. After the send the
+// notification must run before an abort can reject the pending request.
+for (const before of [true, false]) {
+  const controller = new AbortController();
+  if (before) controller.abort();
+  let sent = 0;
+  await assert.rejects(bridge.request('state.get', {}, {
+    timeoutMs: 5000, signal: controller.signal,
+    onSent() { sent++; controller.abort(); },
+  }), { code: 'CANCELLED' });
+  assert.equal(sent, before ? 0 : 1);
+}
+
 const pointer = JSON.parse(fs.readFileSync(path.join(home, 'chrome-bridge', 'run', 'current.json'), 'utf8'));
 assert.equal(pointer.socket, bridge.socketPath);
 assert.equal((fs.statSync(pointer.socket).mode & 0o777).toString(8), '600');

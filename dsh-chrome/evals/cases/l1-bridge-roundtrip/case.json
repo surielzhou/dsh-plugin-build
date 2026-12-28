@@ -1,6 +1,6 @@
 {
   "id": "l1-bridge-roundtrip",
-  "version": 2,
+  "version": 3,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 bridge 帧往返与断连",

@@ -18,8 +18,8 @@
 
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
 - `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。
-- `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
-- `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
+- `chrome_snapshot` 默认读取无障碍树（AX），给出短 ref 和可用的控件状态。`mode:"text"` 读取可见文本。默认上限为 12,000 字符、400 节点。支持 `interactiveOnly`、`within` 及游标续读。
+- `chrome_act` 每次执行一个动作。支持 `navigate`、`back`、`forward`、`reload`、`click`、`type`、`select`、`choose`、`fill`、`scroll`、`key` 和 `wait`。写入、导航、重载或新快照使旧 ref 失效（`STALE_REF`）。可用 `observe` 在同一次调用中获得新引用。
 - 使用引用时，Host 在解析节点和调用页面函数前核对主文档。点击在移动鼠标和每次按下（`mousePressed`）前复查。为保持按下和释放成对，`mouseReleased` 和 `keyUp` 沿用原连接与标签归属，期间另取快照不打断释放。输入会在聚焦和 `Input.insertText` 前分别检查。上传在设置文件前再次检查，并使用已解析节点的 `objectId`。检查和写入是独立的 CDP 请求。
 - 同 URL 重载后请重新获取快照。引用编号输错不会使当前快照失效。文本等待超时后，只有确认原文档未变才能继续用旧引用。`chrome_eval` 或 `chrome_upload` 进入执行后，即使连接调试器失败或上传文件复查失败，也会清除目标标签页的原快照。参数预检拒绝且页面未变时，原引用仍有效。
 - 动态跳转到已授权站点会在同一调用中补记目标站点审计。未获授权时隐藏目标页标题和 URL。断连后旧动作停止向新连接发请求，重新认领时先核对页面，避免重复写入。
@@ -46,6 +46,26 @@
   - `chrome_cdp`：单条 CDP method；需要 Complete CDP 开关 + 每次确认 + 当前站点授权；allowlist 只含安全域（Accessibility/Audits/Console/CSS/DOM/DOMDebugger/DOMSnapshot/Emulation/Fetch/IO/Input/Inspector/Log/Network/Overlay/Page/Performance/Runtime/Tracing/WebAudio）；cookie/storage/target 等危险域或方法总是 `CDP_METHOD_NOT_ALLOWED`，结果 bounded。
   - `chrome_upload`：`tabId?` + snapshot 的 `ref` + `files: string[]`（必须是已存在的绝对文件路径）；审批卡显示全部绝对路径；实际调用 CDP `DOM.setFileInputFiles`，可用后旧 ref 失效。需 Upload 开关 + 当前站点授权 + 每次审批。
   - `chrome_download`：`action: "download"` 时接受绝对 http(s) `url` 与可选纯文件名 `name`；目标 URL 的 origin 必须先过 blocklist + 站点授权（与读取/导航同一站点边界），并需 Download 开关 + 每次审批。Chrome `downloads.download` 完成后由 Host 移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回最终路径；`action: "list"` 仅列管理目录内文件，不接受目录/任意目标路径。
+
+## 长表单操作
+
+以下为 PR #42 的候选接口。先在本 Session 已认领的页中调用 `chrome_snapshot({"interactiveOnly":true})`。`[checked=false]`、`[checked]`、`[checked=mixed]` 和 `[checked=?]` 分别表示未选、已选、部分勾选和未知。缺少属性不能当成否定。页面有主区时，聚焦模式会折叠导航等区域，传 `within` 和容器 ref 可展开指定范围。
+
+| 目的 | `chrome_act` 参数示例 |
+| --- | --- |
+| 勾选后继续操作同组控件 | `{"action":"click","ref":"e3","observe":"diff"}` |
+| 等异步选项出现再读取 | `{"action":"click","ref":"e9","waitFor":{"text":"已加载","timeoutMs":5000},"observe":"full"}` |
+| 精确选择关联列表中的选项 | `{"action":"choose","ref":"e12","option":"加急","observe":"diff"}` |
+| 在独立日期或搜索输入框确认 | `{"action":"type","ref":"e17","text":"2027-01-18","clear":true,"pressEnter":true}` |
+| 填同一表单的普通字段 | `{"action":"fill","fields":[{"ref":"e21","text":"甲"},{"ref":"e22","text":"乙"}],"observe":"full"}` |
+
+编号仅为示例，每次使用最新结果中实际展示的编号。`observe` 默认为 `none`。`diff` 会附带附近控件的新引用，局部读取不足时可能扩大范围。省略行不代表删除。`full` 按现有预算取新快照。截断时按提示传 `chrome_snapshot({"cursor":"返回的游标"})`，可同时传 `tabId`、`maxChars`。这是冻结内容，续读会替换上页引用。游标最多有效 60 秒，操作改页、重载、重新认领或缓存淘汰后需重新读取。
+
+- `click` 在悬停前和按下前检查命中点。`OBSCURED` 表示遮挡或位移，先检查浮层。`waitFor` 支持 `text`、`selector` 和 `quiet`（毫秒）三选一，默认超时 5 秒，最长 60 秒。静默不代表异步结果已到。
+- 原生下拉用 `select`。`choose` 需要可核实的 ARIA combobox 与 listbox 关联，或直接指定 listbox。重名、禁用、选项替换和无法确认结果会停止。`pressEnter` 拒绝表单内或可能触发选项确认的输入。自定义页面键盘事件仍需谨慎。
+- `fill` 限同一表单 1–10 个普通文本字段，默认替换，`clear:false` 追加。不执行提交或自动回滚。中途失败逐项报告。写后等待或观察失败时先读回实际结果，避免重复写入。
+
+[本地四步向导验证和复测清单](evals/FORM-E2E.md)区分隔离浏览器对照与正式 Agent 评测。
 
 ## 最终验收与已知限制
 
@@ -102,7 +122,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v16 清单的校验、L1 批量运行和离线回放命令。回放要求运行配置完整且 Agent 用例哈希匹配。当前检出已验证 baseline-v7 至 v16。旧清单见[历史提交和报告](STATUS.md#verification)。本轮的[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[复测清单](evals/REVIEW-WAVE-5.md)供 dsh 与 Gemini 核对。
+[评测入口](evals/README.md) 提供当前 v17 清单的校验、L1 批量运行和离线回放命令。回放要求运行配置完整且 Agent 用例哈希匹配。当前检出已验证 baseline-v7 至 v16。旧清单见[历史提交和报告](STATUS.md#verification)。本轮的[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[复测清单](evals/REVIEW-WAVE-5.md)供 dsh 与 Gemini 核对。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 
@@ -150,7 +170,7 @@ dsh-chrome/
 - [最终验收清单](docs/FINAL-ACCEPTANCE.md) — S1–S6 结果与已知限制
 - [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
-- [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md) — #77–#82 评审草案，拟议参数和表单动作尚未提供
+- [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)
 - [调研文档](docs/research/)
   - [codex-chrome.md](docs/research/codex-chrome.md)
   - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md)

@@ -6,7 +6,7 @@
 
 - 最近实测为 [`b3d7775` 的 baseline-v16](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418)。dsh 在 DSH 0.4.0-rc.1 上使用 caseset v15 通过 55/55 次运行，正向任务 18/18，无基础设施错误、数据缺口或权限违规。正向任务合计 2,139,041 tokens，算术平均 118,835.61，几何平均 102,422.95，按用例等权的端到端耗时 p50 为 7,796.5 ms。正向任务出现 6 次 `TAB_RESTRICTED`，均在拒绝后恢复。见 [Markdown](reports/baseline-v16.md) 和 [JSON](reports/baseline-v16.json)。
 - 实测有三种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。跨批次的 token 差异不能归因于插件优化。
-- 当前用例集为 [v16](casesets/v16.json)，SHA-256 `5fee60f810f96714b93f007d1919835c5384adf558d36593528131179bca81a7`。相对 v15 更新 `l1-host-actions` 和 `l1-eval-trace`，覆盖快照版本、丢页、调用顺序、归档核对和只读保护。14 条 Agent 用例未变。**baseline-v17 待 dsh 实测**。复现 v15 使用 `b3d7775`，其余版本见[历史清单和报告](../STATUS.md#verification)。
+- 当前清单为 [v17](casesets/v17.json)，SHA-256 `fdb506a6bb9b3657cbd603c4effb983d67503d29dac84aeb8ad5b6516ff34a55`。更新快照、动作、桥接、Host 和回放五项 L1，保留 14 条 Agent 用例。`e586e60` 使用 v16 与待测 `baseline-v17`。新版本使用 `baseline-v18`，参数定义变化使 `toolSettings` 不同，请勿跨接口生成正式配对结论。详见[长表单验证](FORM-E2E.md)和[历史报告](../STATUS.md#verification)。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 

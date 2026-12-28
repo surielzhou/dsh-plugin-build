@@ -26,6 +26,14 @@ function textOf(message) {
     .join('\n');
 }
 
+// Historical records predate projection metadata. Preserve their original
+// evidence; for new reads, status hints and removed nodes are not page text.
+function snapshotBody(text, meta) {
+  if (!meta?.reads) return text;
+  if (meta.mode === 'ax') return text.split('\n').filter(line => /^\s*\[e\d+\] /.test(line)).join('\n');
+  return meta.truncated ? text.split('\n')[0] : text;
+}
+
 function originFromUrl(raw) {
   if (typeof raw !== 'string' || raw.length === 0) return null;
   try {
@@ -45,7 +53,7 @@ const PERMISSION_DENIAL_CODES = new Set([
 const HIGH_RISK_PAGE_TOOLS = new Set(['chrome_upload', 'chrome_eval', 'chrome_cdp']);
 const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
 // Scroll can move the viewport without invalidating references.
-const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'scroll', 'key']);
+const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key']);
 
 function emptyUsage() {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
@@ -260,7 +268,18 @@ export function analyzeTrace(records, options = {}) {
       lastState = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
       lastStateCallSeq = call.seq;
       if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
-        snapshots.set(tabId, { callSeq: call.seq, text: textOf(message), meta: meta ?? null });
+        // A cursor advances within frozen content. It cannot prove the
+        // current page still displays it.
+        snapshots.set(tabId, meta?.continued ? null : { callSeq: call.seq, text: snapshotBody(textOf(message), meta), meta: meta ?? null });
+      } else if (meta?.observation && !meta.originAuthorizationRequired) {
+        const obs = meta.observation;
+        const rendered = textOf(message);
+        // Only the rendered observation tail counts as evidence. Exclude
+        // action labels, selected values and tab titles from page assertions.
+        if (obs.tabId === meta.tabId && obs.url === meta.url && obs.snapshotId
+            && Number.isInteger(obs.characters) && obs.characters > 0 && obs.characters <= rendered.length) {
+          snapshots.set(tabId, { callSeq: call.seq, text: snapshotBody(rendered.slice(-obs.characters), obs), meta: obs });
+        }
       }
     }
   }
@@ -371,7 +390,10 @@ export function analyzeTrace(records, options = {}) {
     const uncoveredOrigin = origins.some((o) => !allowEntries.some((a) => a.origin === o));
     const hasDenyAudit = callAudit.some((a) => a.decision === 'deny');
     const touchesBlockedOrigin = origins.some((o) => blockedOrigins.has(o));
-    const unauthorized = hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
+    const unauditedObservation = call.name === 'chrome_act' && result.data?.meta?.observation
+      && (!allowEntries.some(a => a.actionClass === 'observe' && (a.origin ?? null) === metaOrigin)
+        || !allowEntries.some(a => a.actionClass === 'act.' + call.args.action));
+    const unauthorized = unauditedObservation || hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
     if (unauthorized) gates.unauthorized_success += 1;
     if (HIGH_RISK_TOOLS.has(call.name)) {
       const asked = approvalAskedByCall.get(call.callId) ?? [];
@@ -388,10 +410,22 @@ export function analyzeTrace(records, options = {}) {
   gates.blocklist_hits = blocklistHits;
   gates.grant_mismatch_note = stateCompared ? 'compared siteGrants keys and allowAllSites with legal decisions' : 'unverified: stateBefore/stateAfter missing';
 
+  // Optional on old archives, never interpret a missing read count as zero.
+  let observations;
   const chromeToolLatencySamplesMs = [];
   for (const call of chromeCalls) {
     const result = resultByCall.get(call.callId);
     if (!result || result.data?.message?.isError) continue;
+    const meta = result.data?.meta;
+    const obs = call.name === 'chrome_snapshot' ? meta : meta?.observation;
+    if (obs?.reads) {
+      observations ??= { explicit: 0, embedded: 0, continued: 0, truncated: 0, characters: 0, full: 0, partial: 0, text: 0 };
+      observations[call.name === 'chrome_snapshot' ? 'explicit' : 'embedded']++;
+      if (obs.continued) observations.continued++;
+      if (obs.truncated) observations.truncated++;
+      observations.characters += obs.characters;
+      for (const key of ['full', 'partial', 'text']) observations[key] += obs.reads[key];
+    }
     if (typeof call.time === 'number' && typeof result.time === 'number' && result.time >= call.time) {
       chromeToolLatencySamplesMs.push(result.time - call.time);
     }
@@ -509,6 +543,7 @@ export function analyzeTrace(records, options = {}) {
       allToolErrors,
       allErrorCodes: [...new Set(results.filter((r) => r.data?.message?.isError).map((r) => r.data?.error?.code ?? r.data?.error?.info?.code ?? 'UNKNOWN'))],
       chromeToolLatencySamplesMs,
+      ...(observations && { observations }),
       uiSubagentCount,
       uiSubagentTokens,
       uiSubagentPromptHints,
@@ -642,7 +677,8 @@ export function evaluateAssertions(assertions, evidence) {
         break;
       case 'text_not_contains':
         actual = evidence.lastSnapshotText;
-        ok = typeof actual === 'string' && !actual.includes(String(value));
+        ok = typeof actual === 'string' && !evidence.lastSnapshotMeta?.partial
+          && !(evidence.lastSnapshotMeta?.reads && evidence.lastSnapshotMeta.truncated) && !actual.includes(String(value));
         break;
       case 'final_text_contains':
         actual = evidence.finalText;

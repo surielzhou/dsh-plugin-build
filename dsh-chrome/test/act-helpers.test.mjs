@@ -70,4 +70,326 @@ for (const action of ['scroll', 'wait']) {
   assert.equal(actionInvalidatesRefs(action), false, action);
 }
 
+for (const action of ['choose', 'fill']) assert.equal(actionInvalidatesRefs(action), true);
+for (const args of [
+  { action: 'choose', option: ' ' },
+  { action: 'fill', fields: [] },
+  { action: 'fill', fields: [{ ref: 'e1', text: '', pressEnter: true }] },
+  { action: 'fill', fields: [{ ref: 'e1', text: '' }, { ref: 'e1', text: '' }] },
+  { action: 'fill', fields: Array.from({ length: 11 }, (_, i) => ({ ref: 'e' + i, text: '' })) },
+  { action: 'click', pressEnter: true },
+  { action: 'wait', waitFor: { quiet: 10 } },
+  { action: 'key', waitFor: { text: 'appeared', quiet: 20 } },
+  { action: 'type', waitFor: { selector: '#ok', timeoutMs: -1 } },
+]) {
+  await assert.rejects(runChromeAct({ action: args.action, args }), { code: 'INVALID_ARGS' });
+}
+
+// Execute the actual CDP functions against a small synthetic form. Track
+// events independently from the action result and retain remote object identity.
+function formPage() {
+  const document = { body: { innerText: '' } };
+  const window = {};
+  window.top = window;
+  const form = { isConnected: true };
+  const frame = { loaderId: 'f1', url: 'https://a.test/' };
+  const events = [];
+  const objects = new Map();
+  const groups = new Map();
+  const released = [];
+  const refs = new Map();
+  class Input {
+    constructor(name) {
+      Object.assign(this, {
+        name, form, localName: 'input', type: 'text', tagName: 'INPUT', isConnected: true,
+        ownerDocument: document, attrs: {}, current: '',
+      });
+    }
+    get value() { return this.current; }
+    set value(value) { this.current = value; }
+    getAttribute(key) { return this.attrs[key] ?? null; }
+    matches(selector) { return this.localName === 'input' && selector.includes('input,'); }
+    closest(selector) {
+      if (selector === '[role=listbox]') return this.list;
+      if (selector === 'button,input') return this.associatedControl ?? (this.localName === 'input' ? this : null);
+      if (selector.includes('[role=combobox]') && this.attrs.role === 'combobox') return this;
+      return null;
+    }
+    getClientRects() { return this.hidden ? [] : [{}]; }
+    getBoundingClientRect() { return { left: 0, top: 0, width: 10, height: 10 }; }
+    focus() { document.activeElement = this; }
+    dispatchEvent(event) { events.push(this.name + '.' + event.type); this.handler?.(event.type); }
+    scrollIntoView() { document.point = this; }
+  }
+  const inputs = [new Input('a'), new Input('b')];
+  inputs.forEach((input, i) => {
+    refs.set('e' + (i + 1), { backendDOMNodeId: i + 1 });
+    objects.set(String(i + 1), input);
+  });
+  document.elementFromPoint = () => document.overlay || document.point;
+  document.createDocumentFragment = () => ({
+    querySelector(selector) { if (selector === '[') throw new SyntaxError(); },
+  });
+  document.querySelectorAll = selector => selector === '#a' ? [inputs[0]] : [];
+  const context = { document, window, location: { href: frame.url }, Event, HTMLInputElement: Input,
+    getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, clearTimeout,
+    MutationObserver: class {
+      observe() { document.observing = true; }
+      disconnect() { document.observing = false; }
+    },
+  };
+  const request = async (method, { method: command, params }, options = {}) => {
+    if (options.signal?.aborted) throw Object.assign(Error('Cancelled'), { code: 'CANCELLED' });
+    if (method === 'debugger.attach' || command === 'DOM.enable') return {};
+    if (command === 'Page.getFrameTree') return { result: { frameTree: { frame: { ...frame } } } };
+    if (command === 'DOM.resolveNode') return { result: { object: { objectId: String(params.backendNodeId) } } };
+    if (command === 'DOM.getBoxModel') return { result: { model: { border: [0,0,10,0,10,10,0,10] } } };
+    if (command === 'Runtime.releaseObjectGroup') {
+      for (const [id, group] of groups) {
+        if (group === params.objectGroup) {
+          objects.delete(id);
+          groups.delete(id);
+        }
+      }
+      released.push(params.objectGroup);
+      return {};
+    }
+    if (command === 'Runtime.evaluate') {
+      const value = await runInNewContext(params.expression, context);
+      return { result: { result: { value } } };
+    }
+    if (command === 'Runtime.callFunctionOn') {
+      const fn = runInNewContext('(' + params.functionDeclaration + ')', context);
+      const value = fn.apply(objects.get(params.objectId), params.arguments.map(a => a.objectId ? objects.get(a.objectId) : a.value));
+      if (!params.returnByValue && value && typeof value === 'object') {
+        const objectId = 'tmp' + objects.size;
+        objects.set(objectId, value);
+        groups.set(objectId, params.objectGroup);
+        return { result: { result: { objectId } } };
+      }
+      return { result: { result: { value } } };
+    }
+    if (command === 'Input.insertText') {
+      document.activeElement.value += params.text;
+      document.onInsert?.();
+      return {};
+    }
+    if (command === 'Input.dispatchMouseEvent' || command === 'Input.dispatchKeyEvent') {
+      events.push(params.type);
+      document.handle?.(params.type);
+      return {};
+    }
+    throw Error('Unexpected command ' + command);
+  };
+  const act = (args, options) => runChromeAct({
+    request, args, action: args.action, refs, tabId: 1,
+    timeouts: { toolDefaultMs: 2000, attachMs: 2000, navigationMs: 2000 }, ...options,
+  });
+  return { act, events, document, inputs, objects, frame, Input, released, request };
+}
+
+for (const when of ['before', 'hover', 'after-click']) {
+  const { act, events, document, inputs } = formPage();
+  if (when === 'before') document.overlay = inputs[1];
+  document.handle = type => {
+    if (type === (when === 'hover' ? 'mouseMoved' : 'mouseReleased')) document.overlay = inputs[1];
+  };
+  await assert.rejects(act({ action: 'click', ref: 'e1', clickCount: 2 }), { code: 'OBSCURED' });
+  assert.deepEqual(events, when === 'before' ? [] : when === 'hover' ? ['mouseMoved'] : ['mouseMoved', 'mousePressed', 'mouseReleased']);
+}
+
+{
+  const { act, events, document, inputs, Input } = formPage();
+  document.overlay = Object.assign(new Input('child'), { localName: 'span', parentElement: inputs[0] });
+  document.handle = type => {
+    if (type === 'mouseReleased') setTimeout(() => { document.body.innerText = 'delayed options'; }, 500);
+  };
+  const result = await act({ action: 'click', ref: 'e1', waitFor: { text: 'delayed options', timeoutMs: 1800 } });
+  assert.equal(result.settled, true);
+  assert.equal(document.body.innerText, 'delayed options');
+  assert.deepEqual(events, ['mouseMoved', 'mousePressed', 'mouseReleased']);
+}
+
+{
+  const { act, document, frame, events } = formPage();
+  const key = waitFor => ({ action: 'key', key: 'Tab', waitFor });
+  await assert.rejects(act(key({ selector: '[' })), { code: 'INVALID_ARGS' });
+  assert.deepEqual(events, []);
+  assert.ok((await act(key({ selector: '#a' }))).settled);
+  assert.ok((await act(key({ quiet: 20 }))).settled);
+  assert.equal(document.observing, false);
+  await assert.rejects(act(key({ text: 'missing', timeoutMs: 40 })), { code: 'TIMEOUT' });
+  let probes = 0;
+  await assert.rejects(act(key({ text: 'missing', timeoutMs: 40 }), {
+    checkPage: () => ++probes === 1 ? frame : new Promise(() => {}),
+  }), { code: 'TIMEOUT' });
+  await assert.rejects(act(key({ text: 'missing' }), { signal: AbortSignal.timeout(25) }), { code: 'CANCELLED' });
+  await assert.rejects(act(key({ text: 'missing' }), { isUrlAuthorized: () => false }), { code: 'SITE_NOT_AUTHORIZED' });
+  document.handle = type => { if (type === 'keyUp') frame.loaderId = 'f2'; };
+  await assert.rejects(act(key({ selector: '#a' })), { code: 'STALE_STATE' });
+}
+
+// A cancelled press needs its paired release if it reached the transport.
+// A pre-dispatch cancellation must not invent an up event, and a release
+// failure on a lost claim must not be retried on a new one.
+for (const [args, down, up] of [
+  [{ action: 'click', ref: 'e1', clickCount: 2 }, 'mousePressed', 'mouseReleased'],
+  [{ action: 'key', key: 'Enter' }, 'keyDown', 'keyUp'],
+]) {
+  for (const phase of ['before', 'in-flight', 'acknowledged', 'lost']) {
+    const { act, request } = formPage();
+    const controller = new AbortController();
+    const sent = [];
+    let releases = 0;
+    const press = async (method, payload, options) => {
+      if (payload.params?.type !== down) return request(method, payload, options);
+      if (phase !== 'before') {
+        sent.push(down);
+        options.onSent();
+      }
+      controller.abort();
+      if (phase === 'acknowledged') return {};
+      throw Object.assign(Error('Cancelled'), { code: 'CANCELLED' });
+    };
+    const releaseInput = async (_, payload, options) => {
+      releases++;
+      assert.equal(options.signal, undefined);
+      assert.ok(options.timeoutMs <= 1000);
+      if (phase === 'lost') throw Object.assign(Error('Lost'), { code: 'CONNECTION_LOST' });
+      sent.push(payload.params.type);
+    };
+    await assert.rejects(act(args, { request: press, releaseInput, signal: controller.signal }), { code: 'CANCELLED' });
+    assert.equal(releases, phase === 'before' ? 0 : 1);
+    assert.deepEqual(sent, phase === 'before' ? [] : phase === 'lost' ? [down] : [down, up]);
+  }
+}
+
+for (const mode of ['ambiguous', 'normal', 'collapsed', 'recycled', 'submit']) {
+  const { act, events, document, inputs: [box, option], objects } = formPage();
+  box.attrs = { role: 'combobox', 'aria-controls': 'list', 'aria-expanded': 'true' };
+  option.attrs = { role: 'option' };
+  option.innerText = 'Exact option';
+  option.localName = 'div';
+  option.list = {
+    getAttribute: () => 'listbox',
+    querySelectorAll: () => mode === 'ambiguous' ? [option, option] : [option],
+  };
+  document.getElementById = id => id === 'list' ? option.list : null;
+  if (mode === 'submit') option.associatedControl = { form: {}, type: 'submit' };
+  document.handle = type => {
+    if (type !== 'mouseReleased') return;
+    if (mode === 'normal') box.value = option.innerText;
+    if (mode === 'collapsed' || mode === 'recycled') {
+      option.attrs['aria-selected'] = 'true';
+      option.hidden = true;
+      if (mode === 'recycled') option.innerText = 'Another option';
+    }
+  };
+  const choice = act({ action: 'choose', ref: 'e1', option: 'Exact option' });
+  if (mode === 'ambiguous' || mode === 'submit') {
+    await assert.rejects(choice, { code: mode === 'ambiguous' ? 'AMBIGUOUS_OPTION' : 'INVALID_ACTION' });
+    assert.deepEqual(events, []);
+  } else if (mode === 'recycled') {
+    await assert.rejects(choice, { code: 'STALE_REF' });
+    assert.deepEqual(events, ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  } else {
+    assert.equal((await choice).selected, option.innerText);
+    if (mode === 'normal') assert.equal(box.value, option.innerText);
+  }
+  assert.equal(objects.size, 2);
+}
+
+for (const mode of ['delayed', 'selected', 'unconfirmed']) {
+  const { act, events, document, inputs: [list, option], objects } = formPage();
+  list.localName = 'div';
+  list.attrs = { role: 'listbox', 'aria-owns': 'unrelated' };
+  list.querySelectorAll = () => option.hidden ? [] : [option];
+  option.localName = 'div';
+  option.list = list;
+  option.attrs = { role: 'option', 'aria-selected': String(mode === 'selected') };
+  option.innerText = 'Local item';
+  if (mode === 'delayed') {
+    option.hidden = true;
+    setTimeout(() => { option.hidden = false; }, 30);
+  }
+  document.getElementById = () => { throw Error('Must not follow aria-owns on a direct listbox'); };
+  document.handle = type => {
+    assert.equal(document.point, option, 'Only the option may be clicked');
+    if (type !== 'mouseReleased') return;
+    list.innerText = option.innerText;
+    if (mode !== 'unconfirmed') option.attrs['aria-selected'] = 'true';
+  };
+  const choice = act({ action: 'choose', ref: 'e1', option: 'Local item',
+    waitFor: { selector: '#a', timeoutMs: 800 } });
+  if (mode === 'unconfirmed') await assert.rejects(choice, { code: 'TIMEOUT' });
+  else assert.equal((await choice).selected, option.innerText);
+  assert.deepEqual(events, mode === 'selected' ? [] : ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  assert.equal(objects.size, 2);
+}
+
+for (const mode of ['normal', 'different-form', 'replaced']) {
+  const { act, events, inputs: [a, b], objects } = formPage();
+  if (mode === 'different-form') b.form = { isConnected: true };
+  if (mode === 'replaced') a.handler = () => { b.isConnected = false; };
+  b.value = 'B';
+  const pending = act({ action: 'fill', fields: [{ ref: 'e1', text: 'A' }, { ref: 'e2', text: '2', clear: false }] });
+  if (mode === 'normal') {
+    assert.deepEqual((await pending).fields.map(item => item.status), ['completed', 'completed']);
+    assert.equal(b.value, 'B2');
+    assert.deepEqual(events, ['a.input', 'a.change', 'b.input', 'b.change']);
+  } else {
+    const expected = mode === 'replaced' ? ['completed', 'failed'] : ['unattempted', 'unattempted'];
+    await assert.rejects(pending, error => {
+      assert.deepEqual(error.fields.map(item => item.status), expected);
+      return true;
+    });
+    if (mode === 'different-form') assert.deepEqual(events, []);
+    assert.equal(b.value, 'B');
+  }
+  assert.equal(objects.size, 2);
+}
+
+{
+  const { act, inputs: [a, b], objects, released, events } = formPage();
+  const controller = new AbortController();
+  a.handler = type => { if (type === 'change') controller.abort(); };
+  const fields = [{ ref: 'e1', text: 'ok' }, { ref: 'e2', text: 'skip' }];
+  await assert.rejects(act({ action: 'fill', fields }, { signal: controller.signal }), error => {
+    assert.equal(error.code, 'CANCELLED');
+    assert.deepEqual(error.fields.map(item => item.status), ['completed', 'unattempted']);
+    return true;
+  });
+  assert.equal(objects.size, 2);
+  assert.equal(released.length, 1);
+  assert.equal(b.value, '');
+  assert.deepEqual(events, ['a.input', 'a.change']);
+}
+
+{
+  const { act, events } = formPage();
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e1', text: 'sample' }],
+    waitFor: { text: 'missing', timeoutMs: 40 } }), error => {
+    assert.equal(error.code, 'TIMEOUT');
+    assert.deepEqual(error.fields, [{ ref: 'e1', status: 'completed' }]);
+    assert.doesNotMatch(error.message, /sample/);
+    return true;
+  });
+  assert.deepEqual(events, ['a.input', 'a.change']);
+}
+
+for (const mode of ['normal', 'moves-focus', 'submit', 'combobox']) {
+  const { act, events, document, inputs: [a, b] } = formPage();
+  if (mode !== 'submit') a.form = null;
+  if (mode === 'combobox') a.attrs.role = 'combobox';
+  if (mode === 'moves-focus') document.onInsert = () => { document.activeElement = b; };
+  const pending = act({ action: 'type', ref: 'e1', text: 'date', pressEnter: true, waitFor: { selector: '#a' } });
+  if (mode === 'normal') {
+    assert.equal((await pending).pressedEnter, true);
+    assert.deepEqual(events, ['keyDown', 'keyUp']);
+  } else {
+    await assert.rejects(pending, { code: 'INVALID_ACTION' });
+    assert.deepEqual(events, []);
+  }
+}
+
 console.log('ACT_HELPERS_OK');

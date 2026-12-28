@@ -3,8 +3,8 @@
 下一阶段的评估案例根目录（[wayfinder map](../.scratch/dsh-chrome-evaluation/map.md)）。
 
 - `cases/<case-id>/case.json`：kind 为 `script`（L1）或 `agent`（L2/L3）；可带 fixture 和 `assert.mjs`。case id 用稳定 slug，case 有 `version`。
-- [casesets/v16.json](casesets/v16.json) 为当前清单。用例文件与清单一起校验。复现 v11 至 v15 时使用[历史提交与 L1 批次](../STATUS.md#verification)中的对应版本。
-- `reports/` 仅保存脱敏摘要。最近实测为 [`b3d7775` 的 baseline-v16](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418)，使用 caseset v15，55/55 通过。[归档说明](reports/baseline-v16.md) 记录用例集与工具配置差异。当前清单的 `baseline-v17` 待测。报告器不覆盖已有文件，另存时使用 `--batch <batchId> --out <新路径>.md`，同目录生成同名 JSON。
+- [casesets/v17.json](casesets/v17.json) 为当前清单。用例文件与清单一起校验。复现 v11 至 v16 时使用[历史提交与 L1 批次](../STATUS.md#verification)中的对应版本。
+- `reports/` 仅保存脱敏摘要。最近实测为 [`b3d7775` 的 baseline-v16](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418)，使用 caseset v15，55/55 通过。[归档说明](reports/baseline-v16.md) 记录用例集与工具配置差异。待测的 `baseline-v17` 保留给 `e586e60` 与清单 v16。当前清单使用 `baseline-v18`。参见[长表单对照](FORM-E2E.md)。报告器不覆盖已有文件，另存时使用 `--batch <batchId> --out <新路径>.md`，同目录生成同名 JSON。
 - `runs/`：原始 DSH session trace / 截图，仅本地保存、gitignored。
 - `METRICS.md`：指标、hard gate、报告 JSON/Markdown 口径
 - `GLOSSARY.md`：评估术语（Case / Caseset / Run / Hard gate 等）
@@ -21,18 +21,18 @@
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/host-actions.test.mjs --installed-dsh
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --validate --caseset v16
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v16 --only-bucket l1_script --label smoke-l1
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --validate --caseset v17
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v17 --only-bucket l1_script --label smoke-l1
 ```
 
 以下由 dsh 按 [RUNNER.md](RUNNER.md) 核对真实 bundle、独立评测 profile 的加载路径和扩展开关。按单桥约束临时停用桌面桥，完成后恢复。小红书 smoke 须通过且 `chromeToolCalls > 0`。若插件被跳过或未加载，停止并记录环境问题。全量 smoke 通过后再采集正式基线。
 
 ```bash
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v16 --label smoke-xhs-v16 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v16 --label smoke-v16 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v16
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v16 --label baseline-v17 --repeats 3 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v17
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v17 --label smoke-xhs-v17 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v17 --label smoke-v17 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v17
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v17 --label baseline-v18 --repeats 3 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v18
 ```
 
 按 [BASELINE.md](BASELINE.md#记录与复核) 保存同一批次的 JSON、Markdown 和 [Verification 记录](../STATUS.md#verification)，不要提交原始会话。L1 也应记录提交、清单和批次，按 `report.mjs --label <label> --batch <batchId>` 生成可回查的摘要。`runs/` 只存在于运行该命令的检出目录。

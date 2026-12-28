@@ -92,8 +92,10 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     const target = page.tabs.find(t => t.tabId === params.tabId) ?? tab;
     switch (step) {
       case 'tabs.list': return { tabs: page.tabs.map(t => ({ ...t })) };
+      case 'Accessibility.queryAXTree':
+      case 'Accessibility.getPartialAXTree':
       case 'Accessibility.getFullAXTree':
-        return { result: { nodes: [{ nodeId: 'n', role: { value: 'button' }, name: { value: 'Go' }, backendDOMNodeId: 42 }] } };
+        return { result: { nodes: page.nodes ?? [{ nodeId: 'n', role: { value: 'button' }, name: { value: 'Go' }, backendDOMNodeId: 42 }] } };
       case 'Page.getFrameTree': return { result: { frameTree: { frame: { url: page.frameUrl ?? target.url, loaderId: page.loaderId } } } };
       case 'Page.getNavigationHistory': return { result: { currentIndex: 1, entries: [
         { id: 1, url: page.historyUrl ?? A + '/back' }, { id: 2, url: target.url },
@@ -110,12 +112,16 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
       case 'DOM.resolveNode': return { result: { object: { objectId: 'node' } } };
       case 'DOM.getBoxModel': return { result: { model: { border: [0,0,5,0,5,5,0,5] } } };
       case 'Runtime.evaluate': return { result: { result: {
-        value: params.params.expression === 'location.href' ? target.url : { ...target, ready: 'complete' },
+        value: params.params.expression === 'location.href' ? target.url
+          : params.params.expression.includes('document.body ? document.body.innerText') ? (page.text ?? 'Sample text')
+          : params.params.expression.includes('function testCondition') ? page.ready : { ...target, ready: 'complete' },
       } } };
       case 'Runtime.callFunctionOn': {
         const { functionDeclaration, arguments: args } = params.params;
         let value = null;
         if (functionDeclaration.includes('getBoundingClientRect')) value = { x: 0, y: 0, width: 5, height: 5 };
+        if (functionDeclaration.includes('elementFromPoint')) value = page.hit ?? { ok: true };
+        if (functionDeclaration.includes('document.activeElement')) value = { focused: true };
         if (functionDeclaration.includes('HTMLSelectElement')) value = { selected: args[0].value };
         return { result: { result: { value } } };
       }
@@ -153,7 +159,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     }
     const meta = tool.output.presentationMeta?.(args, result);
     records.push({ type: 'tool/result', seq: records.length, data: {
-      meta, message: { toolCallId: callId, content: [{ type: 'text', text: result.text ?? '' }] },
+      meta, message: { toolCallId: callId, content: [{ type: 'text', text: result.observation ? tool.output.render(args, result)[0].text : result.text ?? '' }] },
     } });
     return result;
   }
@@ -1607,5 +1613,176 @@ for (const reload of [true, false]) {
   await claim();
   assert.equal((await act({ action: 'scroll' })).ok, true);
 }
+
+// The observation and the action share one approval, but have separate
+// audit entries. Only refs that reached the caller are live.
+function controls(count = 2) {
+  return [
+    { nodeId: 'r', backendDOMNodeId: 40, role: { value: 'form' },
+      childIds: Array.from({ length: count }, (_, i) => String(i)) },
+    ...Array.from({ length: count }, (_, i) => ({
+      nodeId: String(i), parentId: 'r', role: { value: 'checkbox' }, backendDOMNodeId: 42 + i,
+      name: { value: 'Field ' + i }, properties: [{ name: 'checked', value: { value: 'false' } }],
+    })),
+  ];
+}
+{
+  const { act, call, page, trace, db } = await setup();
+  page.nodes = controls();
+  const first = await call('chrome_snapshot', { interactiveOnly: true });
+  assert.match(first.text, /\[e3\] checkbox "Field 0" \[checked=false\]/);
+  page.requests.length = 0;
+  page.onStep = (_, args) => {
+    if (args?.type === 'mouseReleased') page.nodes[1].properties[0].value.value = 'true';
+  };
+  const next = await act({ action: 'click', ref: 'e3', observe: 'diff' });
+  assert.equal(next.refsInvalidated, true);
+  assert.notEqual(first.snapshotId, next.observation.snapshotId);
+  assert.equal(next.observation.diff, true);
+  assert.match(next.observation.text, /Field 0" \[checked\]/);
+  const neighbor = /\[(e\d+)\] checkbox "Field 1"/.exec(next.observation.text)[1];
+  assert.notEqual(neighbor, 'e4');
+  assert.ok(page.requests.includes('Accessibility.queryAXTree'));
+  assert.equal(page.requests.includes('Accessibility.getFullAXTree'), false);
+  assert.equal(trace().lastSnapshotText, next.observation.text.split('\n').filter(line => /\[e\d+\]/.test(line)).join('\n'));
+  assert.equal(trace().snapshotFresh, true);
+  assert.equal(trace().hardGates.unauthorized_success, 0);
+  assert.equal(trace().metrics.observations.embedded, 1);
+  const [write, read] = db.state.audit.slice(-2);
+  assert.equal(write.callId, read.callId);
+  assert.equal(read.actionClass, 'observe');
+  assert.equal(read.snapshotInvalidated, true);
+  assert.equal(await act({ action: 'click', ref: 'e4' }), 'STALE_REF');
+  const full = await act({ action: 'click', ref: neighbor, observe: 'full' });
+  assert.equal(full.observation.reads.full, 1);
+  assert.equal(full.observation.diff, false);
+  assert.equal(trace().lastSnapshotText, full.observation.text);
+}
+
+// Both AX and text continuations are frozen, rotate the cursor and expire
+// on re-claim. A bad token must not retire a valid page.
+for (const mode of ['ax', 'text']) {
+  const { call, page, trace, claim } = await setup();
+  page.nodes = controls(100);
+  page.text = 'word '.repeat(501);
+  const snap = args => call('chrome_snapshot', { maxChars: 500, ...args });
+  const first = await snap({ mode });
+  assert.ok(first.cursor && first.text.includes(first.cursor));
+  page.requests.length = 0;
+  assert.equal(await snap({ mode, cursor: first.cursor }), 'INVALID_ARGS');
+  await assert.rejects(snap({ cursor: 'unknown' }), { code: 'STALE_STATE' });
+  const second = await snap({ cursor: first.cursor });
+  assert.equal(second.mode, mode);
+  assert.notEqual(second.snapshotId, first.snapshotId);
+  assert.ok(second.cursor && second.cursor !== first.cursor);
+  assert.equal(trace().snapshotFresh, false);
+  if (mode === 'ax') {
+    assert.doesNotMatch(second.text, /Field 0"/);
+    assert.equal(await call('chrome_act', { action: 'click', ref: 'e3' }), 'STALE_REF');
+  }
+  await assert.rejects(snap({ cursor: first.cursor }), { code: 'STALE_STATE' });
+  await claim();
+  await assert.rejects(snap({ cursor: second.cursor }), { code: 'STALE_STATE' });
+  assert.ok(!page.requests.some(step => step.includes('AXTree') || step === 'Runtime.evaluate'));
+}
+
+{
+  const { act, page, call } = await setup();
+  page.nodes = controls(40);
+  const frozen = await call('chrome_snapshot', { maxChars: 500 });
+  await assert.rejects(call('chrome_snapshot', { within: 'e999' }), { code: 'STALE_REF' });
+  const scoped = await call('chrome_snapshot', { within: 'e3' });
+  assert.match(scoped.text, /Field 0"/);
+  assert.doesNotMatch(scoped.text, /Field 1"/);
+  await assert.rejects(call('chrome_snapshot', { cursor: frozen.cursor }), { code: 'STALE_STATE' });
+  assert.equal(await act({ action: 'fill', fields: [{ ref: 'e3', text: 'x' }, { ref: 'e4', text: 'y' }] }), 'STALE_REF');
+  assert.equal(await act({ action: 'choose', ref: 'e3', option: 'A' }), 'STALE_REF');
+  assert.equal(await act({ action: 'click', ref: 'e3', waitFor: {} }), 'INVALID_ARGS');
+  assert.ok(!page.requests.includes('DOM.resolveNode'));
+}
+
+// A later standalone snapshot can invalidate an in-flight observation.
+// Its refs must survive the action error, without a second write.
+{
+  const { act, call, page, trace } = await setup();
+  const gate = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  let attempts = 0;
+  page.onStep = (step, args) => {
+    if (args?.type === 'mousePressed') attempts++;
+    if (step === 'Accessibility.getFullAXTree' && !reading.started) {
+      reading.started = true;
+      reading.resolve();
+      return gate.promise;
+    }
+  };
+  const pending = act({ action: 'click', ref: 'e1', observe: 'full' });
+  await reading.promise;
+  const other = await call('chrome_snapshot', {});
+  assert.match(other.text, /\[e2\]/);
+  gate.resolve();
+  await assert.rejects(pending, { code: 'STALE_REF' });
+  assert.equal(attempts, 1);
+  assert.equal(trace().lastSnapshotText, other.text);
+  assert.equal((await act({ action: 'scroll', ref: 'e2' })).ok, true);
+}
+
+{
+  const { act, page } = await setup();
+  const gate = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  page.onStep = step => {
+    if (step === 'Accessibility.getFullAXTree') {
+      reading.resolve();
+      return gate.promise;
+    }
+  };
+  const observed = act({ action: 'key', key: 'Tab', observe: 'full' });
+  await reading.promise;
+  page.requests.length = 0;
+  const second = act({ action: 'key', key: 'Tab' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(!page.requests.includes('Input.dispatchKeyEvent'));
+  const rejected = assert.rejects(second, { code: 'STALE_STATE' });
+  gate.resolve();
+  assert.ok((await observed).observation.snapshotId);
+  await rejected;
+  assert.ok(!page.requests.includes('Input.dispatchKeyEvent'));
+}
+
+for (const change of ['denied', 'cancelled', 'obscured']) {
+  const { call, page, tab, trace } = await setup();
+  const abort = new AbortController();
+  let presses = 0;
+  if (change === 'obscured') page.hit = { role: 'option' };
+  page.requests.length = 0;
+  page.onStep = (step, args) => {
+    if (args?.type === 'mousePressed') presses++;
+    if (change === 'denied' && args?.type === 'mouseReleased') tab.url = B + '/blocked';
+    if (change === 'cancelled' && step === 'Accessibility.getFullAXTree') abort.abort();
+  };
+  const code = { denied: 'SITE_NOT_AUTHORIZED', cancelled: 'CANCELLED', obscured: 'OBSCURED' }[change];
+  await assert.rejects(call('chrome_act', { action: 'click', ref: 'e1', observe: 'full' }, abort.signal), { code });
+  assert.equal(presses, change === 'obscured' ? 0 : 1);
+  if (change !== 'cancelled') assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
+  assert.equal(trace().snapshotFresh, false);
+}
+
+// Wrong token vs same-URL reload must have different cleanup effects.
+for (const within of [true, false]) {
+  const { call, page, trace, db } = await setup();
+  page.nodes = controls(30);
+  const first = await call('chrome_snapshot', { maxChars: 500 });
+  await assert.rejects(call('chrome_snapshot', { cursor: 'wrong' }), { code: 'STALE_STATE' });
+  assert.equal(trace().snapshotFresh, true);
+  page.loaderId = 'reloaded';
+  page.requests.length = 0;
+  await assert.rejects(call('chrome_snapshot', within ? { within: 'e2' } : { cursor: first.cursor }),
+    { code: within ? 'STALE_REF' : 'STALE_STATE' });
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(db.state.audit.at(-1).snapshotInvalidated, true);
+  assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
+}
+
 mock.restoreAll();
 console.log('HOST_ACTIONS_OK');

@@ -200,6 +200,7 @@ export class BridgeServer {
     if (conn.closed) return;
     try {
       conn.socket.write(encodeFrame(message));
+      return true;
     } catch (error) {
       this.logger.warn('[dsh-chrome] failed to write bridge frame', error);
     }
@@ -352,7 +353,7 @@ export class BridgeServer {
    * Send a request to the connected extension and await its response.
    * @returns {Promise<any>}
    */
-  async request(method, params = {}, { timeoutMs = 30000, signal, waitForConnectionMs = 0 } = {}) {
+  async request(method, params = {}, { timeoutMs = 30000, signal, waitForConnectionMs = 0, onSent } = {}) {
     let conn = this._readyConnection();
     if (!conn && waitForConnectionMs > 0) {
       conn = await this.waitForConnection(waitForConnectionMs, { signal });
@@ -406,7 +407,9 @@ export class BridgeServer {
         );
       }, timeoutMs);
       conn.pending.set(id, entry);
-      this._send(conn, message);
+      // Local transport acknowledgement only. The peer may not have
+      // finished the request when the caller cancels a pressed input.
+      if (this._send(conn, message)) onSent?.();
     });
   }
 

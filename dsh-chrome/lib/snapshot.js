@@ -1,5 +1,8 @@
 /** Accessibility snapshot compression for `chrome_snapshot`. */
 
+import { hash } from 'node:crypto';
+import { ChromeBridgeError } from './errors.js';
+
 const INTERESTING_ROLES = new Set([
   'RootWebArea', 'WebArea', 'document', 'article', 'main', 'region', 'navigation',
   'heading', 'banner', 'complementary', 'contentinfo', 'form', 'search', 'list',
@@ -12,124 +15,288 @@ const INTERESTING_ROLES = new Set([
   'StaticText', 'text', 'label', 'note',
 ]);
 
+const INTERACTIVE = new Set([
+  'button', 'checkbox', 'combobox', 'link', 'listbox', 'menuitem', 'menuitemcheckbox',
+  'menuitemradio', 'option', 'radio', 'searchbox', 'slider', 'spinbutton', 'switch',
+  'tab', 'textbox', 'treeitem', 'Date', 'DateTime', 'Time', 'ColorWell', 'DisclosureTriangle',
+]);
+const CONTEXT = new Set(['main', 'form', 'dialog', 'alertdialog', 'label', 'LabelText', 'heading', 'alert', 'status']);
+const SHELL = new Set(['navigation', 'banner', 'complementary', 'contentinfo']);
+const DOCUMENTS = new Set(['RootWebArea', 'WebArea', 'document']);
+const GROUP_ROLES = new Set(['group', 'form', 'region', 'dialog', 'listbox', 'radiogroup', 'main', 'toolbar']);
+const PRIORITY = { dialog: 0, content: 1, regular: 2, link: 3, shell: 4 };
+const STATE_KEYS = ['checked', 'selected', 'expanded', 'disabled', 'pressed', 'required', 'invalid', 'focused'];
+const EXPECTED = new Map([
+  ['checkbox', 'checked'], ['radio', 'checked'], ['switch', 'checked'], ['menuitemcheckbox', 'checked'],
+  ['menuitemradio', 'checked'], ['option', 'selected'], ['tab', 'selected'], ['combobox', 'expanded'],
+]);
+const MAX_ROWS = 4096;
+const MAX_BYTES = 1 << 20;
+
 function clean(text) {
   return String(text ?? '').replace(/\s+/g, ' ').trim();
 }
 
-function truncate(text, max) {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+// Avoid both splitting surrogate pairs and retaining a huge source string
+// through a substring stored in a continuation.
+function prefix(text, length) {
+  if (text.length <= length) return text;
+  if (/[\uD800-\uDBFF]/.test(text[length - 1])) length--;
+  return Buffer.from(text.slice(0, length)).toString();
 }
 
-/**
- * Depth-first walk of the CDP AX tree. Returns the text block plus the ref
- * table (the Host keeps refs against the snapshot generation for later acts).
- */
-export function compressAxTree(nodes, { maxNodes = 400, maxChars = 12000, startRef = 1 } = {}) {
-  const list = Array.isArray(nodes) ? nodes : [];
-  const byId = new Map(list.map((node) => [node.nodeId, node]));
-  const lines = [];
-  const refs = new Map();
-  let charCount = 0;
-  let truncated = false;
-  let truncatedBy = null;
-  let elementCount = 0;
-  let nextRef = startRef;
+function truncate(text, max) {
+  return text.length > max ? prefix(text, max) + '…' : text;
+}
 
-  const root = list.find((node) => node.role?.value === 'RootWebArea')
-    ?? list.find((node) => !node.parentId)
-    ?? list[0];
+function markers(role, attributes) {
+  const states = [];
+  for (const key of STATE_KEYS) {
+    const value = attributes.get(key);
+    if (value === true || value === 'true') states.push(`[${key}]`);
+    else if (value === false || value === 'false') {
+      if (!['invalid', 'focused', 'required'].includes(key)) states.push(`[${key}=false]`);
+    } else if (['mixed', 'grammar', 'spelling'].includes(value)) states.push(`[${key}=${value}]`);
+    else if (EXPECTED.get(role) === key) states.push(`[${key}=?]`);
+  }
+  return states.join(' ');
+}
 
-  const visited = new Set();
-  const walk = (node, depth, parent) => {
-    if (!node || visited.has(node.nodeId)) return;
-    visited.add(node.nodeId);
-    if (truncated) return;
-    const role = clean(node.role?.value || '');
-    const name = clean(node.name?.value || '');
-    if (!node.ignored) {
-      const value = clean(node.value?.value || '');
-      // CDP returns StaticText/InlineTextBox children that repeat the name of
-      // their parent (heading/button/link). Keep the parent line only.
-      const duplicateChild = parent && parent.name && parent.name === name
-        && (role === 'StaticText' || role === 'InlineTextBox');
-      const inlineText = role === 'InlineTextBox';
-      const use = role.length > 0 || name.length > 0 || value.length > 0;
-      if (use && !duplicateChild && !inlineText && (INTERESTING_ROLES.has(role) || role === '' || name.length > 0)) {
-        if (elementCount >= maxNodes) {
-          truncated = true;
-          truncatedBy = 'nodes';
-          return;
-        }
-        const ref = `e${nextRef++}`;
-        const parts = [`[${ref}]`, role || 'node', name ? `"${truncate(name, 200)}"` : ''];
-        if (value) parts.push(`= "${truncate(value, 160)}"`);
-        const line = `${'  '.repeat(Math.min(depth, 8))}${parts.filter(Boolean).join(' ')}`;
-        if (charCount + line.length + 1 > maxChars) {
-          truncated = true;
-          truncatedBy = 'chars';
-          return;
-        }
-        lines.push(line);
-        charCount += line.length + 1;
-        elementCount += 1;
-        refs.set(ref, {
-          ref,
-          role,
-          name: truncate(name, 200),
-          nodeId: node.nodeId,
-          backendDOMNodeId: node.backendDOMNodeId,
-        });
+// Walk iteratively so deeply nested or cyclic documents cannot overflow the
+// call stack. A partial read can include disconnected neighbors.
+function orderedNodes(nodes, { within, partial, prioritize, groupId }) {
+  const byId = new Map(nodes.map(n => [n.nodeId, n]));
+  const target = within == null ? [] : nodes.filter(n => n.backendDOMNodeId === within);
+  if (within != null && (target.length !== 1 || target[0].ignored)) {
+    throw new ChromeBridgeError('STALE_REF', 'The snapshot scope no longer resolves. Take a new snapshot.');
+  }
+  const root = target[0] ?? nodes.find(n => n.role?.value === 'RootWebArea')
+    ?? nodes.find(n => !n.parentId) ?? nodes[0];
+  const seen = new Set();
+  const ordered = [];
+  function visit(start) {
+    // A scoped query can return a flat array without its root or childIds.
+    // Carry the requested group only in that partial projection.
+    const stack = [{ node: start, depth: 0, rank: PRIORITY.regular, groupId: partial ? groupId : undefined }];
+    while (stack.length) {
+      const item = stack.pop();
+      const { node, depth } = item;
+      if (!node || seen.has(node.nodeId)) continue;
+      seen.add(node.nodeId);
+      const role = node.role?.value;
+      if (!node.ignored) {
+        if (['dialog', 'alertdialog', 'listbox'].includes(role)) item.rank = PRIORITY.dialog;
+        else if (role === 'form' || role === 'main') item.rank = Math.min(item.rank, PRIORITY.content);
+        else if (SHELL.has(role)) item.rank = PRIORITY.shell;
+        else if (role === 'link' && item.rank === PRIORITY.regular) item.rank = PRIORITY.link;
+        ordered.push(item);
+      }
+      const ids = node.childIds ?? [];
+      const ancestor = !node.ignored && GROUP_ROLES.has(role) && node.backendDOMNodeId != null
+        ? node.backendDOMNodeId : item.groupId;
+      for (let i = ids.length - 1; i >= 0; i--) {
+        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor });
       }
     }
-
-    const children = Array.isArray(node.childIds)
-      ? node.childIds.map((id) => byId.get(id)).filter(Boolean)
-      : [];
-    for (const child of children) walk(child, depth + 1, { name, role });
-  };
-
-  if (root) walk(root, 0);
-  if (lines.length === 0) {
-    // Fallback for trees that use different role spelling: list the first
-    // non-ignored named nodes so the model still gets usable page text.
-    for (const node of list) {
-      if (node.ignored) continue;
-      const role = clean(node.role?.value || '');
-      const name = clean(node.name?.value || '');
-      if (!name) continue;
-      if (elementCount >= maxNodes) { truncated = true; truncatedBy = 'nodes'; break; }
-      const ref = `e${nextRef++}`;
-      const line = `[${ref}] ${role || 'node'} ${truncate(name, 200)}`;
-      if (charCount + line.length + 1 > maxChars) { truncated = true; truncatedBy = 'chars'; break; }
-      lines.push(line);
-      charCount += line.length + 1;
-      elementCount += 1;
-      refs.set(ref, { ref, role, name: truncate(name, 200), nodeId: node.nodeId, backendDOMNodeId: node.backendDOMNodeId });
-    }
   }
-
-  if (truncated) {
-    if (truncatedBy === 'nodes') {
-      lines.push(`[snapshot truncated: node limit (${maxNodes}); use mode:"text" or chrome_screenshot. Increasing maxChars cannot bypass maxNodes.]`);
-    } else {
-      lines.push(`[snapshot truncated: character limit (${maxChars}); retry with a larger maxChars, mode:"text", or chrome_screenshot.]`);
-    }
-  }
-  return { text: lines.join('\n'), refs, truncated, truncatedBy, elementCount };
+  visit(root);
+  if (within == null && (partial || !ordered.length)) for (const node of nodes) visit(node);
+  if (prioritize) ordered.sort((a, b) => a.rank - b.rank);
+  return ordered;
 }
 
-/**
- * Turn a Runtime.evaluate text result into a bounded text snapshot.
- */
-export function compressPageText(raw, { maxChars = 12000 } = {}) {
-  const text = clean(raw || '');
-  const truncated = text.length > maxChars;
+function project({ node, parent, depth, groupId }, interactiveOnly, collapsed) {
+  const role = truncate(clean(node.role?.value), 40);
+  const name = clean(node.name?.value);
+  if (role === 'InlineTextBox' || ((role === 'StaticText' || role === 'statictext')
+    && name && name === clean(parent?.name?.value))) return;
+  const props = new Map((node.properties ?? []).map(p => [p.name, p.value?.value]));
+  // RootWebArea is routinely focusable and focused in CDP. It is not a
+  // neighboring form field, so a partial tree with just the root must fail
+  // the local-observation check and allow a wider read.
+  const interactive = INTERACTIVE.has(role) || (!DOCUMENTS.has(role) && !CONTEXT.has(role)
+    && !SHELL.has(role) && (props.get('focusable') === true || props.get('editable') != null));
+  if (interactiveOnly && !interactive && !CONTEXT.has(role) && !collapsed) return;
+  const password = role.toLowerCase() === 'password' || node.inputType === 'password'
+    || props.get('type') === 'password' || props.get('inputType') === 'password'
+    || props.get('protected') === true || props.get('password') === true;
+  const value = password ? '' : clean(props.get('valuetext')) || clean(node.value?.value);
+  if (!interactive && !name && !INTERESTING_ROLES.has(role) && !CONTEXT.has(role) && (role || !value)) return;
   return {
-    text: truncated
-      ? `${text.slice(0, maxChars)}\n[text truncated: character limit (${maxChars}); retry with a larger maxChars or chrome_screenshot.]`
-      : text,
-    truncated, truncatedBy: truncated ? 'chars' : null, refs: new Map(), elementCount: 0,
+    nodeId: node.nodeId, backendDOMNodeId: node.backendDOMNodeId, depth: Math.min(depth, 8),
+    ...(groupId != null && groupId !== node.backendDOMNodeId && { groupId }),
+    role: role || 'node', name: truncate(name, 200), value: truncate(value, 160),
+    states: collapsed ? '[children omitted; use within]' : markers(role, props),
+    interactive, focused: interactive && props.get('focused') === true,
   };
+}
+
+function signature(row) {
+  // A baseline needs to recognize changes, not retain the original input.
+  return hash('sha256', JSON.stringify([row.role, row.name, row.value, row.states]));
+}
+
+// Compare only rows actually delivered in the last result. Unknown nodes
+// outside a partial view never prove removal. Always refresh the next controls,
+// otherwise the next field would have no usable ref after the mutation.
+function difference(rows, previous, anchor, fullNodes) {
+  const before = new Map(previous.rows.map(row => [row.id, row]));
+  if (before.size !== previous.rows.length) return null;
+  const live = new Set();
+  const keep = new Set();
+  let matched = false;
+  let center = -1;
+  for (const [i, row] of rows.entries()) {
+    const id = row.backendDOMNodeId;
+    const was = before.get(id);
+    if (id != null && live.has(id)) return null;
+    live.add(id);
+    if (was) matched = true;
+    const changed = was ? was.signature !== signature(row) : previous.complete && id != null;
+    const target = anchor != null && anchor === id;
+    if (changed || target || row.focused || ['alert', 'status', 'dialog', 'alertdialog', 'listbox'].includes(row.role)) {
+      keep.add(i);
+      if (target || center < 0 || (row.focused && rows[center].backendDOMNodeId !== anchor)) center = i;
+    }
+  }
+  if (!matched) return null;
+  if (center < 0) center = Math.max(0, rows.findIndex(row => row.interactive));
+  if (rows.length) keep.add(center);
+  for (const step of [-1, 1]) {
+    let controls = 0;
+    for (let i = center + step; rows[i] && controls < 2; i += step) {
+      if (rows[i].interactive) { keep.add(i); controls++; }
+    }
+  }
+  if (fullNodes) for (const node of fullNodes) before.delete(node.backendDOMNodeId);
+  return {
+    rows: rows.filter((_, i) => keep.has(i)),
+    removed: fullNodes ? Array.from(before.values(), ({ role, name }) => ({ removed: true, role, name })) : [],
+  };
+}
+
+/** Prepare a bounded projection independent of the source tree and live refs. */
+export function prepareAx(input, { within = null, previous, diff = false, anchor, partial = false, groupId,
+  interactiveOnly = diff && !!previous?.scope.interactiveOnly } = {}) {
+  const nodes = Array.isArray(input) ? input : [];
+  const scope = { within, interactiveOnly };
+  const ordered = orderedNodes(nodes, { within, partial, groupId, prioritize: interactiveOnly || diff });
+  const collapseShell = interactiveOnly && within == null
+    && ordered.some(({ node }) => ['main', 'form', 'dialog', 'alertdialog'].includes(node.role?.value));
+  const projected = [];
+  let bytes = 0;
+  let overflow = false;
+  const append = row => {
+    const size = Buffer.byteLength(JSON.stringify(row)) + 64;
+    if (projected.length === MAX_ROWS || bytes + size > MAX_BYTES) {
+      overflow = true;
+      return false;
+    }
+    projected.push(row);
+    bytes += size;
+    return true;
+  };
+  for (const item of ordered) {
+    const collapsed = collapseShell && item.rank === PRIORITY.shell;
+    if (collapsed && !SHELL.has(item.node.role?.value)) continue;
+    const row = project(item, interactiveOnly, collapsed);
+    if (row && !append(row)) break;
+  }
+  const compatible = diff && previous?.scope.within === within && previous.scope.interactiveOnly === interactiveOnly;
+  const changes = compatible ? difference(projected, previous, anchor, !partial && !overflow ? nodes : null) : null;
+  if (changes) {
+    projected.length = 0;
+    bytes = 0;
+    for (const row of changes.rows.concat(changes.removed)) if (!append(row)) break;
+  }
+  const rows = projected;
+  return {
+    mode: 'ax', rows, scope, bytes, overflow, partial, diff: !!changes, fallback: diff && !changes,
+    hasAnchor: anchor != null && rows.some(row => row.backendDOMNodeId === anchor),
+    hasNeighbor: rows.some(row => row.interactive && row.backendDOMNodeId != null && row.backendDOMNodeId !== anchor),
+  };
+}
+
+export function prepareText(raw) {
+  const source = clean(raw || '');
+  const text = prefix(source, MAX_BYTES / 4);
+  return { mode: 'text', text, bytes: Buffer.byteLength(text), overflow: text.length < source.length };
+}
+
+function axLine(row, ref, compact) {
+  const { role, name, value, states } = row;
+  if (row.removed) return '- removed ' + role + (name ? ' "' + name + '"' : '');
+  const parts = ['[' + ref + ']', role];
+  if (name) parts.push('"' + (compact ? truncate(name, 100) : name) + '"');
+  if (value) parts.push('= "' + (compact ? truncate(value, 80) : value) + '"');
+  if (states) parts.push(states);
+  return '  '.repeat(row.depth) + parts.join(' ');
+}
+
+/** maxChars limits page content. As before, truncation instructions are extra. */
+export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 1, offset = 0, cursor } = {}) {
+  const refs = new Map();
+  const delivered = [];
+  const lines = [];
+  const textMode = view.mode === 'text';
+  const count = textMode ? view.text.length : view.rows.length;
+  let end = offset;
+  let truncatedBy = null;
+  if (textMode) {
+    const part = prefix(view.text.slice(offset), maxChars);
+    lines.push(part);
+    end += part.length;
+    if (end < count) truncatedBy = 'chars';
+  } else {
+    let chars = 0;
+    for (; end < count; end++) {
+      if (end - offset >= maxNodes) { truncatedBy = 'nodes'; break; }
+      const row = view.rows[end];
+      const ref = 'e' + (startRef + refs.size);
+      let line = axLine(row, ref, false);
+      if (end === offset && line.length + 1 > maxChars) line = axLine(row, ref, true);
+      if (chars + line.length + 1 > maxChars) { truncatedBy = 'chars'; break; }
+      lines.push(line);
+      chars += line.length + 1;
+      if (row.removed) continue;
+      const { role, name, nodeId, backendDOMNodeId, groupId } = row;
+      refs.set(ref, { ref, role, name, nodeId, backendDOMNodeId, ...(groupId != null && { groupId }) });
+      if (backendDOMNodeId != null) delivered.push({ id: backendDOMNodeId, role, name, signature: signature(row) });
+    }
+  }
+  const nextOffset = end > offset && end < count ? end : null;
+  const nextCursor = nextOffset != null && cursor ? cursor : null;
+  if (!textMode && !count && view.scope.interactiveOnly) lines.push('[No matching controls. Take an unfiltered chrome_snapshot.]');
+  if (offset > 0) lines.unshift('[Continuing the frozen snapshot. Prior refs have expired.]');
+  if (view.diff) lines.unshift('[AX diff with nearby controls. Omitted nodes are unknown.]');
+  else if (view.partial || view.fallback) lines.unshift('[AX view without a matching baseline. Omitted nodes are unknown.]');
+  if (truncatedBy) {
+    const nodes = truncatedBy === 'nodes';
+    const reason = nodes ? 'node limit (' + maxNodes + ')' : 'character limit (' + maxChars + ')';
+    let hint = nodes ? 'use mode:"text" or chrome_screenshot. Increasing maxChars cannot bypass maxNodes.'
+      : 'retry with a larger maxChars or chrome_screenshot.';
+    if (nextCursor) hint = 'continue with chrome_snapshot(' + JSON.stringify({ cursor: nextCursor }) + ').';
+    lines.push('[' + (textMode ? 'text' : 'snapshot') + ' truncated: ' + reason + '; ' + hint + ']');
+  } else if (view.overflow) {
+    truncatedBy = textMode ? 'chars' : 'nodes';
+    lines.push('[snapshot truncated: cache limit. Request a narrower AX scope with within or interactiveOnly.]');
+  }
+  const truncated = !!truncatedBy;
+  return {
+    text: lines.join('\n'), refs, truncated, truncatedBy, elementCount: refs.size, cursor: nextCursor, nextOffset,
+    diff: !!view.diff,
+    previous: textMode ? null : {
+      scope: view.scope, rows: delivered, complete: !offset && !truncated && !view.partial && !view.diff,
+    },
+  };
+}
+
+export function compressAxTree(nodes, options) {
+  return renderPage(prepareAx(nodes, options), options);
+}
+
+export function compressPageText(raw, options) {
+  return renderPage(prepareText(raw), options);
 }
 
 export { INTERESTING_ROLES };

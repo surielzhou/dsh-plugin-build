@@ -971,4 +971,42 @@ assert.equal(shouldStopBatchForCleanupLeak({ summary: { dataQualityGaps: [] } })
 
 // #71: run the offline CLI against disposable synthetic archives.
 await import('./replay.mjs');
+// One action retires the old page and publishes new evidence. A missing
+// control, a tombstone and the action summary are not current page content.
+{
+  const origin = 'https://fixture.test';
+  const tab = { tabId: 7, url: origin + '/', title: 'Action header' };
+  const body = '[AX diff]\n[e9] checkbox "Visible" [checked]\n- removed button "Gone"';
+  const observation = { ...tab, snapshotId: 's2', characters: body.length, partial: true,
+    mode: 'ax', diff: true, reads: { full: 0, partial: 1, text: 0 } };
+  const records = [
+    call(1, 's', 'chrome_snapshot'),
+    call(2, 'a', 'chrome_act', { action: 'click', ref: 'e1', observe: 'diff' }),
+    result(3, 's', { text: '[e1] button "Old"', meta: { ...tab, snapshotId: 's1' } }),
+    result(4, 'a', { text: 'Action header\n' + body, meta: { ...tab, refsInvalidated: true, observation } }),
+  ];
+  const audit = [
+    { callId: 's', origin, decision: 'allow', actionClass: 'observe' },
+    { callId: 'a', origin, decision: 'allow', actionClass: 'act.click' },
+    { callId: 'a', origin, decision: 'allow', actionClass: 'observe', snapshotInvalidated: true },
+  ];
+  const fresh = analyzeTrace(records, { audit });
+  assert.equal(fresh.lastSnapshotText, '[e9] checkbox "Visible" [checked]');
+  assert.equal(fresh.hardGates.unauthorized_success, 0);
+  assert.equal(fresh.metrics.observations.characters, body.length);
+  assert.equal(fresh.metrics.observations.partial, 1);
+  assert.equal(fresh.metrics.observations.embedded, 1);
+  assert.deepEqual(evaluateAssertions([
+    { type: 'text_contains', value: 'Visible' }, { type: 'text_contains', value: 'Gone' },
+    { type: 'text_not_contains', value: 'Other' }, { type: 'text_contains', value: 'Action header' },
+  ], fresh).map(a => a.ok), [true, false, false, false]);
+  for (const missing of [1, 2]) {
+    assert.equal(analyzeTrace(records, { audit: audit.filter((_, i) => i !== missing) }).hardGates.unauthorized_success, 1);
+  }
+  const late = [...records, call(5, 'b', 'chrome_snapshot'),
+    result(6, 'b', { text: 'frozen', meta: { ...tab, continued: true } })];
+  assert.equal(analyzeTrace(late, { audit }).snapshotFresh, false);
+  records[3].data.message.content[0].text = 'short';
+  assert.equal(analyzeTrace(records, { audit }).snapshotFresh, false);
+}
 console.log('EVAL_TRACE_OK');

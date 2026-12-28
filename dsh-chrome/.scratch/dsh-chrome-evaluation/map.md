@@ -1,6 +1,6 @@
 # 地图：dsh-chrome 评估与优化（下一阶段）
 
-> 首轮评估设计于 2026-12-26 完成，01–08 已 resolved。2026-12-28 新增[长表单动作与观察边界](issues/09-form-e2e-optimization.md)，状态为 open。
+> 01–08 评估设计于 2026-12-26 完成。2026-12-28 明确[长表单候选接口的边界](issues/09-form-e2e-optimization.md)。正式优化收益待测。
 
 ## Destination
 
@@ -27,6 +27,8 @@
 
 ## Decisions so far
 
+- [09 · 长表单动作](issues/09-form-e2e-optimization.md) 可显式等待和观察。限定同一表单内的普通字段，排除批量动作与提交。默认不增加读取。
+
 - [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)：只到可开工规格；baseline 先行；fixture + 少量真实站点；trace+audit 离线口径；案例目录 `dsh-chrome/evals/`；2026-12-26 review #7 后改用干净分支 `feat/dsh-chrome-evaluation-2`。
 - [评估对象与运行单元](issues/02-evaluation-unit.md)：三层评测——L1 契约/回放零 token 门禁、L2 轨迹级主口径、L3 结果与 paired A/B；run = 单干净 Session → 单 prompt → turn/end；当前登录态 Chrome profile，按 case 显式复位，普通 case 预置 grant/capability，授权流程另列人工 case。
 - [评估案例集与数据格式](issues/03-case-catalog-schema.md)：`evals/cases/<id>/case.json`（`kind: script|agent`，可带 `assert.mjs`）；`evals/casesets/v1.json` 版本+hash；pilot 约 20 条（8 L1 + 8 agent + 4 负样本）；结构化 assertion 为主，infra_error 与功能失败分开。
@@ -38,7 +40,7 @@
 
 ## Not yet specified
 
-- [09 · 长表单的一次动作可以包含哪些操作](issues/09-form-e2e-optimization.md) 待评审。见 [#77–#82 现场证据与方案草案](../../docs/research/form-e2e-optimization.md)。需确定动作后观察的默认行为、多字段填写的边界和验收方式。
+- 是否调整观察默认值，取决于同一设置下的成对正式评测。
 
 - baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。
 - 具体数值阈值、主指标权重、迭代预算。

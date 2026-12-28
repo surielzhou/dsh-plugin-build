@@ -1,5 +1,7 @@
 # Wave 5 合入后复测清单
 
+本轮新增 [#77–#82 长表单验证](FORM-E2E.md)，下表保留此前回归。`e586e60` 的待测 v16 与 `baseline-v17` 单独保留，当前接口使用 v17 与 `baseline-v18`。
+
 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。[dsh 第十二轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418) 在 `b3d7775` 上通过 13/13 条 L1、DSH 0.4.0-rc.1 真实 Chrome 小红书 smoke 1/1 和 baseline-v16（caseset v15）55/55。[#68](https://github.com/surielzhou/dsh-plugin-build/issues/68#issuecomment-8135057672)、[#69](https://github.com/surielzhou/dsh-plugin-build/issues/69#issuecomment-8135058536)、[#70](https://github.com/surielzhou/dsh-plugin-build/issues/70#issuecomment-8135059411)、[#71](https://github.com/surielzhou/dsh-plugin-build/issues/71#issuecomment-8135060311) 已关闭。本轮验证 [#72](https://github.com/surielzhou/dsh-plugin-build/issues/72)、[#73](https://github.com/surielzhou/dsh-plugin-build/issues/73)、[#74](https://github.com/surielzhou/dsh-plugin-build/issues/74)、[#75](https://github.com/surielzhou/dsh-plugin-build/issues/75)、[#76](https://github.com/surielzhou/dsh-plugin-build/issues/76)。请同时核对[跨模块评审](REVIEW-LIFECYCLE.md)中的交错顺序和此前验收项。
 
 在 `dsh-chrome/` 下运行 `node test/host-actions.test.mjs` 复现 [Host 时序](../test/host-actions.test.mjs)。`node test/eval-trace.test.mjs` 同时运行[回放断言](../test/eval-trace.test.mjs)和[归档核对测试](../test/replay.mjs)。模拟桥及临时数据不依赖现场 profile。真实 Chrome 和人工授权需另验。
@@ -65,9 +67,9 @@
 | #20 | 改变第二条 Agent 的预设或工具设置，另测两边缺字段与批间不同 | 拒绝配对并列出原因和双方 batchId。同配置不同提交的 100 → 50 对照得到 0.5 |
 | #34 | 主会话无消息、子会话缺失或用量不全，另测显式 0 和 L1 | 无有效成本样本时总量和比值为空，显式零值和 L1 保留 0 |
 | #23 | AX 与 text 分别给出登录、加载、空结果、导航和真实标题 | 只有新快照内的结果标题可通过，保留带作者后缀的正例 |
-| #36 | 从 [评测入口](README.md) 和 [运行契约](RUNNER.md) 运行单例、全量与报告 | v16 校验通过 27 条，单例存在。新基线采集完成后再配对 |
+| #36 | 从 [评测入口](README.md) 和 [运行契约](RUNNER.md) 运行单例、全量与报告 | v17 校验通过 27 条，单例存在。新基线采集完成后再配对 |
 
-dsh 在干净待测提交核对加载目录、提交号和五个扩展开关全关，按 [caseset v16](README.md) 先跑单例和全量 smoke。通过后再采集 [baseline-v17](BASELINE.md) 共 55 次，人工授权另验。在原单记录环境、步骤、结果和未覆盖项，按[归档协议](BASELINE.md#记录与复核)保留报告与 Verification 字段。Gemini 独立评审修复和证据。下文为合入前的历史记录。
+dsh 在干净待测提交核对加载目录、提交号和五个扩展开关全关，按 [caseset v17](README.md) 先跑单例和全量 smoke。通过后再采集 [baseline-v18](BASELINE.md) 共 55 次，人工授权另验。在原单记录环境、步骤、结果和未覆盖项，按[归档协议](BASELINE.md#记录与复核)保留报告与 Verification 字段。Gemini 独立评审修复和证据。下文为合入前的历史记录。
 
 ## 原始评审记录
 

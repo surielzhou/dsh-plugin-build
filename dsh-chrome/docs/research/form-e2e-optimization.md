@@ -1,8 +1,8 @@
 # 长表单 E2E 优化方案
 
-**评审草案 · 2026-12-28 · dsh-chrome 0.1.0 @ [e586e60](https://github.com/surielzhou/dsh-plugin-build/commit/e586e604220c39afd45be4d1b9eae110e8fd36d1)**
+**原始方案 · 2026-12-28 · dsh-chrome 0.1.0 @ [e586e60](https://github.com/surielzhou/dsh-plugin-build/commit/e586e604220c39afd45be4d1b9eae110e8fd36d1)**
 
-建议把一次操作的完成条件定为 **点对控件、等到预期变化、拿到下一步能用的状态**。先修复误点和状态缺失，再让独立快照与动作后的观察共用一套读取和发布逻辑。表单动作最后接入这套逻辑。接口和默认值均待[设计票 09](../../.scratch/dsh-chrome-evaluation/issues/09-form-e2e-optimization.md)评审，尚未实现或验收。
+建议把一次操作的完成条件定为 **点对控件、等到预期变化、拿到下一步能用的状态**。先修复误点和状态缺失，再让独立快照与动作后的观察共用一套读取和发布逻辑。表单动作最后接入这套逻辑。本页保留设计时的假设。最终候选接口见[设计票 09](../../.scratch/dsh-chrome-evaluation/issues/09-form-e2e-optimization.md)，实测见[长表单验证](../../evals/FORM-E2E.md)。
 
 ## 从两个复选框开始
 
