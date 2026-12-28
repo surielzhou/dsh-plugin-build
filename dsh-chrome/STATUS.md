@@ -128,6 +128,9 @@
 
 ### PR #42 长表单候选（2026-12-28）
 
+- 干净提交 `c012f51` 的 [v17 本地 L1](evals/reports/smoke-followup-v17-l1.md) 通过 13/13。评测 profile 指向另一检出 `a35c1e3`，`--require-clean` 在预检阶段中止。按[本地脚本命令](evals/README.md)仅执行本检出的 `l1_script`，逐条核对提交及 `gitClean: true`。正式 Agent 批次仍需核对加载来源并启用 `--require-clean`。
+- 使用 `node evals/runner/replay.mjs --label baseline-vN --runs <原始检出>/dsh-chrome/evals/runs` 逐批复核 v7 至 v16。420 个历史 Agent 会话、990 条断言均匹配，未发现权限硬门禁违规。`grantStateCompared: false`，归档无法还原完整授权状态。
+
 - `node --test --test-reporter=spec test/*.test.mjs` 通过 13/13，零跳过。`node test/replay.mjs` 通过。DSH 内置 Node 运行 `test/host-actions.test.mjs --installed-dsh` 得到 `DSH_BUNDLE_OK 0.4.0-rc.1`、`HOST_ACTIONS_OK`。隔离检查使用真实加载器和替代存储、桥及审批服务。未修改日常安装或配置，未调用 `plugin_manager` 或 `cordis_inspect`。
 - `evals/runner/run.mjs --validate --caseset v17` 校验 27 条，13 条 L1 和 14 条 Agent。相对 v16 修改 5 项 L1。正式 55 次矩阵、真实站点 smoke、人工审批与业务页待 dsh 验证。
 - `node test/form-e2e.mjs --pairs=3` 通过真实 Chrome 159 隔离四步向导与异常场景。与 `e586e60` 的三轮 `--control` 相比，动作与独立快照合计 64 → 13，快照字符中位数 305,191 → 91,607，脚本耗时中位数 9,213 → 3,785 ms。[逐轮记录](evals/FORM-E2E.md)另含同版本旧调用策略。没有测量原始会话的模型成本。
@@ -181,6 +184,7 @@
 
 | 清单 | 对应提交 | L1 批次 | 通过 | 回查 |
 |---|---|---|---:|---|
+| [v17](evals/casesets/v17.json) | [`c012f51`](https://github.com/surielzhou/dsh-plugin-build/commit/c012f512e07f15fea713d2cdb91e009a6366c2c7) | `smoke-followup-v17-l1__2026-12-28T15-38-35-880Z__92449` | 13/13 | [MD](evals/reports/smoke-followup-v17-l1.md) · [JSON](evals/reports/smoke-followup-v17-l1.json) |
 | [v16](evals/casesets/v16.json) | [`474864c`](https://github.com/surielzhou/dsh-plugin-build/commit/474864c61ea8e257ddb974e7c909b41c23c35320) | `smoke-followup-v16-l1__2026-12-28T01-17-33-285Z__15263` | 13/13 | [MD](evals/reports/smoke-followup-v16-l1.md) · [JSON](evals/reports/smoke-followup-v16-l1.json) |
 | [v15](evals/casesets/v15.json) | [`9c7be71`](https://github.com/surielzhou/dsh-plugin-build/commit/9c7be7125e40b262f14dc1feb3335e4a31b56cc7) | `smoke-followup-v15-l1__2026-12-27T16-04-17-563Z__68456` | 13/13 | [MD](evals/reports/smoke-followup-v15-l1.md) · [JSON](evals/reports/smoke-followup-v15-l1.json) |
 | [v14](evals/casesets/v14.json) | [`918fac1`](https://github.com/surielzhou/dsh-plugin-build/commit/918fac15572f592e15e8a72b895ae71864b59e2f) | `smoke-followup-v14-l1__2026-12-27T15-29-10-279Z__54371` | 13/13 | [MD](evals/reports/smoke-followup-v14-l1.md) · [JSON](evals/reports/smoke-followup-v14-l1.json) |

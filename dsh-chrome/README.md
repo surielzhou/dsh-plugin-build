@@ -122,7 +122,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v17 清单的校验、L1 批量运行和离线回放命令。回放要求运行配置完整且 Agent 用例哈希匹配。当前检出已验证 baseline-v7 至 v16。旧清单见[历史提交和报告](STATUS.md#verification)。本轮的[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[复测清单](evals/REVIEW-WAVE-5.md)供 dsh 与 Gemini 核对。
+[评测入口](evals/README.md) 提供当前 v17 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v17-l1.md)和离线回放命令。回放要求运行配置完整且 Agent 用例哈希匹配。当前检出已验证 baseline-v7 至 v16。旧清单见[历史提交和报告](STATUS.md#verification)。本轮的[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[复测清单](evals/REVIEW-WAVE-5.md)供 dsh 与 Gemini 核对。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

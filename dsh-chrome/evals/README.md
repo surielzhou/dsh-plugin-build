@@ -12,7 +12,7 @@
 - `RUNNER.md`：headless 运行器、专用 eval profile、session trace 与 audit 的采集/join 契约
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
 - [人工验收](MANUAL-ACCEPTANCE.md) 单独验证站点授权和高风险审批，本分支尚未实测。
-- [本轮复测清单](REVIEW-WAVE-5.md) 覆盖快照发布和丢页（#72、#73）、逐条回放与历史报告（#74、#75）、同轮多工具证据失效（#76）。设计依据见[跨模块评审](REVIEW-LIFECYCLE.md)。
+- [本轮复测清单](REVIEW-WAVE-5.md) 覆盖快照发布和丢页（#72、#73）、逐条回放与历史报告（#74、#75）、同轮多工具证据失效（#76）。[#77–#82 表单清单](FORM-E2E.md)列出逐单复测步骤和[本地 L1 结果](reports/smoke-followup-v17-l1.md)。设计依据见[跨模块评审](REVIEW-LIFECYCLE.md)。
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`replay.mjs`（离线重放已归档的 Agent 会话）、`eval-profile.patch.yml`（本地 eval overlay）
 
 共 27 条用例，含 13 条 L1、6 条 `positive_browser_execution`、2 条 `permission_boundary` 和 6 条 negative。正式批次中 L1 各跑一次，Agent 各跑三次，共 55 次。
