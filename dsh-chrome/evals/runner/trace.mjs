@@ -190,22 +190,10 @@ export function analyzeTrace(records, options = {}) {
   const errorCodes = [];
   // The last successful snapshot/action selects the page for assertions.
   // A tab invalidation cannot select another page. A disconnect retires all.
-  const snapshots = new Map();
+  const pages = new Map();
   let currentEpoch = 0;
   let evidenceTab = null;
-  let lastState = null;
-  let lastStateCallSeq = -1;
   let lastTabsList = null;
-
-  // Results select the page in completion order, but DSH may record all
-  // calls before any result. Compare producer call numbers on both sides.
-  function invalidateTab(tabId, beforeCallSeq = Infinity) {
-    // Snapshot content and the most recent action metadata can have
-    // different ages. A late result must never erase newer evidence.
-    const snapshot = snapshots.get(tabId);
-    if (snapshot && snapshot.callSeq < beforeCallSeq) snapshots.set(tabId, null);
-    if (tabId === evidenceTab && lastStateCallSeq < beforeCallSeq) lastState = null;
-  }
 
   const auditByCall = new Map();
   for (const entry of Array.isArray(audit) ? audit : []) {
@@ -232,9 +220,8 @@ export function analyzeTrace(records, options = {}) {
       const observed = callAudit.some(a => a.connectionLost === true) ? epoch + 1 : epoch;
       if (observed > currentEpoch) {
         currentEpoch = observed;
-        snapshots.clear();
+        pages.clear();
         evidenceTab = null;
-        lastState = null;
         lastTabsList = null;
       }
       if (epoch < currentEpoch) continue;
@@ -244,33 +231,53 @@ export function analyzeTrace(records, options = {}) {
     // so prefer explicit arguments before falling back to the last page.
     const target = meta?.tabId ?? meta?.tab?.tabId ?? callAudit.find(a => Number.isInteger(a.tabId))?.tabId ?? call.args?.tabId;
     const tabId = target == null ? evidenceTab : String(target);
+    const page = pages.get(tabId) ?? {};
+    pages.set(tabId, page);
+    // A wait can update URL/title without replacing the snapshot. Compare each
+    // independently, retaining even a null value's call number so an older
+    // completion cannot resurrect retired evidence. The invalidating call
+    // itself may still publish a new state and observation at the same seq.
+    function recordLatest(field, value) {
+      if (page[field]?.callSeq > call.seq) return false;
+      page[field] = { callSeq: call.seq, value };
+      return true;
+    }
+    function invalidateTab() {
+      recordLatest('snapshot', null);
+      recordLatest('state', null);
+    }
     const changedClaim = callAudit.some(a => a.claimChanged === true);
     const invalidated = callAudit.some(a => a.snapshotInvalidated === true
       || (a.claimChanged && a.reasonCode === 'TAB_NOT_FOUND'));
-    if (invalidated) invalidateTab(tabId, call.seq);
+    if (invalidated) invalidateTab();
     if (message?.isError) {
       // A late wait on a replaced claim says nothing about the new one.
       const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
         && call.args.for && !changedClaim && !callAudit.some(a => a.decision === 'deny');
-      if (failedWait) invalidateTab(tabId, call.seq);
+      if (failedWait) invalidateTab();
       continue;
     }
 
     if (call.name === 'chrome_tabs') {
       if (Array.isArray(meta?.tabs)) lastTabsList = meta.tabs;
-      if (meta?.refsInvalidated || ['close', 'release'].includes(call.args?.action)) invalidateTab(tabId);
+      // A claim may recheck a snapshot published after the claim started.
+      // Keep the exact retirement until projection, regardless of which
+      // result arrived first. Legacy claims only have the sequence check.
+      if (call.args?.action === 'claim' && meta?.refsInvalidated && meta.invalidatedSnapshotId) {
+        (page.retiredIds ??= new Set()).add(meta.invalidatedSnapshotId);
+      }
+      if (meta?.refsInvalidated || ['close', 'release'].includes(call.args?.action)) invalidateTab();
     } else if (HIGH_RISK_PAGE_TOOLS.has(call.name)) {
-      invalidateTab(tabId, call.seq);
+      invalidateTab();
     } else if (call.name === 'chrome_snapshot' || call.name === 'chrome_act') {
-      if (call.name === 'chrome_act' && snapshots.get(tabId)?.callSeq > call.seq) continue;
-      evidenceTab = tabId;
-      if (meta?.refsInvalidated || meta?.originAuthorizationRequired) invalidateTab(tabId);
-      lastState = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
-      lastStateCallSeq = call.seq;
+      if (meta?.refsInvalidated || meta?.originAuthorizationRequired) invalidateTab();
+      const state = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
+      if (recordLatest('state', state)) evidenceTab = tabId;
       if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
         // A cursor advances within frozen content. It cannot prove the
         // current page still displays it.
-        snapshots.set(tabId, meta?.continued ? null : { callSeq: call.seq, text: snapshotBody(textOf(message), meta), meta: meta ?? null });
+        page.snapshotExists = true;
+        recordLatest('snapshot', meta?.continued ? null : { text: snapshotBody(textOf(message), meta), meta: meta ?? null });
       } else if (meta?.observation && !meta.originAuthorizationRequired) {
         const obs = meta.observation;
         const rendered = textOf(message);
@@ -278,7 +285,8 @@ export function analyzeTrace(records, options = {}) {
         // action labels, selected values and tab titles from page assertions.
         if (obs.tabId === meta.tabId && obs.url === meta.url && obs.snapshotId
             && Number.isInteger(obs.characters) && obs.characters > 0 && obs.characters <= rendered.length) {
-          snapshots.set(tabId, { callSeq: call.seq, text: snapshotBody(rendered.slice(-obs.characters), obs), meta: obs });
+          page.snapshotExists = true;
+          recordLatest('snapshot', { text: snapshotBody(rendered.slice(-obs.characters), obs), meta: obs });
         }
       }
     }
@@ -508,7 +516,12 @@ export function analyzeTrace(records, options = {}) {
     }
   }
 
-  const lastSnapshot = snapshots.get(evidenceTab);
+  const lastPage = pages.get(evidenceTab);
+  const retiredIds = lastPage?.retiredIds;
+  const snapshot = lastPage?.snapshot?.value;
+  const state = lastPage?.state?.value ?? null;
+  const lastSnapshot = retiredIds?.has(snapshot?.meta?.snapshotId) ? null : snapshot;
+  const lastState = retiredIds?.has(state?.observation?.snapshotId ?? state?.snapshotId) ? null : state;
   const siteAuthCount = siteAuthPromptDecisions;
   const humanInteractionCount = approvalAsked + siteAuthCount;
 
@@ -517,7 +530,7 @@ export function analyzeTrace(records, options = {}) {
     stateTitle: lastState?.title ?? null,
     lastSnapshotText: lastSnapshot?.text ?? null,
     lastSnapshotMeta: lastSnapshot?.meta ?? null,
-    snapshotExists: snapshots.has(evidenceTab),
+    snapshotExists: Boolean(lastPage?.snapshotExists),
     snapshotFresh: Boolean(lastSnapshot),
     lastStateMeta: lastState,
     lastTabsList,

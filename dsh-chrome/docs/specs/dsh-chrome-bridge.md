@@ -4,7 +4,7 @@
 > 目标环境为 macOS 桌面 DSH `0.3.0-rc.5` 和 `0.4.0-rc.1`，Chrome 159.0.8154.113（最低 Chrome 125）。实测范围见 [STATUS](../../STATUS.md)。
 > 决策来源：[Wayfinder 地图](../../.scratch/dsh-chrome-bridge/map.md) 及 01–08 号 ticket；研究依据见 [docs/research/](../research/)
 
-以下以已验收的 v1.0 为基础。第 8 节单列 2026-12-28 的[长表单候选增量](../../.scratch/dsh-chrome-evaluation/issues/09-form-e2e-optimization.md)，待真实复测及独立评审。
+以下以已验收的 v1.0 为基础。第 8 节列出[长表单增量](../../.scratch/dsh-chrome-evaluation/issues/09-form-e2e-optimization.md)。[第十三轮复测](../../evals/FORM-E2E.md)已通过接口与脚本验收，本轮边界修复仍待复测和独立评审。
 
 ## 1. 目标与范围
 
@@ -250,6 +250,8 @@ DSH Host bundle `dsh-chrome`
 
 ### 7.5 安全默认（05 确认，必须检查）
 
+- **提交边界**　`type.pressEnter` 排除已知的表单与选项确认控件，`choose` 核对关联目标，`fill` 不发出提交指令。页面脚本仍可能在焦点、键盘、点击、输入或变更事件中自行保存、提交或跳转。涉及不可逆结果时先确认意图。部分写入、超时或状态未知时先读回，禁止自动重放。
+
 - 暴露范围仅 `http(s)` / `about:blank`；无痕 `incognito: not_allowed`；`file://` 需 Chrome 允许文件访问 + 显式授权；多窗口普通 tab 可列出和操作。
 - 遇到受限 URL/受限 iframe（其他扩展 frame、`chrome://` 等）返回 `TAB_RESTRICTED` / `TAB_BLOCKED_BY_OTHER_EXTENSION_FRAME` + 可操作提示；**不**照 BrowserMCP 的方式删除其它扩展 frame。
 - Chrome debugger 警告条无法隐藏；用户点 Cancel → `paused`（全部 detach，所有请求 `PAUSED`，只允许 popup Resume）；DevTools 抢占/已 attach 的 tab → `DEVTOOLS_ATTACHED`/`DEBUGGER_BUSY`，不自动重试循环。
@@ -279,14 +281,14 @@ chrome_* tool call
 
 ## 8. Agent 工具面（9 个固定语义组）
 
-所有工具都是 Host 侧 `defineTool` 注册的 native `chrome_*` 工具，**一次调用只做一个动作**，不接受批量 actions 数组；全部观察 `exec.signal`，不声明 `isConcurrencySafe`。四个核心工具 + 五个高风险工具（高风险始终注册、调用时按开关硬拒绝）。
+Host 通过 `defineTool` 注册九个 `chrome_*` 工具。一次调用只接受一个操作名，不接受通用 `actions` 数组。`fill` 的字段计划、`type` 的确认键、交互后的等待和观察均受该次调用的权限、取消与审计约束。工具观察 `exec.signal`，不声明 `isConcurrencySafe`。五个高风险工具始终注册，调用时检查开关。
 
 | 工具 | 参数（草案）与语义 | 结果 |
 |---|---|---|
 | `chrome_tabs` | action union：`list`；`create {url?, active?}`；`claim {tabId}`；`release {tabId}`；`activate {tabId}`；`close {tabId}`；`group {tabId,title?,color?}`；`mark {tabId, mark: 'deliverable'\|'handoff'}` | tab 元数据/列表；claim 后加入 Session 归属；新建 tab 归 Session |
-| `chrome_snapshot` | `{tabId?, mode?: 'ax'\|'text', maxChars?}`；默认 a11y 树压缩文本 + 短 ref（`e1…`），`mode:'text'` 返回可见文本；带 `snapshotId/url/title/truncated`；默认 12k 字符/400 节点 | `{snapshotId, tabId, url, title, mode, text, truncated, elementCount?}` |
+| `chrome_snapshot` | `{tabId?, mode?, maxChars?, interactiveOnly?, within?, cursor?}`。默认 AX，`text` 读取可见文本。聚焦和范围仅用于 AX。续读只允许再传 `tabId` 和 `maxChars` | `{snapshotId, tabId, url, title, mode, text, truncated, truncatedBy, elementCount, cursor, reads, continued, partial, diff}` |
 | `chrome_screenshot` | `{tabId?, fullPage?: boolean}`；按需返回图片附件 | 图片附件 + `{tabId, url, title, width, height}` |
-| `chrome_act` | action union（discriminated）：`navigate{url}`、`back`、`forward`、`reload`、`click{ref,button?,modifiers?,clickCount?}`、`type{ref,text,clear?}`、`select{ref,values}`、`scroll{ref?,deltaX?,deltaY?}`、`key{key,modifiers?}`、`wait{ms?/for?}` | `{ok, tabId, url?, title?}` / action-specific |
+| `chrome_act` | `navigate{url}`、`back`、`forward`、`reload`、`click{ref,button?,modifiers?,clickCount?}`、`type{ref,text,clear?,pressEnter?}`、`select{ref,values}`、`choose{ref,option}`、`fill{fields:[{ref,text,clear?}]}`、`scroll{ref?,deltaX?,deltaY?}`、`key{key,modifiers?}`、`wait{ms?/for?}`。可传 `tabId`、`observe`，交互动作另可传 `waitFor` | 操作结果含 `ok`、`tabId`，按授权及调用参数返回地址、标题、字段进度、`refsInvalidated` 及 `observation` |
 | `chrome_history` | `{query?, from?, to?, maxResults?}`（高风险：开关 + 每次确认） | history 条目（bounded） |
 | `chrome_upload` | `{tabId?, ref, files:string[]}`（绝对路径；审批显示） | `{filesSet}` |
 | `chrome_download` | 下载能力入口：列/等待当前下载并返回桥管理目录内路径；不接受模型指定任意落盘路径（高风险） | 下载条目/路径 |
@@ -302,11 +304,13 @@ chrome_* tool call
 
 ### 8.1.1 长表单候选增量（PR #42，待验收）
 
-`chrome_snapshot` 可传 `interactiveOnly`、容器 `within` 或独立的 `cursor`。AX 明示勾选、选中、展开等状态，缺失不能推断为否。续读冻结内容，重新核验权限、连接、标签归属、文档和版本，仅为已展示行分配新引用。每标签至多一份续读缓存，60 秒内有效。AX 最多 4096 行，单份按 1 MiB 预算、每 Session 合计按 4 MiB 预算淘汰。超过缓存上限提示缩小范围。重新认领不继承游标。
+`chrome_snapshot` 可传 `interactiveOnly`、容器 `within` 或独立的 `cursor`。AX 明示勾选、选中、展开等状态，缺失不能推断为否。续读冻结内容，重新核验权限、连接、标签归属、文档和版本，仅为已展示行分配新引用。每标签至多一份续读缓存，60 秒内有效。AX 最多 4096 行，单份按 1 MiB 预算、每 Session 合计按 4 MiB 预算淘汰。文本冻结前缀最多 262,144 个 UTF-16 码元，超过上限时仅能续读缓存内的内容。读到末尾提示改用 AX 聚焦控件。重新认领不继承游标。
 
-`chrome_act` 保留一次一个目标。`choose` 限本控件关联的唯一可见选项，选后核对。`type.pressEnter` 只允许支持的独立输入，确认前核对焦点、值和提交风险。`fill` 是同一表单 1–10 个普通字段的填写计划，排除提交和通用动作。先验证全部引用，再逐项核实原节点和授权。中断报告各项状态，不回滚和重放。点击在悬停前、每次按下前检查命中与位置，遮挡返回 `OBSCURED`。配对释放只使用原连接和归属，已取消的输入不再开启后续步骤。
+`choose` 限本控件关联的唯一可见选项，查找与选中核对的预算为 5 秒。`type` 在聚焦或清空前拒绝原生日期、时间、日期时间、月份和周控件。`pressEnter` 只允许独立的 `text` 或 `search` 输入，确认前核对焦点、值和提交风险。`fill` 限同一表单 1–10 个普通文本字段，先核验全部引用，再逐项核实节点和授权。桥确认发出字段请求后才计为已尝试。未发出为 `unattempted`，失败为 `failed`，写入并验证后为 `completed`。中断不回滚或重放。
 
-`waitFor` 可选一种文本、选择器或 DOM 静默条件。`observe` 默认 `none`，`full` 和 `diff` 在原动作队列内重新核验文档与许可，按同一调用号单独审计读取。先使旧引用失效，再生成新快照。局部视图附带邻近控件的新引用，缺项不证明删除。新观察不能接管并发发布的版本。失败时用原错误码提示已尝试的写入，先读回结果。示例见[使用说明](../../README.md#长表单操作)。
+点击滚动后以 40 ms 间隔最多采样 12 次，连续两次边框坐标变化均不超过 1 个 CSS 像素才取中心。悬停前和每次按下前核对命中与位置。沿 slot 与开放 Shadow DOM 的宿主关系识别后代，遇到独立控件或遮挡返回 `OBSCURED`。已按下的输入只在原连接和归属下配对释放。
+
+`click/type/key/select/choose/fill` 完成后才计算 `waitFor` 的独立等待预算，默认 5 秒，最多 60 秒。文本、选择器与 DOM 静默条件三选一。`observe` 默认 `none`，`full` 和 `diff` 在原动作队列内重新核验文档与许可，按同一调用号单独审计读取。先使旧引用失效，再生成新快照。局部视图附带邻近控件的新引用，缺项不证明删除。新观察不能接管并发发布的版本。失败时用原错误码提示已尝试的写入，先读回结果。示例见[使用说明](../../README.md#长表单操作)。
 
 ### 8.2 工具描述与提示词
 
@@ -333,7 +337,7 @@ chrome_* tool call
 - `connectionEpoch` 为当前 Host 的连接计数，从 0 开始，每次已就绪的连接关闭时加 1。页面调用记录预检绑定时的编号，其他调用记录审计时的编号。`connectionLost: true` 表示绑定的连接已失效。旧快照确实被清除时同一条目另有 `snapshotInvalidated: true`。
 - `claimChanged: true` 表示原连接仍在，但预检时的标签页归属已释放或被替换。重新认领会作废原审批。若标签页与当前快照的 URL 不同、同 URL 发生重载或无法核实该快照的文档，`chrome_tabs claim` 在元数据标记 `refsInvalidated: true`，并在摘要提示重新取快照。失效仅影响该页。
 - `snapshotInvalidated` 仅在 Host 确认并清除原快照时为 `true`，包括换页、同 URL 重载或执行可能修改页面的操作后丢弃快照。该标记仅为布尔值。单纯引用笔误和已被新快照取代的旧操作不能使当前快照失效。重新认领后，旧调用只有实际清除新归属继承的同一份快照，才可在迟到的错误上同时记录 `claimChanged` 与 `snapshotInvalidated`。若已通过认领、释放或新动作清除了旧快照，保留新动作返回的地址和标题。
-- 页面工具在预检、执行或刷新时确认当前版本的目标标签不再暴露，先清理并释放该页，再以原 `callId` 审计 `TAB_NOT_FOUND`。预检为 `deny`，执行或刷新为 `error`。实际清除快照才附加 `snapshotInvalidated: true`。仅剩动作元数据时，`claimChanged` 和 `TAB_NOT_FOUND` 共同表明该页已释放。
+- 页面工具在预检、执行或刷新时确认当前版本的目标标签不再暴露，先清理并释放该页，再以原 `callId` 审计 `TAB_NOT_FOUND`。调试器连接或 CDP 失败且可能丢页时，仅在当前归属和版本下以 `tabs.list` 复核。若仍暴露或无法确认，保留原错误，不重发原请求。预检为 `deny`，执行或刷新为 `error`。实际清除快照才附加 `snapshotInvalidated: true`。仅剩动作元数据时，`claimChanged` 和 `TAB_NOT_FOUND` 共同表明该页已释放。
 - 写路径用 `withFileLock`；`domain.close()` 在插件卸载时调用；profile 缺失时退化为内存模式并明确告警。
 - 落盘文件是`storageDomain` 封套：`$DSH_HOME/storages/dsh_chrome_bridge_<sha256(profileContext.dir).slice(0,16)>.json`，内容 `{ unit: { name: "dsh_chrome_bridge_<suffix>", version: 1 }, global: <state>, tables: {} }`。直接写裸 state 会导致 `storageDomain` 解析失败并被 `SiteStore.load()` 降级为内存态；runner 必须写完整封套或通过同一 domain 写。
 
@@ -343,8 +347,8 @@ chrome_* tool call
 - 同 URL 重新认领且已有快照时，只有 `about:blank`、持久站点授权或 `allowAllSites` 允许核对主帧。封禁优先，不复用先前的 `Allow once`。若无权核对，认领只读取标签列表，清除无法验证的引用。在核对期间被撤权时，即使第三轮同时出现新快照，也按无权核对的规则完成认领。撤权本身不触发重试。
 - 核对以当前快照编号、完整 URL 与主帧 `loaderId` 为准。主帧读取后再次调用 `tabs.list` 获取地址和标题。仍有核对权限时，若出现新快照或仍有快照且已知 URL 改变，丢弃本轮核对结果，改用当前快照重新核对。最多三轮，仍不稳定时返回可重试的 `ACTION_FAILED`，保留最新状态。只重复状态检查，写操作不重放。
 - 提交归属前同步检查取消信号、连接和原绑定。即使桥成功返回，已取消的调用也报 `CANCELLED`，保留原归属和引用。断连或另一认领已替换绑定时，旧请求不得覆盖当前状态。
-- 重新认领可沿用已核实的同一快照。认领过程中另一调用若已清除了原快照，且没有可继承的新快照，结果仍须带 `refsInvalidated: true` 并提示重新取快照。后续未持有快照的认领不重复报告这次失效。旧工具清理时按 `snapshotId` 同步清除继承的引用和加载标识。若派发后取得了不同编号的快照，则旧绑定失效不能清除它。快照编号与失效来源的比对在内存中完成。
-- 每个标签归属维护内存中的快照版本。所有页面调用在预检绑定版本，后续探测不接管新版本。发布、清空或无快照时完成可能改页的操作均推进版本。清理只有持有原版本时才生效。当前调用可沿用自己清理后的版本继续刷新。过期的标签列表不能覆盖地址、标题或释放该页，是否丢页由下一次持有当前版本的请求确认。已经由本次调用释放的标签保留原 `TAB_NOT_FOUND`。
+- 重新认领可沿用已核实的同一快照。认领过程中另一调用若已清除了原快照，且没有可继承的新快照，结果仍须带 `refsInvalidated: true` 并提示重新取快照。后续未持有快照的认领不重复报告这次失效。旧工具清理时按 `snapshotId` 同步清除继承的引用和加载标识。若派发后取得了不同编号的快照，则旧绑定失效不能清除它。认领结果的 `presentationMeta.invalidatedSnapshotId` 仅在实际清除具体快照时记录其编号，供回放识别认领核对期间发布的新快照。
+- 每个标签归属维护内存中的快照版本。所有页面调用在预检绑定版本，后续探测不接管新版本。桥确认发出可能改页的写请求时立即推进版本，拦截更早开始的读取。当前动作保留原引用表用于后续核验，结束时按归属清理。发布、清空或无快照时完成可能改页的操作也推进版本。清理只有持有原版本时才生效。当前调用可沿用自己清理后的版本继续刷新。过期的标签列表不能覆盖地址、标题或释放该页，是否丢页由下一次持有当前版本的请求确认。已经由本次调用释放的标签保留原 `TAB_NOT_FOUND`。
 - 在 CDP 派发、快照发布和动作刷新提交前检查版本。检测到冲突时停止，引用操作报 `STALE_REF`，其他页面操作报 `STALE_STATE`。旧快照读取即使在新快照被清空后也不能发布。最后一次异步检查之后，同步分配 Session 内唯一引用并提交。重新认领按上面的规则单独核对。鼠标和按键已按下时，配对的释放只检查连接与标签归属，避免新快照打断已发出的输入。版本检查不能撤销已发送的请求，不自动重试写操作。
 - `agent/created`（串行 awaited）建立；`agent.ctx.effect` 清理；插件激活时遍历 `ctx.agents.list()` 给已存在 live Agent 补状态；key 必须用确切 Agent 对象。
 - `turn/end` 清理：关闭未标记的 Session 自建 tab；claim 的用户 tab 只释放控制不关闭；`markDeliverable`/`markHandoff` 保留。`agent/disposed` 释放全部归属并 detach debugger；不关闭用户原 tab。

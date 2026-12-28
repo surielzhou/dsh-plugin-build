@@ -96,7 +96,7 @@ async function registerHost(cdp, counts) {
   mock.method(BridgeServer.prototype, 'start', async function () {
     this.getCapabilities = () => ({});
     this.hasConnection = () => true;
-    this.request = async (method, payload) => {
+    this.request = async (method, payload, options) => {
       if (method === 'tabs.list') return { tabs: [{ tabId: 1, url: 'about:blank', title: 'Local order wizard' }] };
       if (method === 'debugger.attach') return {};
       assert.equal(method, 'cdp');
@@ -104,7 +104,9 @@ async function registerHost(cdp, counts) {
       if (payload.method === 'Accessibility.getFullAXTree') counts.full++;
       const partial = ['Accessibility.getPartialAXTree', 'Accessibility.queryAXTree'].includes(payload.method);
       if (partial) counts.partial++;
-      return { result: await cdp(payload.method, payload.params) };
+      const pending = cdp(payload.method, payload.params);
+      options?.onSent?.();
+      return { result: await pending };
     };
   });
   apply({
@@ -238,6 +240,24 @@ async function guards(host, cdp, counts) {
   await assert.rejects(host.snapshot({ cursor: first.cursor }), { code: 'STALE_STATE' });
 
   const button = async label => ref(await host.snapshot({ interactiveOnly: true }), label, 'button');
+  await evaluate(cdp, 'mountGuards()');
+  for (const pressEnter of [false, true]) {
+    const date = ref(await host.snapshot({ interactiveOnly: true }), 'Native date', 'Date');
+    await assert.rejects(host.act({ action: 'type', ref: date, text: '2027-01-18', clear: true, pressEnter }),
+      { code: 'INVALID_ACTION' });
+    assert.equal(await evaluate(cdp, 'document.getElementById("nativeDate").value'), '2027-01-01');
+  }
+  // #86 / #89: the hit is inside the target's open shadow tree. Attribute
+  // changes every 40ms must keep resetting the 150ms quiet window.
+  const shadow = 'document.getElementById("shadowHost")';
+  const settled = await host.act({ action: 'click', ref: await button('Shadow target'),
+    waitFor: { quiet: 150, timeoutMs: 3000 } });
+  assert.equal(settled.settled, true);
+  assert.equal(await evaluate(cdp, shadow + '.dataset.count'), '10');
+  await evaluate(cdp, shadow + '.shadowRoot.firstElementChild.setAttribute("role", "button")');
+  await assert.rejects(host.act({ action: 'click', ref: await button('Shadow target') }), { code: 'OBSCURED' });
+  assert.deepEqual((await evidence()).events.filter(e => e.endsWith(':shadowHost')), ['mousedown:shadowHost', 'click:shadowHost']);
+  await evaluate(cdp, 'document.getElementById("guards").remove()');
   const schedule = await button('Schedule');
   await host.act({ action: 'click', ref: schedule, observe: 'full' });
   await assert.rejects(host.act({ action: 'click', ref: schedule }), { code: 'STALE_REF' });
@@ -265,6 +285,12 @@ async function guards(host, cdp, counts) {
   const selected = await host.act({ action: 'choose', ref: list, option: 'Express' });
   assert.equal(selected.selected, 'Express');
   assert.equal((await evidence()).delivery, 'Express');
+  // The portal takes 500ms to open. Its search must not consume waitFor's 400ms.
+  const delayed = await host.act({
+    action: 'choose', ref: ref(await host.snapshot(), 'Delivery', 'combobox'), option: 'Express',
+    waitFor: { selector: '#delivery', timeoutMs: 400 },
+  });
+  assert.ok(delayed.settled);
   await host.act({ action: 'click', ref: await button('Address') });
   const page = await host.snapshot({ interactiveOnly: true });
   const fields = ['redraw', 'wrong', 'wrong'].map((text, i) => ({

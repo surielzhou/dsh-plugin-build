@@ -280,39 +280,59 @@ export function apply(ctx, config) {
         throw new ChromeBridgeError('CONNECTION_LOST', 'Chrome tab binding changed. List and claim again, then check the page before retrying.');
       }
     }
-    // Capture once, including an empty slot. Only this call's own retirement
-    // advances its version. A probe never adopts another call's publication.
+    // Capture even an empty slot. Only a dispatch or retirement owned by
+    // this binding can advance its version. Never adopt a competing read.
     let version = entry.snapshotVersion;
     const ownsVersion = () => version === entry.snapshotVersion;
     function checkVersion() {
       check();
       if (!ownsVersion()) {
-        stopDispatch(exec, entry, policyContext.get(exec)?.checkRef ? 'STALE_REF' : 'STALE_STATE');
+        stopDispatch(exec, entry, policyContext.get(exec)?.usesRef ? 'STALE_REF' : 'STALE_STATE');
       }
     }
     // Claim verification has its own retry loop. Finishing an input pair
     // also requires the same binding, even if the snapshot changed.
     const sendBound = (method, params, options) =>
       request(method, params, { ...options, waitForConnectionMs: 0 }, check);
-    const send = (method, params, options) => method === 'cdp'
-      ? request(method, params, { ...options, waitForConnectionMs: 0 }, check, checkVersion)
-      : sendBound(method, params, options);
+    async function readExposedTab() {
+      const listed = await sendBound('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+      check();
+      if (!Array.isArray(listed?.tabs)) throw new ChromeBridgeError('INTERNAL', 'Invalid tab list.');
+      const tab = listed.tabs.find(item => item.tabId === tabId);
+      if (tab) return tab;
+      checkVersion();
+      missingTab = new ChromeBridgeError('TAB_NOT_FOUND', 'The tab is no longer exposed. List and claim a tab again.');
+      invalidateSnapshot(entry, exec);
+      releaseTab(agent, tabId);
+      throw missingTab;
+    }
+    async function send(method, params, options, guard = method === 'cdp' ? checkVersion : check) {
+      try {
+        return await request(method, params, { ...options, waitForConnectionMs: 0 }, check, guard);
+      } catch (error) {
+        // tabs.get, debugger.attach and sendCommand can all race a close.
+        // Recheck only the tab list. Never retry the failed operation or
+        // release a replacement claim on the strength of a transport error.
+        if ((method === 'debugger.attach' || method === 'cdp') && current() && ownsVersion()
+          && !exec.signal?.aborted && ['INTERNAL', 'TAB_NOT_FOUND', 'DEBUGGER_ATTACH_FAILED',
+            'CDP_COMMAND_FAILED', 'TAB_RESTRICTED'].includes(error?.code)) {
+          try { await readExposedTab(); }
+          catch { check(); } // Confirmed loss wins. An inconclusive list preserves the original error.
+        }
+        throw error;
+      }
+    }
     return {
-      check, send, sendBound, epoch, current, checkVersion, ownsVersion,
-      didRetire() { version = entry.snapshotVersion; },
-      // Preflight, execution and post-action refresh must agree on who
-      // retired the refs when Chrome stops exposing the tab.
-      async readExposedTab() {
-        const listed = await send('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-        check();
-        const tab = listed?.tabs?.find(item => item.tabId === tabId);
-        if (tab) return tab;
-        checkVersion();
-        missingTab = new ChromeBridgeError('TAB_NOT_FOUND', 'The tab is no longer exposed. List and claim a tab again.');
-        invalidateSnapshot(entry, exec);
-        releaseTab(agent, tabId);
-        throw missingTab;
+      check, send, sendBound, epoch, current, checkVersion, ownsVersion, readExposedTab,
+      releaseInput: (method, params, options) => send(method, params, options, check),
+      // The bridge calls onSent synchronously after the guarded send. Fence
+      // earlier observations now, retaining the ref table for this action's
+      // remaining checks and the existing finally/claim cleanup contract.
+      onWriteSent() {
+        policyContext.get(exec).writeAttempted = true;
+        version = ++entry.snapshotVersion;
       },
+      advanceAfterRetirement() { version = entry.snapshotVersion; },
       get connectionLost() { return epoch !== connectionEpoch; },
       get claimChanged() { return epoch === connectionEpoch && !current(); },
       get shouldReportInvalidation() {
@@ -349,13 +369,13 @@ export function apply(ctx, config) {
       // retire. Fence it out without inventing an audit invalidation.
       if (mutation) {
         entry.snapshotVersion++;
-        binding?.didRetire();
+        binding?.advanceAfterRetirement();
       }
       return;
     }
     const retirement = { snapshotId: entry.snapshotId, callId: exec?.callId };
     retireSnapshot(entry, retirement);
-    binding?.didRetire();
+    binding?.advanceAfterRetirement();
     // A same-document claim may have inherited these exact refs while the
     // request was in flight. Never clear a genuinely newer snapshot.
     const live = sessions.get(exec?.agent)?.tabs.get(entry.tabId);
@@ -558,10 +578,10 @@ export function apply(ctx, config) {
 
       // No await between the final check and the ownership transfer. Only the
       // successful claim follows the new binding, never an older tool.
-      const { entry, refsInvalidated } = registerTab(agent, tab, { claim: { hadSnapshot, verifiedSnapshotId } });
+      const { entry, refsInvalidated, invalidatedSnapshotId } = registerTab(agent, tab, { claim: { hadSnapshot, verifiedSnapshotId } });
       if (context) context.binding = bindTabRequests(exec, tabId, entry);
       const notice = refsInvalidated ? ' Previous refs are stale. Run chrome_snapshot again.' : '';
-      return { ok: true, tab, refsInvalidated, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}` };
+      return { ok: true, tab, refsInvalidated, invalidatedSnapshotId, summary: `Claimed tab ${tabId} (${entry.title || entry.url || 'untitled'}). It belongs to this Session.${notice}` };
     }
     checkClaim();
     throw new ChromeBridgeError('ACTION_FAILED', 'The tab kept changing during verification. Retry the claim.', { retryable: true });
@@ -576,6 +596,9 @@ export function apply(ctx, config) {
     const previous = state.tabs.get(tab.tabId);
     const refsInvalidated = Boolean(previous && (previous.url !== tab.url
       || (previous.snapshotId ? previous.snapshotId !== claim?.verifiedSnapshotId : claim?.hadSnapshot)));
+    // Claim verification can recheck and retire a snapshot from a later
+    // call. Its exact id distinguishes that case from a late generic notice.
+    const invalidatedSnapshotId = refsInvalidated ? previous.snapshotId ?? undefined : undefined;
     if (refsInvalidated) invalidateSnapshot(previous);
     const entry = {
       tabId: tab.tabId,
@@ -592,7 +615,7 @@ export function apply(ctx, config) {
     state.tabs.set(tab.tabId, entry);
     state.activeTabId = tab.tabId;
     tabOwners.set(tab.tabId, { agent, created: entry.created });
-    return { entry, refsInvalidated };
+    return { entry, refsInvalidated, invalidatedSnapshotId };
   }
 
   function releaseTab(agent, tabId) {
@@ -1077,7 +1100,10 @@ export function apply(ctx, config) {
 
     const entry = state.tabs.get(tabId);
     const binding = bindTabRequests(exec, tabId, entry);
-    const context = { actionClass, tabId, binding };
+    const usesRef = exec.name === 'chrome_upload' || (exec.name === 'chrome_act'
+      && (['click', 'type', 'select', 'choose', 'fill'].includes(args.action)
+        || (args.action === 'scroll' && args.ref !== undefined)));
+    const context = { actionClass, tabId, binding, usesRef };
     policyContext.set(exec, context);
     let tab;
     try {
@@ -1095,9 +1121,6 @@ export function apply(ctx, config) {
     entry.title = tab.title;
     let origin = siteOriginOf(tab.url);
     context.pageOrigin = origin;
-    const usesRef = exec.name === 'chrome_upload' || (exec.name === 'chrome_act'
-      && (['click', 'type', 'select', 'choose', 'fill'].includes(args.action)
-        || (args.action === 'scroll' && args.ref !== undefined)));
     const refIds = exec.name === 'chrome_act' && args.action === 'fill'
       ? args.fields.map(field => field.ref) : [args.ref];
     const denyMissingRef = async () => {
@@ -1400,8 +1423,8 @@ export function apply(ctx, config) {
       waitFor: { type: 'object', additionalProperties: false, description: 'After interaction wait for one condition. quiet and timeoutMs are milliseconds.',
         properties: { text: { type: 'string' }, selector: { type: 'string' }, quiet: { type: 'integer' }, timeoutMs: { type: 'integer' } } },
       option: { type: 'string', description: 'choose: unique visible option label.' },
-      pressEnter: { type: 'boolean', description: 'type: confirm without submitting a form.' },
-      fields: { type: 'array', description: 'fill: 1–10 plain fields of one form. Replaces text unless clear:false. Stops on failure, no submit.',
+      pressEnter: { type: 'boolean', description: 'type: Enter only on standalone text/search inputs. Page handlers may submit.' },
+      fields: { type: 'array', description: 'fill: 1–10 plain fields of one form. Replaces text unless clear:false. Stops on failure. Page handlers may submit.',
         items: { type: 'object', additionalProperties: false, properties: {
           ref: { type: 'string', required: true }, text: { type: 'string', required: true }, clear: { type: 'boolean' },
         } } },
@@ -1411,7 +1434,7 @@ export function apply(ctx, config) {
       button: { type: 'string', enum: ['left', 'middle', 'right'], description: 'click: mouse button (default left).' },
       modifiers: { type: 'array', items: { type: 'string' }, description: 'click/key: modifier names Alt, Control, Meta, Shift.' },
       clickCount: { type: 'integer', description: 'click: 1, 2 or 3 (default 1).' },
-      text: { type: 'string', description: 'type: text to insert after focusing the referenced field.' },
+      text: { type: 'string', description: 'type: text to insert. Native date/time inputs are unsupported.' },
       clear: { type: 'boolean', description: 'type: clear the current field value before inserting text.' },
       values: { type: 'array', items: { type: 'string' }, description: 'select: one or more option values or labels.' },
       deltaX: { type: 'integer', description: 'scroll: horizontal delta in CSS pixels.' },
@@ -1473,9 +1496,9 @@ export function apply(ctx, config) {
           }
           try {
             return await runChromeAct({
-              onDispatch: () => { policy.writeAttempted = true; },
+              onDispatch: binding.onWriteSent,
               request: binding.send,
-              releaseInput: binding.sendBound,
+              releaseInput: binding.releaseInput,
               tabId, action, args, refs: entry.refs,
               // The queue and any approval can outlive the original document.
               checkRef: policy?.checkRef,
@@ -1722,7 +1745,7 @@ export function apply(ctx, config) {
             awaitPromise: args.awaitPromise === true,
             returnByValue: args.returnByValue !== false,
           },
-        }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
+        }, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal, onSent: binding.onWriteSent });
         const payload = response?.result;
         if (payload?.exceptionDetails) {
           const description = payload.exceptionDetails.exception?.description || payload.exceptionDetails.text || 'JavaScript evaluation failed';
@@ -1781,7 +1804,7 @@ export function apply(ctx, config) {
         if (typeof args.sessionId === 'string' && args.sessionId.length > 0) payload.sessionId = args.sessionId;
         await binding.send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
         await verifyPage(exec, entry, binding);
-        const response = await binding.send('cdp', payload, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal });
+        const response = await binding.send('cdp', payload, { timeoutMs: DEFAULTS.actionTimeoutMs, signal: exec.signal, onSent: binding.onWriteSent });
         const bounded = boundJsonValue(response?.result, DEFAULTS.snapshotMaxChars);
         value = {
           ok: true,
@@ -1819,6 +1842,7 @@ export function apply(ctx, config) {
       try {
         const files = normalizeUploadFiles(args.files);
         await uploadToRef({
+          onDispatch: binding.onWriteSent,
           request: binding.send, tabId, refs: entry.refs, ref, files, signal: exec.signal,
           checkRef: policy?.checkRef ?? (() => verifyRef(entry, ref, binding.send, exec)),
           timeouts: { toolDefaultMs: DEFAULTS.toolTimeoutMs, attachMs: DEFAULTS.attachTimeoutMs, actionMs: DEFAULTS.actionTimeoutMs },

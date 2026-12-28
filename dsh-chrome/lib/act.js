@@ -268,8 +268,6 @@ async function inputPair(call, release, method, down, up, onDispatch) {
     if (sent && error?.code === 'CANCELLED') await release(method, up).catch(() => {});
     throw error;
   }
-  // Direct CDP adapters without transport notifications acknowledge by return.
-  if (!sent) onSent();
   await release(method, up);
 }
 
@@ -321,7 +319,7 @@ export async function uploadToRef(options) {
   const { refCall } = await attachPage(options);
   // Bind the write to the resolved object in the original execution context.
   const { objectId } = await resolveRefObject(refCall, refs, ref);
-  await refCall('DOM.setFileInputFiles', { files, objectId }, timeouts.actionMs);
+  await refCall('DOM.setFileInputFiles', { files, objectId }, timeouts.actionMs, options.onDispatch);
 }
 
 /** Read an anchor href for a click target (used for same-origin/cross-origin gating). */
@@ -338,31 +336,45 @@ export async function inspectClickDestination(options) {
   return result && typeof result.href === 'string' && result.href.length > 0 ? result.href : null;
 }
 
+async function clickQuad(refCall, objectId) {
+  try {
+    const box = await refCall('DOM.getBoxModel', { objectId });
+    const quad = box?.model?.border || box?.model?.content;
+    if (Array.isArray(quad) && quad.length === 8 && quad.every(Number.isFinite)) return quad;
+  } catch (error) {
+    if (error?.code && error.code !== 'ACTION_FAILED' && error.code !== 'CDP_ERROR') throw error;
+  }
+  const rect = await callOn(refCall, objectId, 'function () { const r = this.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }');
+  if (!rect || !(rect.width > 0 && rect.height > 0)) throw new ChromeBridgeError('ACTION_FAILED', 'No visible box to click.');
+  const { x, y, width, height } = rect;
+  return [x, y, x + width, y, x + width, y + height, x, y + height];
+}
+
+async function stablePoint(refCall, objectId, signal) {
+  // Sample across frames without relying on requestAnimationFrame, which
+  // Chrome may suspend in a background tab. Never repeat the scroll.
+  let previous;
+  for (let sample = 0; sample < 12; sample++) {
+    await delay(40, signal);
+    const quad = await clickQuad(refCall, objectId);
+    if (previous && quad.every((coordinate, i) => Math.abs(coordinate - previous[i]) <= 1)) {
+      return {
+        x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4,
+        y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4,
+      };
+    }
+    previous = quad;
+  }
+  throw new ChromeBridgeError('OBSCURED', 'Target did not settle after scrolling. No press was sent.');
+}
+
 // A pointer event acts on a coordinate, not a ref. Revalidate the exact
 // target before moving there and again after hover and between clicks.
 async function clickElement({ refCall, release, signal, onDispatch }, objectId, {
   button = 'left', clickCount = 1, mask = 0, verify,
 } = {}) {
   await callOn(refCall, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); }');
-  await delay(120, signal);
-  let point;
-  try {
-    const box = await refCall('DOM.getBoxModel', { objectId });
-    const quad = box?.model?.border || box?.model?.content;
-    if (Array.isArray(quad) && quad.length === 8 && quad.every(Number.isFinite)) {
-      point = {
-        x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4,
-        y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4,
-      };
-    }
-  } catch (error) {
-    if (error?.code && error.code !== 'ACTION_FAILED' && error.code !== 'CDP_ERROR') throw error;
-  }
-  if (!point) {
-    const rect = await callOn(refCall, objectId, 'function () { const r = this.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }');
-    if (!rect || !(rect.width > 0 && rect.height > 0)) throw new ChromeBridgeError('ACTION_FAILED', 'No visible box to click.');
-    point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  }
+  const point = await stablePoint(refCall, objectId, signal);
   let pressed = 0;
   let bounds;
   async function checkHit() {
@@ -393,9 +405,13 @@ async function clickElement({ refCall, release, signal, onDispatch }, objectId, 
   }
 }
 
-function canConfirm(afterInput, text, clear) {
+function canType(pressEnter, afterInput, text, clear) {
+  // Chrome's segmented native editors do not accept Input.insertText.
+  // Reject before focus or clear, even when no Enter was requested.
+  if (this.localName === 'input' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(this.type)) return false;
+  if (!pressEnter) return true;
   if (window !== window.top || !this.isConnected || this.ownerDocument !== document || this.form
-    || this.localName !== 'input' || !['text', 'search', 'date', 'time', 'datetime-local'].includes(this.type)
+    || this.localName !== 'input' || !['text', 'search'].includes(this.type)
     || this.closest('[role=form],[role=combobox]') || this.matches(':disabled,[readonly],[aria-disabled=true],[aria-expanded=true],[aria-activedescendant],[list]')) return false;
   return !afterInput || (document.activeElement === this && (clear ? this.value === text : this.value.endsWith(text)));
 }
@@ -424,6 +440,7 @@ export async function runChromeAct(options) {
   const { onDispatch } = options;
   validateFormArgs({ ...args, action });
   const { call, refCall, release, releaseGroup } = await attachPage(options);
+  const writeRef = (method, params, timeout) => refCall(method, params, timeout, onDispatch);
   const currentPage = checkPage ?? (() => rootFrame(call));
   if (args.waitFor?.selector) {
     if (!checkRef) await checkPage?.();
@@ -431,8 +448,9 @@ export async function runChromeAct(options) {
   }
 
   const pointer = { refCall, release, signal, onDispatch };
-  const finish = async (result, before, deadline = Date.now() + (args.waitFor?.timeoutMs ?? 5000)) => {
+  const finish = async (result, before) => {
     if (args.waitFor) {
+      const deadline = Date.now() + (args.waitFor.timeoutMs ?? 5000);
       await waitForCondition({ call, currentPage, before, waitFor: args.waitFor, deadline, signal, isUrlAuthorized });
       return { ok: true, action, ...result, settled: true };
     }
@@ -452,8 +470,7 @@ export async function runChromeAct(options) {
     }
     const before = await rootFrame(call);
     checkTarget?.(url);
-    onDispatch?.();
-    const result = await call('Page.navigate', { url });
+    const result = await call('Page.navigate', { url }, undefined, onDispatch);
     if (result?.errorText) throw new ChromeBridgeError('NAVIGATION_FAILED', `Navigation failed: ${result.errorText}`);
     const after = await waitForNavigation(call, before, url, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
@@ -466,16 +483,14 @@ export async function runChromeAct(options) {
     if (!destination) throw new ChromeBridgeError('INVALID_ACTION', `No ${action} history entry is available.`);
     const before = await currentPage();
     checkTarget?.(destination.url);
-    onDispatch?.();
-    await call('Page.navigateToHistoryEntry', { entryId: destination.id });
+    await call('Page.navigateToHistoryEntry', { entryId: destination.id }, undefined, onDispatch);
     const after = await waitForNavigation(call, before, destination.url, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
 
   if (action === 'reload') {
     const before = await currentPage();
-    onDispatch?.();
-    await call('Page.reload', { ignoreCache: false });
+    await call('Page.reload', { ignoreCache: false }, undefined, onDispatch);
     const after = await waitForNavigation(call, before, null, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
@@ -502,15 +517,14 @@ export async function runChromeAct(options) {
       method === 'DOM.resolveNode' || method === 'Runtime.callFunctionOn' ? { ...params, objectGroup } : params, timeout, onSent);
     await refCall('DOM.enable', {});
     const resolve = ref => resolveRefObject(grouped, refs, ref, false);
-    let result, deadline;
+    let result;
     try {
       if (action === 'fill') {
         result = await fillFields({ call: grouped, resolve, fields: args.fields, signal,
           deadline: Date.now() + timeouts.navigationMs, onDispatch });
       } else {
         const { objectId } = await resolve(args.ref);
-        deadline = Date.now() + (args.waitFor?.timeoutMs ?? 5000);
-        result = await chooseOption({ call: grouped, objectId, option: args.option, signal, deadline,
+        result = await chooseOption({ call: grouped, objectId, option: args.option, signal,
           click: (target, verify) => clickElement({ ...pointer, refCall: grouped }, target, { verify }) });
       }
     } finally {
@@ -518,7 +532,7 @@ export async function runChromeAct(options) {
     }
     try {
       if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Chrome action was cancelled.');
-      return await finish(result, before, deadline);
+      return await finish(result, before);
     } catch (error) {
       if (result.fields) throw fillFailure(error, result.fields);
       throw error;
@@ -530,12 +544,11 @@ export async function runChromeAct(options) {
     const text = typeof args.text === 'string' ? args.text : '';
     const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = await rootFrame(call);
-    if (args.pressEnter) {
-      const safe = await callOn(refCall, objectId, String(canConfirm), false);
-      if (!safe) throw new ChromeBridgeError('INVALID_ACTION', 'Cannot combine Enter with possible form submission or option selection.');
-    }
-    onDispatch?.();
-    const focused = await actionErrorFromFunction(refCall, objectId, `
+    const safe = await callOn(refCall, objectId, String(canType), !!args.pressEnter, false);
+    if (!safe) throw new ChromeBridgeError('INVALID_ACTION', args.pressEnter
+      ? 'Enter requires a standalone text or search input without form or option selection.'
+      : 'Native date and time controls do not support text insertion.');
+    const focused = await actionErrorFromFunction(writeRef, objectId, `
       function (clear) {
         if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" });
         if (typeof this.focus === "function") this.focus();
@@ -571,10 +584,10 @@ export async function runChromeAct(options) {
     if (focused?.focused !== true) throw new ChromeBridgeError('STALE_REF', 'Input lost focus.');
     if (text.length > 0) {
       // Focus and change handlers may have navigated before text insertion.
-      await refCall('Input.insertText', { text });
+      await writeRef('Input.insertText', { text });
     }
     if (args.pressEnter) {
-      const safe = await callOn(refCall, objectId, String(canConfirm), true, text, args.clear === true);
+      const safe = await callOn(refCall, objectId, String(canType), true, true, text, args.clear === true);
       if (!safe) throw new ChromeBridgeError('INVALID_ACTION', 'Input changed or may submit. Enter was not sent.');
       await sendKey(refCall, release, keyDescriptor('Enter'), onDispatch);
     }
@@ -588,8 +601,7 @@ export async function runChromeAct(options) {
     if (values.length === 0) throw new ChromeBridgeError('INVALID_ARGS', 'select requires a non-empty values array');
     const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = args.waitFor ? await currentPage() : null;
-    onDispatch?.();
-    const result = await actionErrorFromFunction(refCall, objectId, `
+    const result = await actionErrorFromFunction(writeRef, objectId, `
       function (values) {
         if (!(this instanceof HTMLSelectElement)) return { error: "NOT_A_SELECT", message: "The referenced element is not a <select>" };
         const wanted = new Set(values);

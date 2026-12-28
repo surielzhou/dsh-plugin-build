@@ -31,7 +31,7 @@
 - 核对期间若另取了快照且仍有权读取，Host 会复核新快照，并返回最后读取的标签页地址和标题。若站点许可被撤销，仍可认领标签页，无法确认的旧引用会失效。若另一工具已使快照失效且没有有效的新快照，认领结果也会提示重新取快照。
 - 最多核对三轮。若最后一轮同时出现新快照和撤权，认领成功，旧引用失效。仍有权核对但页面持续变化时返回可重试的 `ACTION_FAILED`，取消时返回 `CANCELLED`。两种情况下都不替换归属。
 - 文档未变时重新认领可沿用快照。若旧调用已发出可能修改页面的请求，调用结束时仍会清除继承的同一份快照。期间另取的新快照有不同的编号，旧调用失败时不会清除它。新归属已导航，或重新认领后仅有动作返回的 URL 和标题时，旧调用迟到的错误也不会覆盖这些记录。
-- 同一标签页上，快照发布和清空都会更新版本。旧操作发现版本已被替换时停止，通常报 `STALE_STATE`，旧引用报 `STALE_REF`。丢失连接、访问被拒或调试器忙等错误保留各自的错误码。新快照仍可用。当前操作确认标签消失时返回 `TAB_NOT_FOUND` 并释放该页，其他标签页保留。
+- 同一标签页上，写请求发出、快照发布和清空都会更新版本。旧操作发现版本已被替换时停止，通常报 `STALE_STATE`，旧引用报 `STALE_REF`。丢失连接、访问被拒或调试器忙等错误保留各自的错误码。新快照仍可用。当前操作确认标签消失时返回 `TAB_NOT_FOUND` 并释放该页，其他标签页保留。
 - `wait.for` 每轮核对标签与主帧，在页面内再次比对地址并匹配标题或正文，只回传是否命中。导航轮询中发现站点失去授权时，停止读取页面内容并隐藏地址和标题。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
 - `/chrome-sites`：`list` / `revoke <origin>` / `revoke-all`（关闭 Allow for all sites）/ `block <origin>` / `unblock <origin>` / `clear-audit`。
@@ -56,14 +56,15 @@
 | 勾选后继续操作同组控件 | `{"action":"click","ref":"e3","observe":"diff"}` |
 | 等异步选项出现再读取 | `{"action":"click","ref":"e9","waitFor":{"text":"已加载","timeoutMs":5000},"observe":"full"}` |
 | 精确选择关联列表中的选项 | `{"action":"choose","ref":"e12","option":"加急","observe":"diff"}` |
-| 在独立日期或搜索输入框确认 | `{"action":"type","ref":"e17","text":"2027-01-18","clear":true,"pressEnter":true}` |
+| 在独立文本或搜索输入框确认 | `{"action":"type","ref":"e17","text":"2027-01-18","clear":true,"pressEnter":true}` |
 | 填同一表单的普通字段 | `{"action":"fill","fields":[{"ref":"e21","text":"甲"},{"ref":"e22","text":"乙"}],"observe":"full"}` |
 
 编号仅为示例，每次使用最新结果中实际展示的编号。`observe` 默认为 `none`。`diff` 会附带附近控件的新引用，局部读取不足时可能扩大范围。省略行不代表删除。`full` 按现有预算取新快照。截断时按提示传 `chrome_snapshot({"cursor":"返回的游标"})`，可同时传 `tabId`、`maxChars`。这是冻结内容，续读会替换上页引用。游标最多有效 60 秒，操作改页、重载、重新认领或缓存淘汰后需重新读取。
 
-- `click` 在悬停前和按下前检查命中点。`OBSCURED` 表示遮挡或位移，先检查浮层。`waitFor` 支持 `text`、`selector` 和 `quiet`（毫秒）三选一，默认超时 5 秒，最长 60 秒。静默不代表异步结果已到。
-- 原生下拉用 `select`。`choose` 需要可核实的 ARIA combobox 与 listbox 关联，或直接指定 listbox。重名、禁用、选项替换和无法确认结果会停止。`pressEnter` 拒绝表单内或可能触发选项确认的输入。自定义页面键盘事件仍需谨慎。
-- `fill` 限同一表单 1–10 个普通文本字段，默认替换，`clear:false` 追加。不执行提交或自动回滚。中途失败逐项报告。写后等待或观察失败时先读回实际结果，避免重复写入。
+- `click` 先等滚动后的布局稳定，再在悬停前和按下前核对目标，包括开放 Shadow DOM 内的普通后代。`OBSCURED` 表示遮挡或位移。交互完成后才开始 `waitFor`，支持 `text`、`selector`、`quiet` 三选一，默认超时 5 秒，最长 60 秒。静默不保证异步结果已到。
+- 原生下拉用 `select`。`choose` 要求可核实的 ARIA 列表关联或直接指定 listbox。查找与选中核对限 5 秒，独立于 `waitFor`。`type` 不支持原生日期、时间、日期时间、月份和周控件。`pressEnter` 只允许独立的 `text` 或 `search` 输入框。
+- `fill` 限同一表单 1–10 个普通文本字段，默认替换，`clear:false` 追加。中断时区分已完成、已派发但失败、未尝试的字段，不自动回滚。`pressEnter`、`choose` 和 `fill` 可能触发页面脚本保存、提交或跳转。写后等待或观察失败时先读回实际结果，避免重复写入。
+- `text` 续读仅覆盖已缓存的前缀，达到上限无法继续读取剩余文本。查找控件可改用 `chrome_snapshot({"mode":"ax","interactiveOnly":true})`。
 
 [本地四步向导验证和复测清单](evals/FORM-E2E.md)区分隔离浏览器对照与正式 Agent 评测。
 
@@ -92,7 +93,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v16](evals/reports/baseline-v16.md)（`b3d7775`）。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v18](evals/reports/baseline-v18.md)（`6e3e5ae`）。
 
 1. **注册 native host**：
    ```bash
@@ -122,7 +123,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md) 提供当前 v17 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v17-l1.md)和离线回放命令。回放要求运行配置完整且 Agent 用例哈希匹配。当前检出已验证 baseline-v7 至 v16。旧清单见[历史提交和报告](STATUS.md#verification)。本轮的[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[复测清单](evals/REVIEW-WAVE-5.md)供 dsh 与 Gemini 核对。
+[评测入口](evals/README.md)提供当前 v18 清单的校验、L1 批量运行和离线回放命令。已核对 baseline-v7 至 v16 和 v18 的归档。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

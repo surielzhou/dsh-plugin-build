@@ -1,6 +1,6 @@
 # dsh-chrome — Status
 
-- Last updated: 2026-12-28
+- Last updated: 2026-12-29
 - Stage: `Usable`
 - One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1–M3 与 S1–S6 最终验收通过，已可本机使用。
 - Iteration owner: Codex 负责分支修复，dsh 复测并给出结果，Gemini 独立评审。
@@ -8,10 +8,8 @@
 
 ## Current
 
-- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已实现 [#77–#82 长表单候选增量](evals/FORM-E2E.md)。保留 `Usable` 的既有验收范围。新增接口处于 `Testing`，等待 dsh 真实复测与 Gemini 独立评审。
-
-- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 跟进 [#72](https://github.com/surielzhou/dsh-plugin-build/issues/72)、[#73](https://github.com/surielzhou/dsh-plugin-build/issues/73)、[#74](https://github.com/surielzhou/dsh-plugin-build/issues/74)、[#75](https://github.com/surielzhou/dsh-plugin-build/issues/75)、[#76](https://github.com/surielzhou/dsh-plugin-build/issues/76)。dsh 已复测并关闭 [#68](https://github.com/surielzhou/dsh-plugin-build/issues/68#issuecomment-8135057672)、[#69](https://github.com/surielzhou/dsh-plugin-build/issues/69#issuecomment-8135058536)、[#70](https://github.com/surielzhou/dsh-plugin-build/issues/70#issuecomment-8135059411)、[#71](https://github.com/surielzhou/dsh-plugin-build/issues/71#issuecomment-8135060311)。本轮按[跨模块评审](evals/REVIEW-LIFECYCLE.md)修复，待 dsh 复测和 Gemini 独立评审。
-- 最近实测为 [`b3d7775` 的 baseline-v16](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8135061418)，DSH 0.4.0-rc.1、caseset v15、55/55 通过。`e586e60` 的 caseset v16 和待测 `baseline-v17` 保留。长表单候选改用 v17，待测 `baseline-v18`。
+- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 跟进 [#83–#89](evals/REVIEW-WAVE-5.md)。上一版 `6e3e5ae` 已通过 [dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 的接口与脚本验收，#72–#82 已关闭。新增修复处于 `Testing`，等待 dsh 逐单复测和 Gemini 独立评审，暂不合入。
+- 最近实测为 [baseline-v18](evals/reports/baseline-v18.md)，使用清单 v17，55/55 通过。本轮更新 4 条 L1，使用 [v18 清单](evals/casesets/v18.json) 和待测 `baseline-v19`。`baseline-v17` 的编号保留给 `e586e60` 的清单 v16。
 
 ## 历史进展
 
@@ -31,6 +29,10 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] #83–#84 使用桥派发通知推进版本，回放按调用序号分别维护快照与动作状态。通过快照编号保留 #60 的真实失效判断。
+- [x] #85–#88 分开等待期限，拒绝原生日期时间输入，核对滚动和 Shadow DOM 点击、预检冲突与调试器丢页。修正字段派发状态与文本超限指引。
+- [x] #89 补齐审计缺口重算、观察指标归档、历史格式边界、游标与静默测试。更新规格与人工验收说明。
 
 - 2026-12-28 #77–#82 复用同一套快照读取和发布逻辑，新增控件状态、范围与游标、点击命中保护、条件等待、动作后观察和受限表单动作。修复取消后的输入释放、同 URL 重载后的冻结证据和删除行误判。见[设计票 09](.scratch/dsh-chrome-evaluation/issues/09-form-e2e-optimization.md)。
 
@@ -109,22 +111,30 @@
 
 ## Next
 
-1. dsh 按[既有复测清单](evals/REVIEW-WAVE-5.md)和[表单复测清单](evals/FORM-E2E.md)验证 #72–#82，逐单回报。核实加载版本后，先做真实 Chrome 单例与全量 smoke，随后用 caseset v17 测量 baseline-v18。Gemini 独立复核授权、输入释放、观察版本、回放与比较口径。
+1. dsh 按[本轮复测清单](evals/REVIEW-WAVE-5.md)逐单验证 #83–#89。核实加载版本后跑真实 Chrome 单例、全量 smoke 和 caseset v18 的 baseline-v19。Gemini 独立复核写入时序、回放与表单边界。
 2. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v17` 检查清单覆盖。
+3. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v18` 检查清单覆盖。
 4. 在可复位的业务环境比较相同字段与保存结果，记录确认状态的截图、真实模型往返和耗时。
 
 ## Blockers / Decisions needed
 
-- 新增参数改变 `toolSettings`，跨接口数据只能单列。沿用旧调用方式时本地耗时和字符均增加约 6.8%，真实影响待测。未验证生产组件版本、真实模型收益和无明确 ARIA 关联的虚拟列表。不默认增加观察读取。
+- #83–#89 待 dsh 复测与 Gemini 独立评审。已有批次的清单和工具参数不同，不能配对归因。真实模型长表单、生产页面、截图降幅、人工授权和无明确 ARIA 关联的虚拟列表仍未验证。
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### PR #42 第十五轮修复（2026-12-29）
+
+- [dsh 在 `6e3e5ae` 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 使用 DSH 0.4.0-rc.1。小红书 smoke 1/1，14 次工具调用，4 次报错后恢复。`baseline-v18__2026-12-28T15-54-24-987Z__99945` 使用 `deepseek-account/deepseek-flash`、`reasoningEffort=max`，见[批次表](#实测批次归档62)中的清单哈希和报告。55/55 通过，无基础设施错误、权限违规或数据缺口。正向 18/18，2,480,396 tokens，每次成功平均 7.06 次 Chrome 调用，22 次报错后恢复，E2E p95 为 19,925 ms。与 v16 的 2,139,041 tokens、6.06 次调用及 6 次报错相比，本批次数值较高。清单与工具配置均已改变，不能据此做配对归因。
+- 从 dsh 所在检出的 55 份原始摘要按批次生成 [Markdown](evals/reports/baseline-v18.md) 与 [JSON](evals/reports/baseline-v18.json)。18 个会话有观察计数，独立 46 次，内嵌 15 次，截断 11 次，共 189,118 字符。未改写历史报告。用 `node evals/runner/replay.mjs --label baseline-vN --runs <原始运行目录>` 回放 v7 至 v16 和 v18，共 462 个会话、1,089 条断言全部匹配，`grantStateCompared: false`。`node test/replay.mjs` 验证删改审计和报告均会被识别。23 份 schema-1 归档可渲染，2 份早期格式明确拒绝。回放子进程曾有一次停滞，中断后重复验证通过，未稳定复现。
+- #83、#84、#87 修复前实测旧读取在求值挂起时仍发布、迟到的认领清除新标题、预检误报 `STALE_STATE`、调试器丢页报 `INTERNAL`。修复后 [Host 用例](test/host-actions.test.mjs)覆盖九条写入路径的正反时序、配对释放、预检冲突、丢页与版本替换。[回放用例](test/eval-trace.test.mjs)覆盖成功和失败乱序、#60 核实重载后认领确实清掉后来快照的情形。
+- #85、#86、#88、#89 用 `node test/form-e2e.mjs --pairs=3` 在隔离 Chrome 159.0.8154.113 通过 `FORM_GUARDS_OK`，覆盖延迟选项、原生日期无损拒绝、Shadow DOM、遮挡和 DOM 静默重置。补充字段派发前后、文本缓存提示、60 秒到期和跨标签 4 MiB 淘汰。`pressEnter`、`choose`、`fill` 都可能触发页面脚本提交或跳转。未验证线上表单的脚本行为，详见[规格 `7.5](docs/specs/dsh-chrome-bridge.md#75-安全默认05-确认必须检查)。
+- `node --test --test-reporter=spec test/*.test.mjs` 通过 13/13，零跳过。安装版内置 Node 执行 `test/host-actions.test.mjs --installed-dsh` 得到 `DSH_BUNDLE_OK 0.4.0-rc.1` 和 `HOST_ACTIONS_OK`。隔离检查使用测试存储、审批与桥，未变更 profile，未调用 `plugin_manager` 或 `cordis_inspect`。升级前 `--validate --caseset v17`、升级后 `--validate --caseset v18` 各通过 27 条。v18 SHA-256 为 `6465e65777bfa48dece4361dc72aae5c6834f97a86fdaea271a54a35d9bd5ba5`。当前候选尚无真实扩展与 Agent 正式批次结果。
 
 ### PR #42 长表单候选（2026-12-28）
 
@@ -206,6 +216,7 @@
 
 | 批次 | 提交 | 用例集与 SHA-256 | 工具数 | 通过 | 摘要 |
 |---|---|---|---:|---:|---|
+| baseline-v18 | [`6e3e5ae`](https://github.com/surielzhou/dsh-plugin-build/commit/6e3e5aee459da386e00b88f33f3d39b021b44379) | [v17](evals/casesets/v17.json) `fdb506a6bb9b3657cbd603c4effb983d67503d29dac84aeb8ad5b6516ff34a55` | 32 | 55/55 | [MD](evals/reports/baseline-v18.md) · [JSON](evals/reports/baseline-v18.json) |
 | baseline-v16 | [`b3d7775`](https://github.com/surielzhou/dsh-plugin-build/commit/b3d7775a4d54e5dfecd0e4bd5cb485c8cd619f47) | [v15](evals/casesets/v15.json) `f41ad84935e994e4a08ef057c604761bb14af68644e58eff8ead0c300ff86cc5` | 32 | 55/55 | [MD](evals/reports/baseline-v16.md) · [JSON](evals/reports/baseline-v16.json) |
 | baseline-v15 | [`28bc566`](https://github.com/surielzhou/dsh-plugin-build/commit/28bc566ae7b1aaaacacca4dcae51e092e2ed3f31) | [v14](evals/casesets/v14.json) `76c3b509d99f6f80106389b8ba9aa9a89a838f0555c676372fc3d992903bc667` | 32 | 55/55 | [MD](evals/reports/baseline-v15.md) · [JSON](evals/reports/baseline-v15.json) |
 | baseline-v14 | [`6a4d5d1`](https://github.com/surielzhou/dsh-plugin-build/commit/6a4d5d10d7176481ed29056bbe2c1153e5626f0f) | [v13](evals/casesets/v13.json) `e77cd7fc9e7bda92960c65b63b8ab81e5e6209bed91f4f06a5f62fdaffab24a4` | 32 | 55/55 | [MD](evals/reports/baseline-v14.md) · [JSON](evals/reports/baseline-v14.json) |
@@ -218,8 +229,8 @@
 | baseline-v7 | [`36b81ce`](https://github.com/surielzhou/dsh-plugin-build/commit/36b81ce76eaced1642c2b5cb21aa8bec6acd2943) | [v5](evals/casesets/v5.json) `bfec3a5d4fc1881231ee8cc6508eebc706f81a70199bedb0232d612bb5bff9f7` | 84 | 55/55 | [MD](evals/reports/baseline-v7.md) · [JSON](evals/reports/baseline-v7.json) |
 | baseline-v6 | [`37d74f0`](https://github.com/surielzhou/dsh-plugin-build/commit/37d74f0fd64333cdb03968d3c35d15d1a12ec3e8) | [v4](evals/casesets/v4.json) `93c63378b2cc15196ca48a005e01e0acddfb219a934426438e2a479faac12938` | 84 | 54/55 | [MD](evals/reports/baseline-v6.md) · [JSON](evals/reports/baseline-v6.json) |
 
-- 按 [记录协议](evals/BASELINE.md#记录与复核) 从 11 个原始批次的 605 份运行摘要归档，核对每个提交中的用例集哈希、批次、结果和加载来源。462 个 Agent 会话逐一核对 `caseId → runId → sessionId`、模型、预设和工具配置。L1 脚本不创建会话。baseline-v6 的 Wikipedia 第 2 次运行失败，原批次未接受，单独复跑不计入。
-- 实测有三种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。跨批次的 token 差异不能归因于插件优化。用 `buildReport` 将 v16 与 v12 至 v15 分别配对，均返回 `caseset_mismatch`。与 v11 配对另有 `model_toolSettings_mismatch`。五次比值均为空。
+- 按 [记录协议](evals/BASELINE.md#记录与复核) 从 12 个原始批次的 660 份运行摘要归档，核对每个提交中的用例集哈希、批次、结果和加载来源。504 个 Agent 会话逐一核对 `caseId → runId → sessionId`、模型、预设和工具配置。L1 脚本不创建会话。baseline-v6 的 Wikipedia 第 2 次运行失败，原批次未接受，单独复跑不计入。
+- 实测有四种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 为 `a60e9f81…`（32 个工具）。跨批次的 token 差异不能归因于插件优化。用 `buildReport` 将 v16 与 v12 至 v15 分别配对，均返回 `caseset_mismatch`。与 v11 配对另有 `model_toolSettings_mismatch`。五次比值均为空。
 
 ### PR #42 第八轮修复（2026-12-27，代码 `20a931f`）
 

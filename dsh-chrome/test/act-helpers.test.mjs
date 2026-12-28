@@ -140,6 +140,7 @@ function formPage() {
   };
   const request = async (method, { method: command, params }, options = {}) => {
     if (options.signal?.aborted) throw Object.assign(Error('Cancelled'), { code: 'CANCELLED' });
+    options.onSent?.();
     if (method === 'debugger.attach' || command === 'DOM.enable') return {};
     if (command === 'Page.getFrameTree') return { result: { frameTree: { frame: { ...frame } } } };
     if (command === 'DOM.resolveNode') return { result: { object: { objectId: String(params.backendNodeId) } } };
@@ -186,6 +187,95 @@ function formPage() {
     timeouts: { toolDefaultMs: 2000, attachMs: 2000, navigationMs: 2000 }, ...options,
   });
   return { act, events, document, inputs, objects, frame, Input, released, request };
+}
+
+// #85: native date/time widgets do not accept ordinary text insertion.
+for (const type of ['date', 'time', 'datetime-local', 'month', 'week']) {
+  for (const pressEnter of [true, false]) {
+    const { act, inputs: [field], events, document } = formPage();
+    Object.assign(field, { type, form: null, value: 'original' });
+    await assert.rejects(act({ action: 'type', ref: 'e1', text: '2027-01-18', clear: true, pressEnter,
+      waitFor: { selector: '#a' } }), { code: 'INVALID_ACTION' });
+    assert.equal(field.value, 'original');
+    assert.equal(document.activeElement, undefined);
+    assert.deepEqual(events, []);
+  }
+}
+
+// Wait for the scroll animation to settle before moving the pointer.
+for (const moving of [false, true]) {
+  const { act, events, request } = formPage();
+  let samples = 0;
+  const pending = act({ action: 'click', ref: 'e1', waitFor: { selector: '#a' } }, {
+    request(method, payload, options) {
+      if (payload.method === 'DOM.getBoxModel') {
+        samples++;
+        const x = moving || samples < 3 ? 10 * samples : 30;
+        return { result: { model: { border: [x,0,x+10,0,x+10,10,x,10] } } };
+      }
+      if (payload.params?.type === 'mouseMoved') {
+        assert.equal(samples, 4);
+        assert.equal(payload.params.x, 35);
+      }
+      return request(method, payload, options);
+    },
+  });
+  if (moving) {
+    await assert.rejects(pending, { code: 'OBSCURED' });
+    assert.deepEqual(events, []);
+  } else {
+    assert.ok((await pending).settled);
+  }
+}
+
+// #86: leaving an open shadow root must return to the host, without
+// overlooking another interactive control in between.
+for (const independent of [false, true]) {
+  const { act, inputs: [host], Input, events } = formPage();
+  const hit = new Input('nested');
+  if (!independent) hit.localName = 'span';
+  host.shadowRoot = { host, elementFromPoint: () => hit };
+  hit.getRootNode = () => host.shadowRoot;
+  const pending = act({ action: 'click', ref: 'e1', waitFor: { selector: '#a' } });
+  if (independent) {
+    await assert.rejects(pending, { code: 'OBSCURED' });
+    assert.deepEqual(events, []);
+  } else {
+    assert.ok((await pending).settled);
+    assert.deepEqual(events, ['mouseMoved', 'mousePressed', 'mouseReleased']);
+  }
+}
+
+// #88: separate refusal by the last checkRef from a transport failure
+// after sending the first field. No entered value belongs in error text.
+for (const sent of [false, true]) {
+  const { act, request, events } = formPage();
+  let prepared = false;
+  let dispatches = 0;
+  const refusal = Object.assign(Error('denied'), { code: 'STALE_REF', hint: 'Read again', retryable: true });
+  const fields = [{ ref: 'e1', text: 'sensitive' }, { ref: 'e2', text: 'skip' }];
+  await assert.rejects(act({ action: 'fill', fields }, {
+    checkRef() { if (prepared && !sent) throw refusal; },
+    onDispatch() { dispatches++; },
+    request(method, params, options) {
+      const fn = params.params?.functionDeclaration;
+      if (fn?.includes('prepareFields')) prepared = true;
+      if (fn?.includes('fillOne')) {
+        options.onSent?.();
+        throw refusal;
+      }
+      return request(method, params, options);
+    },
+  }), error => {
+    assert.equal(error.code, 'STALE_REF');
+    assert.deepEqual(error.fields.map(f => f.status), [sent ? 'failed' : 'unattempted', 'unattempted']);
+    assert.equal(error.hint, refusal.hint);
+    assert.ok(error.retryable);
+    assert.doesNotMatch(error.message, /sensitive/);
+    return true;
+  });
+  assert.equal(dispatches, Number(sent));
+  assert.deepEqual(events, []);
 }
 
 for (const when of ['before', 'hover', 'after-click']) {
@@ -299,8 +389,9 @@ for (const mode of ['ambiguous', 'normal', 'collapsed', 'recycled', 'submit']) {
   assert.equal(objects.size, 2);
 }
 
+// #85: the 5s search budget and post-action wait are independent.
 for (const mode of ['delayed', 'selected', 'unconfirmed']) {
-  const { act, events, document, inputs: [list, option], objects } = formPage();
+  const { act, events, document, inputs: [list, option], objects, request } = formPage();
   list.localName = 'div';
   list.attrs = { role: 'listbox', 'aria-owns': 'unrelated' };
   list.querySelectorAll = () => option.hidden ? [] : [option];
@@ -310,7 +401,7 @@ for (const mode of ['delayed', 'selected', 'unconfirmed']) {
   option.innerText = 'Local item';
   if (mode === 'delayed') {
     option.hidden = true;
-    setTimeout(() => { option.hidden = false; }, 30);
+    setTimeout(() => { option.hidden = false; }, 220);
   }
   document.getElementById = () => { throw Error('Must not follow aria-owns on a direct listbox'); };
   document.handle = type => {
@@ -319,10 +410,17 @@ for (const mode of ['delayed', 'selected', 'unconfirmed']) {
     list.innerText = option.innerText;
     if (mode !== 'unconfirmed') option.attrs['aria-selected'] = 'true';
   };
+  const budgets = [];
   const choice = act({ action: 'choose', ref: 'e1', option: 'Local item',
-    waitFor: { selector: '#a', timeoutMs: 800 } });
+    waitFor: { selector: '#a', timeoutMs: mode === 'selected' ? 60000 : 100 } }, {
+    request(method, payload, options) {
+      if (payload.params?.functionDeclaration?.includes('findOption')) budgets.push(options.timeoutMs);
+      return request(method, payload, options);
+    },
+  });
   if (mode === 'unconfirmed') await assert.rejects(choice, { code: 'TIMEOUT' });
   else assert.equal((await choice).selected, option.innerText);
+  assert.ok(budgets[0] > 100 && budgets.every(ms => ms <= 5000));
   assert.deepEqual(events, mode === 'selected' ? [] : ['mouseMoved', 'mousePressed', 'mouseReleased']);
   assert.equal(objects.size, 2);
 }

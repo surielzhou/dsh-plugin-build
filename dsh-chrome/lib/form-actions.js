@@ -180,7 +180,9 @@ export function hitTest(x, y) {
   }
   const role = hit?.getAttribute('role') || hit?.localName;
   const independent = 'a[href],button,input,select,textarea,summary,[contenteditable=true],[role=button],[role=link],[role=option],[role=checkbox],[role=radio],[role=combobox],[role=switch],[role=menuitem]';
-  for (let node = hit; node; node = node.parentElement) {
+  // Follow the composed path through slots and open shadow roots. Stop at
+  // an independent control before accepting an enclosing host as the hit.
+  for (let node = hit; node; node = node.assignedSlot || node.parentElement || node.getRootNode?.().host) {
     if (node === target || (node.localName === 'label' && node.control === target)
       || (target.localName === 'label' && target.control === node)) {
       const rect = target.getBoundingClientRect();
@@ -193,10 +195,10 @@ export function hitTest(x, y) {
 
 // Remote arguments are either fixed JSON values or previously resolved nodes.
 // Never run code supplied by the caller or accept a page-provided error string.
-async function invoke(call, objectId, fn, args, timeout, remote = false) {
+async function invoke(call, objectId, fn, args, timeout, { remote = false, onSent } = {}) {
   const payload = await call('Runtime.callFunctionOn', {
     objectId, functionDeclaration: String(fn), arguments: args, returnByValue: !remote,
-  }, timeout);
+  }, timeout, onSent);
   if (!payload?.result || payload.exceptionDetails) throw new ChromeBridgeError('ACTION_FAILED', 'Could not verify form control.');
   return payload.result;
 }
@@ -266,7 +268,8 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
   return option;
 }
 
-export async function chooseOption({ call, click, objectId, option, signal, deadline }) {
+export async function chooseOption({ call, click, objectId, option, signal }) {
+  const deadline = Date.now() + 5000;
   const wanted = option.trim().replace(/\s+/g, ' ');
   let pinned;
   let unchanged;
@@ -274,7 +277,7 @@ export async function chooseOption({ call, click, objectId, option, signal, dead
   async function inspect(mode) {
     const args = [{ value: mode }, { value: wanted }, { value: expectedRole }];
     if (pinned) args.push({ objectId: pinned }, { value: unchanged === true });
-    const result = await invoke(call, objectId, findOption, args, remaining(deadline, signal), true);
+    const result = await invoke(call, objectId, findOption, args, remaining(deadline, signal), { remote: true });
     switch (result.value) {
       case 'unsupported': throw new ChromeBridgeError('INVALID_ACTION', 'Expected an enabled ARIA combobox or listbox without a submit or navigation action.');
       case 'disabled': throw new ChromeBridgeError('INVALID_ACTION', 'The matching option is disabled.');
@@ -350,7 +353,8 @@ function verifyFields() {
 export function fillFailure(error, results) {
   const summary = results.map(({ ref, status }) => ref + '=' + status).join(', ');
   const failure = new ChromeBridgeError(error.code ?? 'ACTION_FAILED',
-    `fill stopped. ${summary}. Check the form before another write.`, { cause: error });
+    `fill stopped. ${summary}. Check the form before another write.`,
+    { cause: error, hint: error.hint, retryable: error.retryable });
   failure.fields = results;
   return failure;
 }
@@ -363,14 +367,19 @@ export async function fillFields({ call, resolve, fields, signal, deadline, onDi
       remaining(deadline, signal);
       nodes.push({ objectId: (await resolve(field.ref)).objectId });
     }
-    const plan = (await invoke(call, nodes[0].objectId, prepareFields, nodes.slice(1), remaining(deadline, signal), true)).objectId;
+    const plan = (await invoke(call, nodes[0].objectId, prepareFields, nodes.slice(1), remaining(deadline, signal), { remote: true })).objectId;
     if (!plan) throw new ChromeBridgeError('INVALID_ACTION', 'fill requires distinct visible editable text fields in the same form.');
     for (const [i, field] of fields.entries()) {
       const left = remaining(deadline, signal);
-      results[i].status = 'failed';
-      onDispatch?.();
       const args = [i, field.text, field.clear !== false].map(value => ({ value }));
-      const result = await invoke(call, plan, fillOne, args, left);
+      const result = await invoke(call, plan, fillOne, args, left, {
+        onSent() {
+          // The final document/ref check can still refuse this field.
+          // Only a write sent to the bridge may have changed the page.
+          results[i].status = 'failed';
+          onDispatch?.();
+        },
+      });
       if (result.value !== true) throw new ChromeBridgeError('STALE_REF', 'Field changed, lost focus or did not accept the value.');
       results[i].status = 'completed';
     }

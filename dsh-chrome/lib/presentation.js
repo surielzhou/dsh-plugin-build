@@ -56,6 +56,7 @@ export function tabsPresentationMeta(args, value) {
     action: typeof args?.action === 'string' ? args.action : null,
     ...(Number.isInteger(value?.tabId) ? { tabId: value.tabId } : {}),
     ...(value?.refsInvalidated === true ? { refsInvalidated: true } : {}),
+    ...(value?.invalidatedSnapshotId && { invalidatedSnapshotId: value.invalidatedSnapshotId }),
     tabs,
     tab: tabMeta(value?.tab),
     count: tabs ? tabs.length : null,

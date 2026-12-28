@@ -230,6 +230,102 @@ for (const [name, args, errorCode, fields] of [
   }
 }
 
+// #83/#84: within one tab, reversing the two completions cannot let an
+// older call overwrite, retire or resurrect newer page evidence.
+{
+  const old = { tabId: 7, title: 'Old', url: 'https://a.test/old' };
+  const current = { tabId: 7, title: 'New', url: 'https://a.test/new' };
+  const snapshot = (meta) => ['chrome_snapshot', {}, { text: meta.title, meta }];
+  const act = (action, meta) => ['chrome_act', { action }, { meta }];
+  const claim = ['chrome_tabs', { action: 'claim' }, { meta: { tab: old, refsInvalidated: true } }];
+  const click = (meta) => act('click', { ...meta, refsInvalidated: true });
+  const wait = act('wait', current);
+  const stale = ['chrome_snapshot', {}, { errorCode: 'STALE_STATE' }];
+  const evaluate = ['chrome_eval', {}, {}];
+  const key = act('key', { ...current, refsInvalidated: true });
+  const observe = (meta) => ['chrome_act', { action: 'click', observe: 'full' },
+    { text: meta.title, meta: { ...meta, refsInvalidated: true,
+      observation: { ...meta, mode: 'ax', characters: meta.title.length, snapshotId: meta.title } } }];
+  for (const [first, second, expectedState, expectedText] of [
+    [claim, wait, current, null],
+    [click(old), wait, current, null],
+    [claim, snapshot(current), current, 'New'],
+    [snapshot(old), click(current), current, null],
+    [snapshot(old), snapshot(current), current, 'New'],
+    [snapshot(old), snapshot({ ...current, continued: true }), current, null],
+    [snapshot(old), observe(current), current, 'New'],
+    [observe(old), snapshot(current), current, 'New'],
+    [observe({ ...old, url: current.url }), wait, current, 'Old'],
+    [snapshot({ ...old, url: current.url }), wait, current, 'Old'],
+    [act('click', { tabId: 7, originAuthorizationRequired: 'https://b.test' }), wait, current, null],
+    [evaluate, snapshot(current), current, 'New'],
+    [stale, evaluate, null, null],
+    [stale, key, current, null],
+    [snapshot(old), evaluate, null, null],
+    [snapshot(old), ['chrome_cdp', {}, {}], null, null],
+    [snapshot(old), ['chrome_upload', {}, {}], null, null],
+    [snapshot(old), key, current, null],
+    [snapshot(old), ['chrome_tabs', { action: 'release' }, {}], null, null],
+    [snapshot(old), ['chrome_tabs', { action: 'close' }, {}], null, null],
+    [snapshot(old), ['chrome_act', { action: 'scroll' }, { errorCode: 'TAB_NOT_FOUND' }], null, null],
+  ]) {
+    for (const reversed of [true, false]) {
+      const calls = [first, second];
+      const records = [
+        call(1, 's', 'chrome_snapshot'), result(2, 's', { meta: old, text: 'initial' }),
+        ...calls.map(([name, args], i) => call(3 + i, String(i), name, { tabId: 7, ...args })),
+        ...(reversed ? [1, 0] : [0, 1]).map((i, pos) => result(5 + pos, String(i), calls[i][2])),
+      ];
+      const audit = calls.map(([, , outcome], i) => ({ callId: String(i), tabId: 7,
+        decision: outcome.errorCode ? 'error' : 'allow', reasonCode: outcome.errorCode,
+        claimChanged: outcome.errorCode === 'TAB_NOT_FOUND' }));
+      const e = analyzeTrace(records, { audit });
+      const scenario = JSON.stringify({ first, second, reversed });
+      assert.deepEqual([e.stateTitle, e.stateUrl, e.lastSnapshotText, e.snapshotFresh],
+        [expectedState?.title ?? null, expectedState?.url ?? null, expectedText, expectedText !== null], scenario);
+    }
+  }
+  // Retiring A while B is selected must also fence older results on A.
+  const other = { tabId: 8, title: 'Other', url: 'https://b.test' };
+  const records = [
+    call(1, 'late', 'chrome_snapshot', { tabId: 7 }),
+    call(2, 'release', 'chrome_tabs', { action: 'release', tabId: 7 }),
+    call(3, 'other', 'chrome_snapshot'), result(4, 'other', { text: 'Other', meta: other }),
+    result(5, 'release'), result(6, 'late', { text: 'Old', meta: old }),
+  ];
+  assert.equal(analyzeTrace(records).lastSnapshotText, 'Other');
+  const back = analyzeTrace([...records, call(7, 'claim', 'chrome_tabs', { action: 'claim', tabId: 7 }),
+    result(8, 'claim', { meta: { tab: current } }), call(9, 'wait', 'chrome_act', { action: 'wait' }),
+    result(10, 'wait', { meta: current })]);
+  assert.equal(back.stateTitle, 'New');
+  assert.equal(back.lastSnapshotText, null);
+
+  // #60: a claim can verify and actually retire a snapshot published
+  // mid-claim. The exact id prevails over call order for that snapshot
+  // alone, including an embedded observation, never for a subsequent wait.
+  for (const embedded of [false, true]) {
+    const [name, args, published] = embedded ? observe(current) : snapshot({ ...current, snapshotId: 'New' });
+    for (const retired of ['Old', 'New']) {
+      for (const afterWait of [false, true]) {
+        for (const claimFirst of [false, true]) {
+          const claimResult = result(claimFirst ? 4 : 7, 'c', {
+            meta: { tab: old, refsInvalidated: true, invalidatedSnapshotId: retired },
+          });
+          const evidence = analyzeTrace([
+            call(1, 'c', 'chrome_tabs', { action: 'claim', tabId: 7 }),
+            call(2, 's', name, args), result(5, 's', published),
+            ...(afterWait ? [call(3, 'w', 'chrome_act', { action: 'wait' }),
+              result(6, 'w', { meta: { ...current, title: 'Later' } })] : []),
+            claimResult,
+          ]);
+          assert.equal(evidence.lastSnapshotText, retired === 'New' ? null : 'New');
+          assert.equal(evidence.stateTitle, afterWait ? 'Later' : retired === 'New' ? null : 'New');
+        }
+      }
+    }
+  }
+}
+
 // #70 K/L: an older call can report retirement during preflight or
 // after re-claim. Only evidence preceding the call can be retired.
 for (const claimChanged of [false, true]) {

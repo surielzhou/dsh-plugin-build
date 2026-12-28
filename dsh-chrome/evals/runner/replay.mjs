@@ -83,6 +83,19 @@ function checkSource(report, run, summary, metadata, entry) {
   checkFields('report.', report, summary, ['model', 'preset', 'toolSettings']);
 }
 
+function compareAudit(evidence, summary) {
+  // A missing deny/error row need not change any permission gate. Match
+  // both the affected call IDs and their count-bearing summary gaps.
+  const { auditJoin } = evidence.hardGateEvidence;
+  requireMatch('auditJoin', auditJoin, summary.auditJoin);
+  requireMatch('hardGateEvidence.auditJoin', auditJoin, summary.hardGateEvidence?.auditJoin);
+  if (!Array.isArray(summary.dataQualityGaps)) throw new ReplayError('Missing dataQualityGaps');
+  // Offline replay cannot reconstruct the profile or runner-only gaps.
+  requireMatch('dataQualityGaps (audit)',
+    evidence.auditGaps.filter(g => g !== 'grant_state_unavailable'),
+    summary.dataQualityGaps.filter(g => /^(missing_audit|orphan_audit)(:|$)/.test(g)));
+}
+
 function replayAgent(summary, metadata, dir, definition) {
   const raw = name => fs.readFileSync(path.join(dir, 'raw', name));
   const lines = name => raw(name).toString().split('\n').filter(Boolean).map(line => JSON.parse(line));
@@ -98,7 +111,11 @@ function replayAgent(summary, metadata, dir, definition) {
     audit, finalText: finalEvent?.text ?? '', descendants: readChildren(dir, metadata),
   });
   if (!evidence.metrics.usage.complete) throw new ReplayError('Unsupported incomplete usage in raw session');
+  compareAudit(evidence, summary);
   const measured = persisted(agentMetrics(evidence.metrics));
+  if ('observations' in summary.metrics && !('observations' in measured.metrics)) {
+    throw new ReplayError('Unexpected metrics.observations without raw measurements');
+  }
   checkFields('metrics.', measured.metrics, summary.metrics, Object.keys(measured.metrics));
   checkFields('', measured, summary, ['tokens', 'toolCalls', 'perf', 'interactions']);
 

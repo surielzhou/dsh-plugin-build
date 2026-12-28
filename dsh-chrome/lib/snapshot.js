@@ -279,7 +279,9 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
     lines.push('[' + (textMode ? 'text' : 'snapshot') + ' truncated: ' + reason + '; ' + hint + ']');
   } else if (view.overflow) {
     truncatedBy = textMode ? 'chars' : 'nodes';
-    lines.push('[snapshot truncated: cache limit. Request a narrower AX scope with within or interactiveOnly.]');
+    lines.push(textMode
+      ? '[text truncated: cache limit. No further text is cached. For controls try chrome_snapshot({"mode":"ax","interactiveOnly":true}).]'
+      : '[snapshot truncated: cache limit. Request a narrower AX scope with within or interactiveOnly.]');
   }
   const truncated = !!truncatedBy;
   return {

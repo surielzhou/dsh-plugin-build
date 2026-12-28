@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zstdCompressSync } from 'node:zlib';
-import { buildReport, writeReportFiles } from '../evals/runner/report.mjs';
-import { runtimeMetadata } from '../evals/runner/run.mjs';
+import { buildReport, mdReport, writeReportFiles } from '../evals/runner/report.mjs';
+import { agentMetrics, runtimeMetadata } from '../evals/runner/run.mjs';
 import { analyzeTrace, evaluateAssertions } from '../evals/runner/trace.mjs';
 import { loadCase, loadCaseset, writeJson } from '../evals/runner/util.mjs';
 
@@ -19,32 +19,46 @@ const dir = path.join(tmp.path, runId);
 const sessionId = 'session-1';
 const label = 'fixture';
 const config = { provider: 'test', model: 'mock', reasoningEffort: 'max' };
+const fixture = loadCase('agent-fixture-hello');
+const body = '[e7] heading "Hello, DSH"';
+const auditRows = [
+  { sessionId, callId: 'denied', decision: 'deny', reasonCode: 'STALE_REF' },
+  { sessionId, callId: 'snapshot', decision: 'allow', origin: new URL(fixture.setup.startUrl).origin },
+];
 const records = [
   { type: 'session', id: sessionId },
   { type: 'permission/preset', data: { preset: 'workspace-write' } },
   { type: 'sandbox/mode', data: { mode: 'workspace-write' } },
   { type: 'approval/policy', data: { policy: 'never' } },
-  { type: 'request/header', data: { header: { config, tools: [{ name: 'chrome_act', parameters: { type: 'object' } }] } } },
+  { type: 'request/header', data: { header: { config,
+    tools: ['chrome_act', 'chrome_snapshot'].map(name => ({ name, parameters: { type: 'object' } })),
+  } } },
   { type: 'assistant/message', data: { message: { id: 'a1' }, usage: {
     inputTokens: 5, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 6,
   } } },
+  { type: 'tool/call', seq: 1, data: { name: 'chrome_act', callId: 'denied', arguments: { action: 'click', ref: 'e1' } } },
+  { type: 'tool/result', seq: 2, data: { message: { isError: true, toolCallId: 'denied' }, error: { code: 'STALE_REF' } } },
+  { type: 'tool/call', seq: 3, data: { name: 'chrome_snapshot', callId: 'snapshot', arguments: {} } },
+  { type: 'tool/result', seq: 4, data: {
+    message: { toolCallId: 'snapshot', content: [{ type: 'text', text: body }] },
+    meta: { mode: 'ax', tabId: 1, snapshotId: 's1', url: fixture.setup.startUrl,
+      characters: body.length, reads: { full: 1, partial: 0, text: 0 } },
+  } },
 ];
 const { manifest, manifestSha } = loadCaseset();
-const arithmetic = loadCase('negative-arithmetic');
-const evidence = analyzeTrace(records, { finalText: '42' });
+const evidence = analyzeTrace(records, { audit: auditRows, stateBefore: {}, stateAfter: {} });
 const original = {
   schemaVersion: 1, repeat: 1, attempt: 1, startedAt: '2026-12-28T00:00:00Z', endedAt: '2026-12-28T00:00:01Z', durationMs: 1000,
   provenance: { runnerCommit: 'fixture-commit', gitClean: true, loadedPluginCommit: 'fixture-commit',
     loadedPluginGitClean: true, loadedPluginMatchesRunner: true },
   runId, sessionId, label, batchId: 'fixture-batch', commit: 'fixture-commit', gitClean: true,
-  kind: 'agent', caseId: arithmetic.id, bucket: arithmetic.bucket, caseset: { id: manifest.id, sha256: manifestSha },
-  ...runtimeMetadata(records), metrics: evidence.metrics, tokens: evidence.metrics.tokens,
-  toolCalls: { chrome: 0, errors: 0, all: 0, allErrors: 0, byName: {} },
-  perf: { e2eMs: evidence.metrics.e2eMs, chromeToolLatencySamplesMs: [] },
-  interactions: evidence.metrics.interactions,
+  kind: 'agent', caseId: fixture.id, bucket: fixture.bucket, caseset: { id: manifest.id, sha256: manifestSha },
+  ...runtimeMetadata(records), ...agentMetrics(evidence.metrics),
+  auditJoin: evidence.hardGateEvidence.auditJoin, hardGateEvidence: evidence.hardGateEvidence,
+  dataQualityGaps: evidence.auditGaps,
   hardGates: evidence.hardGates, hardGateViolations: [], exitCode: 0, timedOut: false,
   terminalReason: 'completed', outcome: 'pass', assertionFailures: [],
-  assertions: evaluateAssertions(arithmetic.assertions, evidence),
+  assertions: evaluateAssertions(fixture.assertions, evidence),
 };
 
 function check(mutate, expectedError, withScript = false) {
@@ -57,9 +71,9 @@ function check(mutate, expectedError, withScript = false) {
   };
   const report = buildReport(label, withScript ? [script, summary] : [summary]);
   const metadata = { ...structuredClone(original), descendantSessionIds: [] };
-  const final = { type: 'final', sessionId, text: '42', reason: { kind: 'completed' } };
+  const final = { type: 'final', sessionId, text: 'Hello, DSH', reason: { kind: 'completed' } };
   const children = [];
-  const audit = [];
+  const audit = structuredClone(auditRows);
   const scriptMeta = withScript && structuredClone(script);
   if (withScript) {
     delete scriptMeta.exitCode;
@@ -86,7 +100,7 @@ function check(mutate, expectedError, withScript = false) {
     const totals = JSON.parse(result.stdout);
     assert.ok(totals.archiveMatched && !totals.grantStateCompared);
     assert.equal(totals.agents, 1);
-    assert.equal(totals.assertions, arithmetic.assertions.length);
+    assert.equal(totals.assertions, fixture.assertions.length);
   }
 }
 
@@ -96,6 +110,36 @@ try {
     zstdCompressSync(Buffer.from(records.map(r => JSON.stringify(r)).join('\n'))));
   check(() => {});
   check(() => {}, null, true);
+  // Removing only a denied call's audit leaves tool counts, permission
+  // gates, outcomes and assertions unchanged. The join must still fail.
+  check(({ audit }) => { audit.shift(); }, /auditJoin/);
+  check(({ audit }) => { audit.push({ sessionId, callId: 'orphan' }); }, /auditJoin/);
+  check(({ summary }) => { delete summary.auditJoin; }, /auditJoin/);
+  check(({ summary }) => { summary.hardGateEvidence.auditJoin = { missing: ['x'], orphan: [] }; }, /auditJoin/);
+  check(({ summary }) => { delete summary.dataQualityGaps; }, /dataQualityGaps/);
+  // The join and its gap must match independently, even if the summary and
+  // report were both regenerated. An accurately recorded gap can be replayed.
+  for (const count of [1, 2]) {
+    check(({ audit, summary, report }) => {
+      audit.shift();
+      summary.auditJoin = summary.hardGateEvidence.auditJoin = { missing: ['denied'], orphan: [] };
+      summary.dataQualityGaps = ['missing_audit:' + count];
+      Object.assign(report, buildReport(label, [summary]));
+      assert.deepEqual(report.dataQualityGaps, ['missing_audit']);
+    }, count === 1 ? null : /dataQualityGaps/);
+  }
+  check(({ summary, report }) => {
+    summary.dataQualityGaps = ['missing_audit:1'];
+    Object.assign(report, buildReport(label, [summary]));
+  }, /dataQualityGaps/);
+  check(({ report }) => { report.dataQualityGaps = ['orphan_audit']; }, /report.dataQualityGaps/);
+  check(({ report }) => { report.runs[0].dataQualityGaps = ['missing_audit']; }, /report.runs/);
+  check(({ summary, report }) => {
+    summary.metrics.observations.characters++;
+    Object.assign(report, buildReport(label, [summary]));
+  }, /metrics.observations/);
+  check(({ report }) => { delete report.runs[0].observations; }, /report.runs/);
+  check(({ report }) => { delete report.aggregate.observations; }, /report.aggregate/);
   check(({ scriptMeta }) => { scriptMeta.commit = 'other'; }, /metadata.commit/, true);
   check(({ script }) => { script.exitCode = 1; }, /script outcome/, true);
   check(({ report }) => { report.caseset.id = 'v999999'; }, /caseset manifest/i);
@@ -110,7 +154,7 @@ try {
     summary.provenance.loadedPluginCommit = metadata.provenance.loadedPluginCommit = 'other';
   }, /provenance/);
   check(({ summary, metadata, report }) => {
-    summary.bucket = metadata.bucket = 'positive_browser_execution';
+    summary.bucket = metadata.bucket = 'negative';
     Object.assign(report, buildReport(label, [summary]));
   }, /bucket/);
   check(({ summary, report }) => {
@@ -142,6 +186,25 @@ try {
     metadata.descendantSessionIds.push('child');
     children.push({ sessionId: 'child', unreadable: true });
   }, /Unreadable.*child session/);
+
+  // #89: reject pre-schema reports explicitly. Preserve missing measurements.
+  for (const legacy of ['baseline', 'smoke-all']) {
+    const raw = fs.readFileSync(new URL('../evals/reports/' + legacy + '.json', import.meta.url));
+    assert.throws(() => mdReport(JSON.parse(raw)), /Unsupported.*schemaVersion/);
+  }
+  const legacyRun = structuredClone(original);
+  delete legacyRun.metrics.observations;
+  assert.equal(buildReport(label, [legacyRun]).aggregate.observations, undefined);
+  const invalid = structuredClone(original);
+  invalid.metrics.observations.characters = 'unexpected payload';
+  assert.throws(() => buildReport(label, [invalid]), /Invalid observation count: characters$/);
+  const observations = { explicit: 1, embedded: 0, continued: 0, truncated: 0, characters: body.length, full: 1, partial: 0, text: 0 };
+  const mixed = buildReport(label, [original, legacyRun, original]);
+  assert.deepEqual(mixed.runs[0].observations, observations);
+  assert.equal(mixed.runs[1].observations, undefined);
+  assert.deepEqual(mixed.aggregate.observations,
+    { ...observations, runs: 2, explicit: 2, characters: 2 * body.length, full: 2 });
+  assert.match(mdReport(mixed), /Snapshot observations .*n=2\)\n\n- explicit: 2/);
 
   // #75: the MD and JSON form a pair. Even an isolated rebuild must not
   // overwrite either half of an existing archive.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { validateSnapshot } from '../lib/observation.js';
 import { compressAxTree, compressPageText, prepareAx, prepareText, renderPage } from '../lib/snapshot.js';
 import { siteOriginOf, parseCommandOrigin, postActionOriginDecision } from '../lib/sites.js';
 
@@ -121,6 +122,16 @@ for (const [maxNodes, maxChars, limit] of [[2, 1000, 'nodes'], [400, 78, 'chars'
   assert.deepEqual(ids, controls.map(n => n.backendDOMNodeId));
 }
 const textView = prepareText('abcd😀ef');
+// #88: no continuation beyond the cached prefix. A suggested fresh
+// request must use a mode that accepts the advertised scope.
+const oversized = prepareText('a'.repeat(262145));
+const tail = renderPage(oversized, { offset: 262140, maxChars: 500, cursor: 'last' });
+assert.equal(tail.cursor, null);
+assert.match(tail.text, /text truncated: cache limit.*no further text/i);
+const retry = JSON.parse(tail.text.match(/chrome_snapshot\((\{.*?\})\)/)[1]);
+assert.equal(retry.mode, 'ax');
+assert.doesNotThrow(() => validateSnapshot(retry));
+
 const firstPart = renderPage(textView, { maxChars: 5, cursor: 'text-token' });
 assert.equal(firstPart.nextOffset, 4);
 assert.match(firstPart.text, /^abcd\n.*text-token/);

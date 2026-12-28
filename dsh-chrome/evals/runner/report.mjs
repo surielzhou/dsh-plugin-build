@@ -316,9 +316,31 @@ function safeAssertionFailures(list) {
   return (Array.isArray(list) ? list : []).map((a) => ({ type: String(a?.type ?? 'unknown'), ok: Boolean(a?.ok) }));
 }
 
-function runForReport(r, level = 0) {
+const OBSERVATION_KEYS = ['explicit', 'embedded', 'continued', 'truncated', 'characters', 'full', 'partial', 'text'];
+
+function observationCounts(metrics) {
+  if (!metrics?.observations) return undefined;
+  const counts = {};
+  for (const key of OBSERVATION_KEYS) {
+    const value = metrics.observations[key];
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid observation count: ' + key);
+    counts[key] = value;
+  }
+  return counts;
+}
+
+function observationSummary(runs) {
+  const measured = runs.filter(r => r.observations);
+  if (!measured.length) return undefined;
+  const total = { runs: measured.length };
+  for (const key of OBSERVATION_KEYS) total[key] = measured.reduce((sum, r) => sum + r.observations[key], 0);
+  return total;
+}
+
+function runForReport(r) {
   const lat = r.perf?.chromeToolLatencySamplesMs ?? r.metrics?.chromeToolLatencySamplesMs ?? [];
   const t = measuredTokens(r) ? r.metrics?.tokens : null;
+  const observations = r.kind === 'agent' && observationCounts(r.metrics);
   return {
     caseId: r.caseId, runId: r.runId, sessionId: r.sessionId ?? null, bucket: r.bucket,
     kind: r.kind, outcome: r.outcome, label: r.label, repeat: r.repeat ?? 1,
@@ -342,6 +364,7 @@ function runForReport(r, level = 0) {
       chromeToolP95Ms: quantileNearest(lat, 0.95),
     },
     interactions: r.interactions ?? r.metrics?.interactions ?? null,
+    ...(observations && { observations }),
     dataQualityGaps: reportGaps(r),
   };
 }
@@ -367,6 +390,8 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
   const allPass = passMetrics(runs);
   const posPass = passMetrics(runs.filter((r) => r.bucket === 'positive_browser_execution'));
   const agent = runs.filter((r) => r.kind === 'agent' && r.metrics);
+  const reportRuns = runs.map(runForReport);
+  const observations = observationSummary(reportRuns);
   const allChromeErrors = agent.reduce((n, r) => n + (r.metrics?.chromeToolErrors ?? 0), 0);
   const allChromeCalls = agent.reduce((n, r) => n + (r.metrics?.chromeToolCalls ?? 0), 0);
   const comparability = baselineRuns ? checkComparability(runs, baselineRuns) : null;
@@ -408,6 +433,7 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
       pass: { overall: allPass, positive: posPass },
       positive,
       interactions: interactionsSummary(runs),
+      ...(observations && { observations }),
       toolCalls: {
         chromeCalls: allChromeCalls, chromeErrors: allChromeErrors,
         allToolCalls: agent.reduce((n, r) => n + (r.metrics?.allToolCalls ?? 0), 0),
@@ -429,12 +455,15 @@ export function buildReport(label, runs, { baselineLabel = null, baselineRuns = 
       ...(comparability && !comparability.comparable ? [`incomparable batches: ${comparability.reasons.join(', ')}`] : []),
       ...(positive.tokenMissingRuns > 0 ? [`${positive.tokenMissingRuns} passed positive runs lack usable usage`] : []),
     ],
-    runs: runs.map((r) => runForReport(r)),
+    runs: reportRuns,
   };
   return report;
 }
 
 export function mdReport(report) {
+  if (report?.schemaVersion !== 1 || !Array.isArray(report.runs) || !report.buckets || !report.aggregate) {
+    throw new Error('Unsupported report. Markdown requires schemaVersion 1 with runs, buckets and aggregate.');
+  }
   const a = report.aggregate;
   const scriptOnly = report.runs.length > 0 && report.runs.every(r => r.kind === 'script');
   const source = scriptOnly ? ' (preflight only)' : '';
@@ -499,6 +528,12 @@ export function mdReport(report) {
     `- chrome calls (agent): ${a.toolCalls.chromeCalls}; chrome errors: ${a.toolCalls.chromeErrors}; all tool calls: ${a.toolCalls.allToolCalls}; all tool errors: ${a.toolCalls.allToolErrors}`,
     `- dataQualityGaps: ${report.dataQualityGaps.length}`,
     '',
+    ...(a.observations ? [
+      `## Snapshot observations (measured Agent runs, n=${a.observations.runs})`,
+      '',
+      ...OBSERVATION_KEYS.map(key => `- ${key}: ${a.observations[key]}`),
+      '',
+    ] : []),
     '## Paired vs baseline',
     '',
     ...(a.comparability ? [`- Baseline batch: ${a.paired.baselineBatchId ?? 'n/a'}`, `- Candidate batch: ${a.paired.candidateBatchId ?? 'n/a'}`] : []),

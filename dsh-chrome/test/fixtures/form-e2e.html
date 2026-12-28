@@ -29,7 +29,7 @@
     <button id="schedule" type="button"><span>Schedule</span></button>
   </section>
   <section aria-label="Timing" hidden>
-    <label>Start date <input id="date" placeholder="YYYY-MM-DD"></label>
+    <label>Start date <input type="text" id="date" placeholder="YYYY-MM-DD"></label>
     <output id="confirmed"></output>
     <button id="toggle" type="button">Toggle cover</button>
     <div class="stack">
@@ -53,6 +53,13 @@
 </main>
 <!-- The portal is outside the form and the main landmark. -->
 <div id="options" role="listbox" aria-label="Delivery choices" hidden></div>
+<!-- Mounted only in guard tests. Keep the timed wizard unchanged. -->
+<template id="guard-fixture">
+  <div id="guards">
+    <input id="nativeDate" type="date" aria-label="Native date" value="2027-01-01">
+    <div id="shadowHost" role="button" aria-label="Shadow target"></div>
+  </div>
+</template>
 <script>
 (() => {
   const byId = id => document.getElementById(id);
@@ -66,6 +73,19 @@
     step, events, saves, checked: [byId('a').checked, byId('b').checked],
     confirmed: byId('confirmed').value, delivery: delivery.value, fields: fields(),
   });
+  window.mountGuards = () => {
+    document.querySelector('main').append(byId('guard-fixture').content.cloneNode(true));
+    const host = byId('shadowHost');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<span style="display:block;padding:1rem">Child</span>';
+    host.onclick = () => {
+      let count = 0;
+      const timer = setInterval(() => {
+        host.dataset.count = String(++count);
+        if (count === 10) clearInterval(timer);
+      }, 40);
+    };
+  };
   for (const type of ['mousedown', 'click', 'change', 'submit']) {
     document.addEventListener(type, event => {
       if (type === 'submit') event.preventDefault();

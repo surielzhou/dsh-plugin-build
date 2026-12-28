@@ -84,7 +84,8 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
   const tab = { tabId, url: initialUrl, title: 'initial' };
   const page = { tabs: [tab], loaderId: 'initial', requests: [], images: 0 };
   bridge.getCapabilities = () => ({ upload, eval: highRisk, cdp: highRisk });
-  bridge.request = async (method, params) => {
+  bridge.request = async (method, params, options) => {
+    options?.onSent?.();
     const step = params.method ?? method;
     page.requests.push(step);
     const pending = page.onStep?.(step, params.params, params.tabId);
@@ -116,12 +117,22 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
           : params.params.expression.includes('document.body ? document.body.innerText') ? (page.text ?? 'Sample text')
           : params.params.expression.includes('function testCondition') ? page.ready : { ...target, ready: 'complete' },
       } } };
+      case 'Runtime.releaseObjectGroup': return {};
       case 'Runtime.callFunctionOn': {
         const { functionDeclaration, arguments: args } = params.params;
+        if (functionDeclaration.includes('function findOption')) {
+          const mode = args[0].value;
+          const result = mode === 'find' ? { objectId: 'option' } : { value: { open: 'listbox', check: 'match', verify: true }[mode] };
+          return { result: { result } };
+        }
+        if (functionDeclaration.includes('function prepareFields')) return { result: { result: { objectId: 'plan' } } };
         let value = null;
+        if (functionDeclaration.includes('function fillOne')) return { result: { result: { value: true } } };
+        if (functionDeclaration.includes('function verifyFields')) value = [true];
         if (functionDeclaration.includes('getBoundingClientRect')) value = { x: 0, y: 0, width: 5, height: 5 };
         if (functionDeclaration.includes('elementFromPoint')) value = page.hit ?? { ok: true };
         if (functionDeclaration.includes('document.activeElement')) value = { focused: true };
+        if (functionDeclaration.includes('function canType')) value = true;
         if (functionDeclaration.includes('HTMLSelectElement')) value = { selected: args[0].value };
         return { result: { result: { value } } };
       }
@@ -1020,6 +1031,7 @@ for (const { navigate, refresh, reload, listNumber, stale } of [
   assert.equal(result.tab.title, tab.title, mode);
   assert.match(result.summary, /current title/);
   assert.equal(result.refsInvalidated, stale, mode);
+  if (next && stale) assert.equal(result.invalidatedSnapshotId, next.snapshotId);
   const e = trace();
   assert.equal(e.snapshotFresh, !stale, mode);
   const ref = refresh ? 'e2' : 'e1';
@@ -1782,6 +1794,168 @@ for (const within of [true, false]) {
   assert.equal(trace().snapshotFresh, false);
   assert.equal(db.state.audit.at(-1).snapshotInvalidated, true);
   assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
+}
+
+
+// #83: a read started before the first actual write cannot publish while
+// that write is still in flight. The opposite order is covered by #72.
+for (const [name, args, step, match] of [
+  ['chrome_eval', { expression: '1' }, 'Runtime.evaluate'],
+  ['chrome_cdp', { method: 'DOM.getDocument' }, 'DOM.getDocument'],
+  ['chrome_act', { action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent', p => p.type === 'keyDown'],
+  ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
+  ['chrome_act', { action: 'choose', ref: 'e1', option: 'x' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
+  ['chrome_act', { action: 'type', ref: 'e1', text: 'x' }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('function (clear)')],
+  ['chrome_act', { action: 'select', ref: 'e1', values: ['x'] }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('HTMLSelectElement')],
+  ['chrome_act', { action: 'fill', fields: [{ ref: 'e1', text: 'x' }] }, 'Runtime.callFunctionOn',
+    p => p.functionDeclaration.includes('function fillOne')],
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }, 'DOM.setFileInputFiles'],
+]) {
+  const { page, call, act, trace } = await setup({ highRisk: true, upload: true });
+  const read = pauseRequest(page, 'Accessibility.getFullAXTree');
+  const snapshot = call('chrome_snapshot', {});
+  await read.entered;
+  const gate = pauseRequest(page, step, match);
+  const write = call(name, args);
+  await gate.entered;
+  read.resume();
+  await assert.rejects(snapshot, { code: 'STALE_STATE' }, step);
+  gate.resume();
+  assert.equal((await write).ok, true);
+  assert.equal(trace().snapshotFresh, false);
+  assert.equal(await act({ action: 'click', ref: 'e2' }), 'STALE_REF');
+  assert.match((await call('chrome_snapshot', {})).text, /\[e2\]/);
+}
+
+// #87: the first tabs.list precedes document verification and authorization.
+for (const [name, args] of [
+  ['chrome_upload', { ref: 'e1', files: uploadFiles }],
+  ...[{ action: 'click' }, { action: 'type', text: 'x' }, { action: 'select', value: 'x' },
+    { action: 'choose', option: 'x' }, { action: 'scroll' }].map(arg => ['chrome_act', { ...arg, ref: 'e1' }]),
+  ['chrome_act', { action: 'fill', fields: [{ ref: 'e1', text: 'x' }] }],
+]) {
+  const { page, call, act, trace, db } = await setup({ upload: true });
+  const gate = pauseRequest(page, 'tabs.list');
+  const pending = call(name, args);
+  await gate.entered;
+  const fresh = await call('chrome_snapshot', {});
+  gate.resume();
+  assert.equal(await pending, 'STALE_REF', args.action ?? name);
+  const audit = db.state.audit.at(-1);
+  assert.equal(audit.reasonCode, 'STALE_REF');
+  assert.equal(audit.decision, 'deny');
+  assert.ok(!audit.snapshotInvalidated && !audit.claimChanged);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, fresh.snapshotId);
+  assert.equal((await act({ action: 'scroll', ref: 'e2' })).ok, true);
+}
+
+// #87: Chrome can lose the tab during attach or a CDP command. Only a
+// successful, current list can distinguish disappearance from a protocol error.
+for (const [step, code] of [['debugger.attach', 'INTERNAL'], ['debugger.attach', 'TAB_NOT_FOUND'],
+  ['Input.dispatchKeyEvent', 'CDP_COMMAND_FAILED']]) {
+  for (const scenario of ['missing', 'listed', 'unknown', 'superseded']) {
+    const { page, call, act, db, trace } = await setup();
+    const gate = pauseRequest(page, step);
+    const pending = act({ action: 'key', key: 'Enter' });
+    await gate.entered;
+    if (scenario === 'superseded') await call('chrome_snapshot', {});
+    if (scenario === 'missing' || scenario === 'superseded') page.tabs.length = 0;
+    if (scenario === 'unknown') page.onStep = method => {
+      if (method === 'tabs.list') throw Object.assign(new Error('list unavailable'), { code: 'TIMEOUT' });
+    };
+    gate.fail(Object.assign(new Error('bridge failure'), { code }));
+    const missing = scenario === 'missing';
+    await assert.rejects(pending, { code: missing ? 'TAB_NOT_FOUND' : code });
+    const audit = db.state.audit.findLast(a => a.actionClass === 'act.key');
+    if (scenario !== 'superseded' || step !== 'debugger.attach') {
+      assert.equal(audit.decision, 'error');
+      assert.equal(audit.reasonCode, missing ? 'TAB_NOT_FOUND' : code);
+    }
+    assert.equal(Boolean(audit.claimChanged), missing);
+    assert.equal(Boolean(audit.snapshotInvalidated), scenario !== 'superseded');
+    assert.equal(trace().snapshotFresh, scenario === 'superseded');
+    page.onStep = null;
+    if (missing) assert.equal(await call('chrome_snapshot', { tabId }), 'TAB_NOT_OWNED');
+    else if (scenario === 'superseded') assert.equal(await call('chrome_snapshot', {}), 'TAB_NOT_FOUND');
+    else assert.ok((await call('chrome_snapshot', {})).ok);
+  }
+}
+
+// Input release bypasses version checks so it still pairs with keyDown.
+// A real CDP failure on release must nevertheless confirm a lost tab.
+{
+  const { page, act, db } = await setup();
+  page.onStep = (step, params) => {
+    if (step === 'Input.dispatchKeyEvent' && params.type === 'keyUp') {
+      page.tabs.length = 0;
+      throw Object.assign(new Error('tab closed'), { code: 'CDP_COMMAND_FAILED' });
+    }
+  };
+  await assert.rejects(act({ action: 'key', key: 'Enter' }), { code: 'TAB_NOT_FOUND' });
+  assert.ok(db.state.audit.at(-1).claimChanged);
+}
+
+// #88: a failed ref check before the field write has no write uncertainty.
+for (const sent of [false, true]) {
+  const { page, act } = await setup();
+  let writes = 0;
+  page.onStep = (step, params) => {
+    if (step !== 'Runtime.callFunctionOn') return;
+    if (!sent && params.functionDeclaration.includes('function prepareFields')) page.loaderId = 'changed';
+    if (params.functionDeclaration.includes('function fillOne')) {
+      writes++;
+      throw Object.assign(new Error('write failed'), { code: 'CDP_COMMAND_FAILED' });
+    }
+  };
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e1', text: 'x' }] }), error => {
+    assert.equal(error.code, sent ? 'CDP_COMMAND_FAILED' : 'STALE_REF');
+    assert.equal(error.fields[0].status, sent ? 'failed' : 'unattempted');
+    assert.equal(error.message.includes('A write may have occurred'), sent);
+    return true;
+  });
+  assert.equal(writes, Number(sent));
+}
+
+// #89: continuation has an absolute lifetime, even across a second page.
+{
+  const { page, call } = await setup();
+  const start = Date.now();
+  let elapsed = 0;
+  const clock = mock.method(Date, 'now', () => start + elapsed);
+  try {
+    page.text = 'x'.repeat(3000);
+    const first = await call('chrome_snapshot', { mode: 'text', maxChars: 500 });
+    elapsed = 59999;
+    const next = await call('chrome_snapshot', { cursor: first.cursor, maxChars: 500 });
+    assert.ok(next.cursor);
+    elapsed = 60000;
+    await assert.rejects(call('chrome_snapshot', { cursor: next.cursor }), { code: 'STALE_STATE' });
+  } finally { clock.mock.restore(); }
+}
+
+// Six frozen 768 KiB views overflow the 4 MiB budget. Evict the oldest
+// expiry even when it belongs to a tab created later.
+{
+  const { page, call, tab } = await setup();
+  page.text = '甲'.repeat(262144);
+  const ids = [8, 7, 9, 10, 11, 12];
+  for (const id of ids.filter(id => id !== tabId)) {
+    page.tabs.push({ ...tab, tabId: id });
+    await call('chrome_tabs', { action: 'claim', tabId: id });
+  }
+  const start = Date.now();
+  let elapsed = 0;
+  const clock = mock.method(Date, 'now', () => start + elapsed);
+  try {
+    const cursors = [];
+    for (const id of ids) {
+      elapsed += 100;
+      const { cursor } = await call('chrome_snapshot', { tabId: id, mode: 'text', maxChars: 500 });
+      cursors.push({ tabId: id, cursor, maxChars: 500 });
+    }
+    await assert.rejects(call('chrome_snapshot', cursors[0]), { code: 'STALE_STATE' });
+    for (const args of cursors.slice(1)) assert.ok((await call('chrome_snapshot', args)).continued);
+  } finally { clock.mock.restore(); }
 }
 
 mock.restoreAll();
