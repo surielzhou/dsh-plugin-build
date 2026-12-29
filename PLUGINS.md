@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 待 #95 复测与评审。[#97 表单专项](dsh-chrome/evals/FORM-BENCHMARK.md)已支持独立判定与决策轮次回放，待真实 Agent 对照 | 2026-12-29 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 待 #95 复测与评审。[#97 表单专项](dsh-chrome/evals/FORM-BENCHMARK.md)及 #96 动作选择提示待真实 Agent 对照 | 2026-12-29 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情

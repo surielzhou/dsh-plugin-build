@@ -1425,14 +1425,14 @@ export function apply(ctx, config) {
       action: {
         type: 'string', required: true,
         enum: ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key', 'wait'],
-        description: 'Use select for native controls, choose for ARIA combobox/listbox and fill for plain fields.',
+        description: 'One input: type. Multiple plain inputs in one confirmed form: fill. Native dropdown: select. Linked ARIA combobox or listbox: choose. If unsure, inspect first.',
       },
       observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Optional post-action snapshot. Default none.' },
       waitFor: { type: 'object', additionalProperties: false, description: 'After interaction wait for one condition. quiet and timeoutMs are milliseconds.',
         properties: { text: { type: 'string' }, selector: { type: 'string' }, quiet: { type: 'integer' }, timeoutMs: { type: 'integer' } } },
       option: { type: 'string', description: 'choose: unique visible option label.' },
-      pressEnter: { type: 'boolean', description: 'type: Enter only on standalone text/search inputs. Page handlers may submit.' },
-      fields: { type: 'array', description: 'fill: 1–10 plain fields of one form. Replaces text unless clear:false. Stops on failure. Page handlers may submit.',
+      pressEnter: { type: 'boolean', description: 'type: omit unless confirmation is requested on a known standalone text/search input without form or options. Handlers may submit.' },
+      fields: { type: 'array', description: 'fill: 1–10 fields of the same form. Use fields[].ref only, no top-level ref. Replaces unless clear:false. Stops on failure. Handlers may submit.',
         items: { type: 'object', additionalProperties: false, properties: {
           ref: { type: 'string', required: true }, text: { type: 'string', required: true }, clear: { type: 'boolean' },
         } } },

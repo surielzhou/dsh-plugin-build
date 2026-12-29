@@ -300,8 +300,7 @@ async function callOn(call, objectId, functionDeclaration, ...args) {
     awaitPromise: true,
   });
   if (payload?.exceptionDetails) {
-    const description = payload.exceptionDetails.exception?.description || payload.exceptionDetails.text || 'Page function failed';
-    throw new ChromeBridgeError('ACTION_FAILED', description);
+    throw new ChromeBridgeError('ACTION_FAILED', 'Page function failed. Check the page before another action.');
   }
   return payload?.result?.value;
 }
@@ -309,7 +308,13 @@ async function callOn(call, objectId, functionDeclaration, ...args) {
 async function actionErrorFromFunction(call, objectId, functionDeclaration, ...args) {
   const result = await callOn(call, objectId, functionDeclaration, ...args);
   if (result && typeof result === 'object' && typeof result.error === 'string') {
-    throw new ChromeBridgeError(result.code || 'ACTION_FAILED', result.message || result.error);
+    // Only fixed, locally defined error text may be shown to the model.
+    const message = result.error === 'NOT_A_SELECT'
+      ? 'Expected a native select. Check a fresh snapshot for an associated ARIA list before considering choose.'
+      : result.error === 'OPTION_NOT_FOUND'
+        ? 'Option not found. Check the available options with chrome_snapshot.'
+        : 'Could not verify the control. Check the page before another action.';
+    throw new ChromeBridgeError('ACTION_FAILED', message);
   }
   return result;
 }
@@ -408,7 +413,7 @@ async function clickElement({ refCall, release, signal, onDispatch }, objectId, 
 function canType(pressEnter, afterInput, text, clear) {
   // Chrome's segmented native editors do not accept Input.insertText.
   // Reject before focus or clear, even when no Enter was requested.
-  if (this.localName === 'input' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(this.type)) return false;
+  if (this.localName === 'input' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(this.type)) return 'native-date';
   if (!pressEnter) return true;
   if (window !== window.top || !this.isConnected || this.ownerDocument !== document || this.form
     || this.localName !== 'input' || !['text', 'search'].includes(this.type)
@@ -545,9 +550,9 @@ export async function runChromeAct(options) {
     const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = await rootFrame(call);
     const safe = await callOn(refCall, objectId, String(canType), !!args.pressEnter, false);
-    if (!safe) throw new ChromeBridgeError('INVALID_ACTION', args.pressEnter
-      ? 'Enter requires a standalone text or search input without form or option selection.'
-      : 'Native date and time controls do not support text insertion.');
+    if (safe !== true) throw new ChromeBridgeError('INVALID_ACTION', safe === 'native-date'
+      ? 'No write sent. Native date/time controls do not support type. Inspect the widget with chrome_snapshot.'
+      : 'No write sent. pressEnter requires a standalone text/search input without form or option selection. Refresh refs with chrome_snapshot. For text entry alone omit pressEnter.');
     const focused = await actionErrorFromFunction(writeRef, objectId, `
       function (clear) {
         if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" });
@@ -588,7 +593,7 @@ export async function runChromeAct(options) {
     }
     if (args.pressEnter) {
       const safe = await callOn(refCall, objectId, String(canType), true, true, text, args.clear === true);
-      if (!safe) throw new ChromeBridgeError('INVALID_ACTION', 'Input changed or may submit. Enter was not sent.');
+      if (safe !== true) throw new ChromeBridgeError('INVALID_ACTION', 'Text may have changed. Enter was not sent. Read back the field before any further action.');
       await sendKey(refCall, release, keyDescriptor('Enter'), onDispatch);
     }
     if (!args.waitFor) await settleAfterAction(call, before, 3000, signal, isUrlAuthorized);
@@ -598,18 +603,18 @@ export async function runChromeAct(options) {
   if (action === 'select') {
     const ref = typeof args.ref === 'string' ? args.ref : '';
     const values = Array.isArray(args.values) ? args.values.map((value) => String(value)) : [];
-    if (values.length === 0) throw new ChromeBridgeError('INVALID_ARGS', 'select requires a non-empty values array');
+    if (values.length === 0) throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Native select requires a non-empty values array.');
     const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = args.waitFor ? await currentPage() : null;
     const result = await actionErrorFromFunction(writeRef, objectId, `
       function (values) {
-        if (!(this instanceof HTMLSelectElement)) return { error: "NOT_A_SELECT", message: "The referenced element is not a <select>" };
+        if (!(this instanceof HTMLSelectElement)) return { error: "NOT_A_SELECT" };
         const wanted = new Set(values);
         const options = Array.from(this.options);
         const matched = options.filter((opt) => wanted.has(opt.value) || wanted.has((opt.textContent || "").trim()));
         for (const value of values) {
           if (!matched.some((opt) => opt.value === value || (opt.textContent || "").trim() === value)) {
-            return { error: "OPTION_NOT_FOUND", message: "Select option not found: " + value };
+            return { error: "OPTION_NOT_FOUND" };
           }
         }
         for (const opt of options) opt.selected = false;

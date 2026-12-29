@@ -71,6 +71,16 @@ for (const action of ['scroll', 'wait']) {
 }
 
 for (const action of ['choose', 'fill']) assert.equal(actionInvalidatesRefs(action), true);
+// #96: malformed fill arguments fail before attaching. No field text, labels
+// or page exceptions belong in a recovery suggestion.
+for (const fields of [undefined, [{ ref: 'e1', text: 'private-value' }]]) {
+  await assert.rejects(runChromeAct({ action: 'fill', args: { ref: 'e1', text: 'private-value', fields } }), error => {
+    assert.equal(error.code, 'INVALID_ARGS');
+    assert.match(error.message, /No write sent.*type.*fields\[\]\.ref.*no top-level ref/);
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
+}
 for (const args of [
   { action: 'choose', option: ' ' },
   { action: 'fill', fields: [] },
@@ -121,6 +131,14 @@ function formPage() {
     dispatchEvent(event) { events.push(this.name + '.' + event.type); this.handler?.(event.type); }
     scrollIntoView() { document.point = this; }
   }
+  class Select extends Input {
+    constructor() {
+      super('color');
+      this.localName = 'select';
+      this.options = ['Red', 'Blue'].map((textContent, i) => ({ value: String(i), textContent, selected: !i }));
+    }
+    get selectedOptions() { return this.options.filter(option => option.selected); }
+  }
   const inputs = [new Input('a'), new Input('b')];
   inputs.forEach((input, i) => {
     refs.set('e' + (i + 1), { backendDOMNodeId: i + 1 });
@@ -131,7 +149,7 @@ function formPage() {
     querySelector(selector) { if (selector === '[') throw new SyntaxError(); },
   });
   document.querySelectorAll = selector => selector === '#a' ? [inputs[0]] : [];
-  const context = { document, window, location: { href: frame.url }, Event, HTMLInputElement: Input,
+  const context = { document, window, location: { href: frame.url }, Event, HTMLInputElement: Input, HTMLSelectElement: Select,
     getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, clearTimeout,
     MutationObserver: class {
       constructor(callback) { this.callback = callback; }
@@ -190,7 +208,72 @@ function formPage() {
     request, args, action: args.action, refs, tabId: 1,
     timeouts: { toolDefaultMs: 2000, attachMs: 2000, navigationMs: 2000 }, ...options,
   });
-  return { act, events, document, inputs, objects, frame, Input, released, request };
+  return { act, events, document, inputs, objects, frame, Input, Select, released, request };
+}
+
+// #96: rejected writes should identify the narrowest supported recovery.
+{
+  const { act, inputs: [field], events, document } = formPage();
+  field.form = null;
+  field.value = 'old';
+  let dispatched = 0;
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e1', text: 'private-value' }] },
+    { onDispatch: () => dispatched++ }), error => {
+    assert.equal(error.code, 'INVALID_ACTION');
+    assert.deepEqual(error.fields, [{ ref: 'e1', status: 'unattempted' }]);
+    assert.match(error.message, /No write sent.*one shared form.*chrome_snapshot.*type/);
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
+  assert.equal(dispatched, 0);
+  assert.equal(document.activeElement, undefined);
+  assert.equal(field.value, 'old');
+  assert.deepEqual(events, []);
+  await act({ action: 'type', ref: 'e1', text: 'updated', clear: true, waitFor: { selector: '#a' } });
+  assert.equal(field.value, 'updated');
+  assert.deepEqual(events, ['a.input', 'a.change']);
+}
+{
+  const { act, inputs: [field], events } = formPage();
+  field.readOnly = true;
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e1', text: 'private-value' }] }), error => {
+    assert.match(error.message, /No write sent.*editable plain text fields/);
+    assert.doesNotMatch(error.message, /private-value|use type/);
+    return true;
+  });
+  assert.deepEqual(events, []);
+}
+{
+  const { act, objects, events, Select } = formPage();
+  const control = new Select();
+  objects.set('1', control);
+  await assert.rejects(act({ action: 'choose', ref: 'e1', option: 'Blue' }), {
+    code: 'INVALID_ACTION', message: /No press sent.*chrome_snapshot.*select with values/,
+  });
+  await assert.rejects(act({ action: 'select', ref: 'e1', values: ['private-value'] }), error => {
+    assert.equal(error.code, 'ACTION_FAILED');
+    assert.match(error.message, /Option not found/);
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
+  assert.deepEqual(events, []);
+  assert.equal(control.selectedOptions[0].textContent, 'Red');
+  const selected = await act({ action: 'select', ref: 'e1', values: ['Blue'] });
+  assert.equal(selected.selected[0], '1');
+  assert.deepEqual(events, ['color.input', 'color.change']);
+}
+{
+  const { act, request, events } = formPage();
+  const pageError = (method, params, options) => params.method === 'Runtime.callFunctionOn'
+    ? { result: { exceptionDetails: { exception: { description: 'private-page-exception' } } } }
+    : request(method, params, options);
+  await assert.rejects(act({ action: 'type', ref: 'e1', text: 'private-text', pressEnter: true },
+    { request: pageError }), error => {
+    assert.equal(error.code, 'ACTION_FAILED');
+    assert.doesNotMatch(error.message, /private-/);
+    return true;
+  });
+  assert.deepEqual(events, []);
 }
 
 // #85: native date/time widgets do not accept ordinary text insertion.
@@ -506,6 +589,10 @@ for (const mode of ['normal', 'different-form', 'replaced']) {
     const expected = mode === 'replaced' ? ['completed', 'failed'] : ['unattempted', 'unattempted'];
     await assert.rejects(pending, error => {
       assert.deepEqual(error.fields.map(item => item.status), expected);
+      if (mode === 'replaced') {
+        assert.doesNotMatch(error.message, /No write sent|use type/);
+        assert.match(error.message, /Do not replay/);
+      } else assert.match(error.message, /No write sent.*one shared form/);
       return true;
     });
     if (mode === 'different-form') assert.deepEqual(events, []);
@@ -552,7 +639,12 @@ for (const mode of ['normal', 'moves-focus', 'submit', 'combobox']) {
     assert.equal((await pending).pressedEnter, true);
     assert.deepEqual(events, ['keyDown', 'keyUp']);
   } else {
-    await assert.rejects(pending, { code: 'INVALID_ACTION' });
+    const changed = mode === 'moves-focus';
+    await assert.rejects(pending, {
+      code: 'INVALID_ACTION',
+      message: changed ? /Text may have changed.*Enter was not sent.*Read back/ : /No write sent.*standalone.*omit pressEnter/,
+    });
+    assert.equal(a.value, changed ? 'date' : '');
     assert.deepEqual(events, []);
   }
 }

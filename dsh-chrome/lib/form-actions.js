@@ -8,7 +8,7 @@ function invalid(message) {
 
 function checkKeys(value, allowed, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) {
-    invalid(`Invalid ${label}. Allowed keys: ${allowed.join(', ')}.`);
+    invalid(`No write sent. Invalid ${label}. Allowed keys are ${allowed.join(', ')}.`);
   }
 }
 
@@ -31,25 +31,25 @@ export function validateFormArgs({ action, waitFor, pressEnter, option, fields, 
     if (waitFor.quiet >= (waitFor.timeoutMs ?? 5000)) invalid('quiet must be shorter than timeoutMs.');
   }
   if (pressEnter !== undefined && (action !== 'type' || typeof pressEnter !== 'boolean' || typeof text !== 'string')) {
-    invalid('Only type with text supports boolean pressEnter.');
+    invalid('No write sent. Only type with text supports boolean pressEnter. Omit pressEnter unless a standalone text/search input is confirmed.');
   }
   if (action === 'choose') {
-    if (typeof option !== 'string' || !option.trim() || option.length > 512) invalid('choose requires exact option text (1–512 characters).');
-  } else if (option !== undefined) invalid('Only choose accepts option.');
+    if (typeof option !== 'string' || !option.trim() || option.length > 512) invalid('No write sent. For an associated ARIA list use choose with exact option text (1–512 characters). For a native select use select with values.');
+  } else if (option !== undefined) invalid('No write sent. Only choose accepts option. Use values for native select.');
   if (action === 'fill') {
     if (ref !== undefined || !Array.isArray(fields) || fields.length < 1 || fields.length > 10) {
-      invalid('fill accepts 1–10 fields with individual refs.');
+      invalid('No write sent. For one input use type with ref and text. For fill pass 1–10 text fields of one form with fields[].ref and fields[].text, no top-level ref.');
     }
     const seen = new Set();
     for (const field of fields) {
       checkKeys(field, ['ref', 'text', 'clear'], 'field');
       if (typeof field.ref !== 'string' || !/^e\d+$/.test(field.ref) || seen.has(field.ref)
         || typeof field.text !== 'string' || (field.clear !== undefined && typeof field.clear !== 'boolean')) {
-        invalid('Each field requires a unique ref, text and an optional clear boolean.');
+        invalid('No write sent. Each field requires a unique ref, text and an optional clear boolean.');
       }
       seen.add(field.ref);
     }
-  } else if (fields !== undefined) invalid('Only fill accepts fields.');
+  } else if (fields !== undefined) invalid('No write sent. Only fill accepts fields. For one input use type with ref and text.');
 }
 
 function timeoutError() {
@@ -217,7 +217,8 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
   const role = this.getAttribute('role');
   if (expectedRole && role !== expectedRole) return 'stale';
   const direct = role === 'listbox';
-  if ((!direct && role !== 'combobox') || this.localName === 'select' || unsafe(this)) return 'unsupported';
+  if (this.localName === 'select') return 'native-select';
+  if ((!direct && role !== 'combobox') || unsafe(this)) return 'unsupported';
   const label = value => String(value ?? '').trim().replace(/\s+/g, ' ');
   const visible = node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible'
     && !node.closest('[aria-hidden=true],[inert]');
@@ -279,7 +280,9 @@ export async function chooseOption({ call, click, objectId, option, signal }) {
     if (pinned) args.push({ objectId: pinned }, { value: unchanged === true });
     const result = await invoke(call, objectId, findOption, args, remaining(deadline, signal), { remote: true });
     switch (result.value) {
-      case 'unsupported': throw new ChromeBridgeError('INVALID_ACTION', 'Expected an enabled ARIA combobox or listbox without a submit or navigation action.');
+      case 'native-select': throw new ChromeBridgeError('INVALID_ACTION', 'No press sent. Native dropdown detected. Refresh refs with chrome_snapshot and use select with values.');
+      case 'unsupported': throw new ChromeBridgeError('INVALID_ACTION',
+        (mode === 'open' ? 'No press sent. ' : '') + 'choose requires an enabled ARIA combobox with an associated list or a listbox without a submit or navigation action. Inspect a fresh snapshot.');
       case 'disabled': throw new ChromeBridgeError('INVALID_ACTION', 'The matching option is disabled.');
       case 'ambiguous': throw new ChromeBridgeError('AMBIGUOUS_OPTION', 'More than one visible option matches. Inspect the list.');
       case 'stale': throw new ChromeBridgeError('STALE_REF', 'The combobox or option changed.');
@@ -315,7 +318,8 @@ function prepareFields(...nodes) {
   const fields = [this, ...nodes];
   const formOf = node => node.form || node.closest('[role=form]');
   const form = formOf(this);
-  if (!form || window !== window.top || new Set(fields).size !== fields.length) return false;
+  if (window !== window.top || new Set(fields).size !== fields.length) return false;
+  if (!form || fields.some(node => formOf(node) !== form)) return 'no-shared-form';
   const plan = fields.map(node => ({ node, type: node.type, name: node.name, id: node.id }));
   function current(field) {
     const node = field.node;
@@ -350,10 +354,17 @@ function verifyFields() {
   return this.plan.map(field => this.current(field) && field.node.value === field.expected);
 }
 
-export function fillFailure(error, results) {
+export function fillFailure(error, results, refusal) {
   const summary = results.map(({ ref, status }) => ref + '=' + status).join(', ');
+  // Describe only our local preflight decisions. Never interpolate a remote
+  // exception or suggest another input after any write may have been sent.
+  const next = refusal === 'no-shared-form'
+    ? 'No write sent. fill requires one shared form. Refresh refs with chrome_snapshot and use type for a single editable input.'
+    : refusal === 'unsupported'
+      ? 'No write sent. fill requires distinct visible editable plain text fields in one form. Check the controls with chrome_snapshot.'
+      : 'Check the form before another write. Do not replay the fill.';
   const failure = new ChromeBridgeError(error.code ?? 'ACTION_FAILED',
-    `fill stopped. ${summary}. Check the form before another write.`,
+    `fill stopped. ${summary}. ${next}`,
     { cause: error, hint: error.hint, retryable: error.retryable });
   failure.fields = results;
   return failure;
@@ -361,14 +372,19 @@ export function fillFailure(error, results) {
 
 export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch }) {
   const results = fields.map(({ ref }) => ({ ref, status: 'unattempted' }));
+  let refusal;
   try {
     const nodes = [];
     for (const field of fields) {
       remaining(deadline, signal);
       nodes.push({ objectId: (await resolve(field.ref)).objectId });
     }
-    const plan = (await invoke(call, nodes[0].objectId, prepareFields, nodes.slice(1), remaining(deadline, signal), { remote: true })).objectId;
-    if (!plan) throw new ChromeBridgeError('INVALID_ACTION', 'fill requires distinct visible editable text fields in the same form.');
+    const prepared = await invoke(call, nodes[0].objectId, prepareFields, nodes.slice(1), remaining(deadline, signal), { remote: true });
+    const plan = prepared.objectId;
+    if (!plan) {
+      refusal = prepared.value === 'no-shared-form' ? prepared.value : 'unsupported';
+      throw new ChromeBridgeError('INVALID_ACTION', 'fill requires distinct visible editable text fields in the same form.');
+    }
     for (const [i, field] of fields.entries()) {
       const left = remaining(deadline, signal);
       const args = [i, field.text, field.clear !== false].map(value => ({ value }));
@@ -388,6 +404,6 @@ export async function fillFields({ call, resolve, fields, signal, deadline, onDi
     if (results.some(result => result.status === 'failed')) throw new ChromeBridgeError('STALE_REF', 'One or more fields changed after input.');
     return { fields: results };
   } catch (error) {
-    throw fillFailure(error, results);
+    throw fillFailure(error, results, refusal);
   }
 }

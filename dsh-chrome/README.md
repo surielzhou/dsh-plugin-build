@@ -49,6 +49,8 @@
 
 ## 长表单操作
 
+单个输入框优先用 `type`。确认多个普通输入框属于同一表单后可用 `fill`，只传 `fields[].ref`，不传顶层 `ref`。原生下拉使用 `select`，带明确关联的 ARIA 组合框或列表使用 `choose`。无法确认控件类型或归属时先核对。仅在明确要求确认、且是无表单和候选项的独立文本或搜索输入框时使用 `pressEnter`。若操作部分完成或状态不明，先读取结果，避免重放。
+
 以下为 PR #42 的候选接口。先在本 Session 已认领的页中调用 `chrome_snapshot({"interactiveOnly":true})`。`[checked=false]`、`[checked]`、`[checked=mixed]` 和 `[checked=?]` 分别表示未选、已选、部分勾选和未知。缺少属性不能当成否定。页面有主区时，聚焦模式会折叠导航等区域，传 `within` 和容器 ref 可展开指定范围。
 
 | 目的 | `chrome_act` 参数示例 |
@@ -93,7 +95,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v21](evals/reports/baseline-v21.md)（`ce854ea`，58/58）。三次分页均续读至末页，无 `INVALID_TOOL_OUTPUT`。本轮只修改评测与测试，待复测新清单。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v21](evals/reports/baseline-v21.md)（`ce854ea`，58/58）。三次分页均续读至末页，无 `INVALID_TOOL_OUTPUT`。表单提示和新清单待真实 Agent 复测。
 
 1. **注册 native host**：
    ```bash
