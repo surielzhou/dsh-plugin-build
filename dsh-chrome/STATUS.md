@@ -147,8 +147,9 @@
 
 ### 正式配对检查（2026-12-29）
 
+- 干净提交 [`229e2ed`](https://github.com/surielzhou/dsh-plugin-build/commit/229e2ed4852de5b82a3ce88c17e7d66eaf5635d0) 以 Node v24.24.0 运行 `node evals/runner/run.mjs --caseset v24 --only-bucket l1_script --label smoke-form-v24-l1`，18/18 通过。[Markdown](evals/reports/smoke-form-v24-l1.md) · [JSON](evals/reports/smoke-form-v24-l1.json) · 批次 `smoke-form-v24-l1__2026-12-29T15-49-08-115Z__67480` · 清单 SHA-256 `e97275ea52e15dd1d4d06a772a8346b429c425e292d4313e449fdd5379d90d52`。本批只跑脚本，实际预检仍指向 `a35c1e3`。独立使用安装版 DSH 0.4.0-rc.1 运行 `test/host-actions.test.mjs --installed-dsh` 通过临时加载和 Host 契约检查。未修改 profile。
 - `node evals/runner/run.mjs --validate --caseset v24` 校验 33 个用例。开发树 `--only-bucket l1_script --label smoke-form-v24-dev` 通过 18/18。`node test/release-check.test.mjs` 用压缩会话验证等于 0.80 的边界、成本或 E2E 降幅不足、p95 和成功调用回退、拒绝后误报成功、额外人工交互、缺轮、改提示、替换脚本、缺授权比较、会话复用与违规重试。合成样本仅验证判定逻辑。
-- `node test/replay.mjs` 校验 31 份 schema 1 报告，拒绝两份旧格式。历史 baseline-v21 的 45 份原始会话、165 条断言回放一致，另核对每份原始任务和实际审批策略。旧清单与 v24 不可配对。未替 dsh 执行真实 Agent 或人工授权。
+- `node test/replay.mjs` 校验 32 份 schema 1 报告，拒绝两份旧格式。`form-report.mjs --history` 从原始会话复算的结果与 `evals/decisions-baseline-v21.json` 逐字节相同。历史 baseline-v21 的 45 份原始会话、165 条断言回放一致，另核对每份原始任务和实际审批策略。旧清单与 v24 不可配对。未替 dsh 执行真实 Agent 或人工授权。
 
 ### 同组双勾选与专项回放（2026-12-29）
 
