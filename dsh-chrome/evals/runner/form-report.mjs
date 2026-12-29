@@ -7,7 +7,7 @@ import { readJson, runsDir, sha256Hex } from './util.mjs';
 import { agentPrompt } from './run.mjs';
 import { summarizeDecisions } from './decisions.mjs';
 import { createFormOracle } from './form-oracle.mjs';
-import { readTrace, checkSource, driverDigest, assess, formCase, experimentSpec, overlayFor, schedule } from './form-benchmark.mjs';
+import { FORM_VERSION, screenshotPurposeTemplate, readTrace, checkSource, driverDigest, assess, formCase, experimentSpec, overlayFor, schedule } from './form-benchmark.mjs';
 
 const same = (items, fn) => items.length > 0 && items.every(r => isDeepStrictEqual(fn(r),fn(items[0])));
 const row = (r, fields) => Object.fromEntries(fields.map(k => [k, r[k]]));
@@ -57,7 +57,8 @@ export function historical(report, root) {
 function checkMembership(index, root) {
   const expected = new Set(index.results.map(r => r.runId));
   for (const entry of fs.readdirSync(root, {withFileTypes:true})) {
-    if (!entry.isDirectory() || !/^form-v1-[ABCD]__/.test(entry.name)) continue;
+    if (!entry.isDirectory() || !entry.name.startsWith(FORM_VERSION+'-') ||
+        !/^[ABCD]__/.test(entry.name.slice(FORM_VERSION.length+1))) continue;
     const dir = path.join(root, entry.name);
     const belongs = ['metadata.json','summary.json'].some(name => {
       const file = path.join(dir,name);
@@ -71,7 +72,7 @@ function checkMembership(index, root) {
 // Recompute all per-run evidence used by the comparison. A missing result is
 // a gap, never an invitation to discard a timeout or cherry-pick a retry.
 export function verifyIndex(index, root, annotations={}) {
-  if (index.version !== 'form-v1' || !index.jobs?.length || index.jobs.length !== index.results.length ||
+  if (index.version !== FORM_VERSION || !index.jobs?.length || index.jobs.length !== index.results.length ||
       new Set(index.results.map(r=>r.runId)).size !== index.results.length) throw Error('Incomplete or duplicate experiment');
   checkSource(index.provenance, index.provenance?.loadedPluginCommit);
   if (index.driver !== driverDigest()) throw Error('Replay with the runner used to collect these events');
@@ -83,6 +84,8 @@ export function verifyIndex(index, root, annotations={}) {
   const repeats = index.jobs.length / (scenarios.length * groups.length);
   if (!isDeepStrictEqual(schedule(scenarios,groups,repeats),index.jobs)) throw Error('Invalid form schedule');
   checkMembership(index,root);
+  const runIds = new Set(index.results.map(r => r.runId));
+  if (Object.keys(annotations).some(id => !runIds.has(id))) throw Error('Unknown screenshot run');
   const addresses = new Set(), sessions = new Set();
   let lastEnd = -Infinity;
   const results = index.results.map((r,i) => {
@@ -111,20 +114,60 @@ export function verifyIndex(index, root, annotations={}) {
     if (!isDeepStrictEqual(row(metadata,fields),row(summary,fields)) || metadata.promptSha256 !== sha256Hex(prompt) ||
         metadata.timeoutMs !== spec.timeoutMs || !startUrl.startsWith('http://127.0.0.1:59321/form-') ||
         !isDeepStrictEqual(row(r,Object.keys(spec)),spec) || !isDeepStrictEqual(index.jobs[i], {scenario,group,repeat}) ||
-        summary.caseset?.sha256 !== hash || !isDeepStrictEqual(index.provenance, summary.provenance) ||
+        summary.caseset?.id !== FORM_VERSION || summary.caseset.sha256 !== hash || !isDeepStrictEqual(index.provenance, summary.provenance) ||
         summary.batchId !== index.batchId || summary.runId !== runId || summary.sessionId !== r.sessionId ||
-        summary.caseId !== 'form-'+scenario || summary.repeat !== repeat || summary.label !== 'form-v1-'+group ||
+        summary.caseId !== 'form-'+scenario || summary.repeat !== repeat || summary.label !== FORM_VERSION+'-'+group ||
         !isDeepStrictEqual(row(r,['model','toolSettings','preset','outcome','timedOut']),
           row(summary,['model','toolSettings','preset','outcome','timedOut'])) ||
         prompt !== agentPrompt(formCase(scenario,group,new URL(startUrl).pathname))) {
       throw Error('Form metadata mismatch: '+runId);
     }
     const inputs = {group,scenario,summary,verdict,startUrl,...readTrace(dir)};
+    if (annotations[runId]) {
+      const template = screenshotPurposeTemplate(inputs.events);
+      if (Object.keys(annotations[runId]).some(seq => !Object.hasOwn(template,seq))) throw Error('Unknown screenshot seq');
+    }
     const rebuilt = assess(inputs);
     if (!isDeepStrictEqual(row(r,Object.keys(rebuilt)),rebuilt)) throw Error('Recomputed form metrics differ: '+runId);
     return annotations[runId] ? {...r,...assess({...inputs,screenshotPurposes:annotations[runId]})} : r;
   });
   return {...index,results};
+}
+
+// Within a session durations are already interval unions. Across independent
+// sessions sum each metric separately, preserving unknowns and all failures.
+const counters = summarizeDecisions([]);
+function totals(data, scope) {
+  function sum(read) {
+    const values = data.map(r => read(r[scope]));
+    return values.every(Number.isFinite) ? values.reduce((a,b) => a+b, 0) : null;
+  }
+  const out = {};
+  for (const key of ['assistantMessages','chromeDecisions','multiCallDecisions','chromeCalls',
+    'chromeErrors','chromeTimeouts','stepToReplyMs','chromeMs']) out[key] = sum(s => s[key]);
+  for (const key of ['waits','screenshots','observations','batch']) {
+    out[key] = Object.fromEntries(Object.keys(counters[key]).map(k => [k, sum(s => s[key]?.[k])]));
+  }
+  return out;
+}
+
+function comparablePair(sample, pair) {
+  if (!['AB','CD'].includes(pair) || sample.length < 6 || sample.length % 2 !== 0) return false;
+  const order = pair === 'AB' ? 'ABBA' : 'CDDC';
+  if (!sample.every((r,i) => r.group === order[i%4] && r.repeat === Math.floor(i/2)+1 &&
+      r.sessionId && r.task && r.fixture && r.model?.provider && r.model.model && r.model.reasoningEffort &&
+      r.preset && r.systemPrompt && r.toolSettings && r.toolDefinition && r.comparisonSettings && r.timeoutMs > 0)
+    || new Set(sample.map(r=>r.sessionId)).size !== sample.length
+    || !same(sample,r=>[r.fixture,r.model,r.preset,r.timeoutMs,r.systemPrompt,r.comparisonSettings])) return false;
+  for (const group of pair) {
+    const data = sample.filter(r=>r.group===group);
+    if (data[0].patch !== sha256Hex(overlayFor(group)) ||
+        !same(data,r=>[r.task,r.patch,r.toolDefinition,r.toolSettings])) return false;
+  }
+  // A/B intentionally add guidance; C/D change only the experimental flag.
+  // The normalized C/D definitions have already been checked against traces.
+  return pair === 'AB' ? same(sample,r=>[r.patch,r.toolDefinition,r.toolSettings]) &&
+    sample[0].task !== sample[1].task : same(sample,r=>r.task) && sample[0].toolDefinition !== sample[1].toolDefinition;
 }
 
 export function compare(index) {
@@ -133,25 +176,23 @@ export function compare(index) {
   for (const scenario of new Set(results.map(r => r.scenario))) {
     const sample = results.filter(r => r.scenario === scenario);
     const groups = {};
-    for (const group of new Set(sample.map(r=>r.group))) {
+    const pair = [...new Set(sample.map(r=>r.group))].join('');
+    const comparable = comparablePair(sample,pair);
+    for (const group of pair) {
       const data = sample.filter(r=>r.group===group);
-      const clean = data.every(r => r.ok && r.outcome === 'pass' && r.timedOut === false &&
-        r.auditDigest && r.systemPrompt && r.toolDefinition && r.toolSettings && r.comparisonSettings) &&
-        same(data,r=>[r.task,r.patch,r.toolDefinition,r.toolSettings,r.systemPrompt,r.comparisonSettings]);
+      const clean = comparable && data.every(r => r.ok && r.outcome === 'pass' && r.timedOut === false && r.auditDigest);
       groups[group] = {runs:data.length, pass:data.filter(r=>r.ok).length,clean,
+        timedOut:data.filter(r=>r.timedOut).length, whole:totals(data,'whole'), phase:totals(data,'phase'),
         phaseDecisions:median(data.map(r=>r.phase.chromeDecisions)), decisions:median(data.map(r=>r.whole.chromeDecisions)),
         chromeCalls:median(data.map(r=>r.whole.chromeCalls)), firstInputTokens:median(data.map(r=>r.whole.firstInputTokens)),
         e2eMs:median(data.map(r=>r.e2eMs)),tokens:median(data.map(r=>r.tokens?.total)),
         formRejected:data.reduce((n,r)=>n+r.whole.form.rejected,0)};
     }
-    const validCD = ['C','D'].every(g=>groups[g]?.clean && groups[g].runs>=3) &&
-      groups.C.runs===groups.D.runs &&
-      same(sample,r=>[r.task,r.fixture,r.model,r.preset,r.timeoutMs,r.systemPrompt,r.comparisonSettings]) &&
-      new Set(sample.map(r=>r.sessionId)).size === sample.length && sample.every(r=>r.sessionId) &&
-      sample.every((r,i)=>r.repeat===Math.floor(i/2)+1 && r.group==='CDDC'[i%4]);
+    const validCD = pair === 'CD' && groups.C.clean && groups.D.clean;
     const adopted = sample.filter(r=>r.group==='D').every(r=>r.phase.chromeDecisions<=2 &&
-      r.phase.batch.calls===1 && r.phase.batch.verified===2 && r.phase.batch.dispatched===2 && !r.phase.batch.interrupted);
-    output.push({scenario,groups, ...(scenario==='channels' && {
+      r.phase.batch.calls===1 && r.phase.batch.planned===2 && r.phase.batch.verified===2 &&
+      r.phase.batch.dispatched===2 && r.phase.batch.interrupted===0 && r.phase.batch.replanned===0);
+    output.push({scenario,groups,comparable, ...(scenario==='channels' && {
       twoRoundGate:validCD ? adopted && groups.D.phaseDecisions<=groups.C.phaseDecisions-1 : null,
     })});
   }

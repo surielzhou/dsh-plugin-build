@@ -18,7 +18,7 @@
 
 ## 2. 分支、顺序和交付
 
-[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 保持 `345eebd` 待测。[#95](https://github.com/surielzhou/dsh-plugin-build/issues/95) 的清单 v21、`baseline-v22` 和本计划分开。dsh 复核 58 次运行、168 条 Agent 断言及原单边界，Gemini 独立评审。按已约定的流程决定该 PR 是否合入。准备专项任务和评审票可以同步进行。后续实现从合入后的最新 `main` 切分支，先确认实际包含所需的表单接口，按下表拆成可独立回退的 PR。第 1、2 步可以各自合入。第 3、4 步默认关闭试验入口，第 5 步再决定是否开放。
+[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 的 `345eebd` 已完成 [#95](https://github.com/surielzhou/dsh-plugin-build/issues/95) 复测，清单 v21 的 [baseline-v22](../../evals/reports/baseline-v22.md) 通过 58/58。后续实现在依赖 #42 的 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 隔离，待 #42 合入后再改指 main。[首批真实专项](../../evals/experiments/form-v1/README.md)未通过两轮门槛，维持 P3 试验开关默认关闭。P4 暂缓，P5 仅接入判定逻辑，待新候选 [form-v2](../../evals/FORM-BENCHMARK.md) 及独立评审。
 
 | 顺序 | 交付内容 | 开工条件与验收 | 开发估算 |
 |---|---|---|---:|

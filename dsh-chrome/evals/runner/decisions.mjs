@@ -53,10 +53,23 @@ function addObservation(stats, kind, obs, message, gaps) {
   if (obs.continued && obs.truncated) stats.retruncated++;
 }
 
-function addBatch(stats, targets, items, failed, gaps) {
+// A stale ref or lost grant can occur after dispatch too. Only a matching
+// pre-execution denial, with no allow/progress/error, proves zero writes.
+export function isBatchPreflight(entries, code) {
+  const denial = entries?.[0];
+  return entries?.length === 1 && denial?.tool === 'chrome_act' && denial.actionClass === 'act.batch'
+    && denial.decision === 'deny' && isId(code) && denial.reasonCode === code && !denial.batch;
+}
+
+function addBatch(stats, targets, items, failed, preflight, gaps) {
   stats.calls++;
   const planned = Array.isArray(targets) ? targets.length : 0;
   stats.planned += planned;
+  if (preflight && items === undefined) {
+    stats.preflightRejected++;
+    stats.unattempted += planned;
+    return true;
+  }
   if (!planned || !Array.isArray(items) || items.length !== planned) {
     gaps.add('incomplete_batch_receipt');
     return failed;
@@ -89,19 +102,23 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
   const gaps = new Set();
   const summary = {
     version: 1, assistantMessages: 0, firstInputTokens: null,
-    chromeDecisions: 0, multiCallDecisions: 0, chromeCalls: 0, chromeErrors: 0,
+    chromeDecisions: 0, multiCallDecisions: 0, chromeCalls: 0, chromeErrors: 0, chromeTimeouts: 0,
     tools: {}, actions: {}, observe: { none: 0, diff: 0, full: 0, other: 0 },
     form: { attempts: 0, rejected: 0, recoveryDecisions: 0,
       byAction: { fill: formCounts(), choose: formCounts(), pressEnter: formCounts() } },
-    screenshots: { total: 0, fullPage: 0, viewport: 0, ms: 0, state: 0, layout: 0, other: 0, unclassified: 0 },
-    waits: { explicit: 0, embedded: 0, explicitMs: 0, embeddedMs: 0 },
+    screenshots: { total: 0, fullPage: 0, viewport: 0, ms: 0, state: 0, layout: 0, other: 0, unclassified: 0,
+      stateMs: 0, layoutMs: 0, otherMs: 0, unclassifiedMs: 0 },
+    waits: { explicit: 0, embedded: 0, explicitMs: 0, embeddedMs: 0,
+      fixed: 0, condition: 0, fixedMs: 0, conditionMs: 0, fixedRequestedMs: 0,
+      timeouts: 0, fixedTimeouts: 0, conditionTimeouts: 0, embeddedTimeouts: 0 },
     observations: { explicit: 0, embedded: 0, explicitChars: 0, embeddedChars: 0,
       continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, text: 0 },
-    batch: { calls: 0, planned: 0, dispatched: 0, verified: 0, skipped: 0, failed: 0,
+    batch: { calls: 0, preflightRejected: 0, planned: 0, dispatched: 0, verified: 0, skipped: 0, failed: 0,
       unknown: 0, unattempted: 0, interrupted: 0, replanned: 0 },
   };
   const { form, screenshots, waits, batch } = summary;
-  const times = { chrome: [], model: [], screenshots: [], explicit: [], embedded: [] };
+  const times = { chrome: [], model: [], screenshots: [], state: [], layout: [], other: [], unclassified: [],
+    explicit: [], embedded: [], fixed: [], condition: [] };
   const stepStarts = new Map();
   const messages = new Map();
   const planned = new Map();
@@ -111,11 +128,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
   const chrome = [];
   const rows = Array.isArray(events) ? events : [];
   const session = rows.find(e => e?.type === 'session')?.id;
-  const receipts = new Map();
-  for (const entry of audit) {
-    if (session && entry?.sessionId && entry.sessionId !== session) continue;
-    if (entry?.batch?.items && isId(entry.callId)) receipts.set(entry.callId, entry.batch.items);
-  }
+  const auditByCall = Map.groupBy(audit.filter(e => isId(session) && isId(e?.callId) && e.sessionId === session), e => e.callId);
   function index(map, id, value, label) {
     if (!isId(id)) gaps.add('missing_' + label + '_id');
     else if (map.has(id)) gaps.add('duplicate_' + label + '_id');
@@ -184,9 +197,11 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     if (!result) gaps.add('missing_result');
     else if (!isCount(call.seq) || !isCount(result.seq) || result.seq <= call.seq) gaps.add('invalid_result_order');
     const { meta, message, error } = result?.data ?? {};
+    const code = error?.code ?? error?.info?.code;
     const failed = message?.isError === true;
     if (result && typeof message?.isError !== 'boolean') gaps.add('missing_outcome');
     if (failed) summary.chromeErrors++;
+    if (failed && code === 'TIMEOUT') summary.chromeTimeouts++;
     increment(summary.tools, TOOLS.has(name) ? name : 'other');
     const args = parseArgs(call.data.arguments);
     if (!args) gaps.add('invalid_arguments');
@@ -198,9 +213,13 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     if (name === 'chrome_screenshot') {
       screenshots.total++;
       screenshots[args?.fullPage === true ? 'fullPage' : 'viewport']++;
-      const purpose = screenshotPurposes[call.seq];
-      screenshots[['state', 'layout', 'other'].includes(purpose) ? purpose : 'unclassified']++;
-      if (timed) times.screenshots.push(interval);
+      const tag = screenshotPurposes[call.seq];
+      const purpose = ['state', 'layout', 'other'].includes(tag) ? tag : 'unclassified';
+      screenshots[purpose]++;
+      if (timed) {
+        times.screenshots.push(interval);
+        times[purpose].push(interval);
+      }
     }
     if (name === 'chrome_snapshot' && !failed && result) {
       addObservation(summary.observations, 'explicit', meta, message, gaps);
@@ -218,10 +237,23 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     if (wait) {
       waits[wait]++;
       if (timed) times[wait].push(interval);
+      // wait.for uses ms as a deadline (not a requested fixed sleep).
+      const type = wait === 'embedded' ? wait : typeof args.for === 'string' && args.for ? 'condition' : 'fixed';
+      if (wait === 'explicit') {
+        waits[type]++;
+        if (timed) times[type].push(interval);
+        if (type === 'fixed') {
+          const requested = args.ms === undefined ? 500 : args.ms;
+          if (isCount(requested) && requested <= 60000) waits.fixedRequestedMs += requested;
+        }
+      }
+      if (failed && code === 'TIMEOUT') {
+        waits.timeouts++;
+        waits[type + 'Timeouts']++;
+      }
     }
     const kind = action === 'type' && args.pressEnter === true ? 'pressEnter'
       : ['fill', 'choose'].includes(action) ? action : null;
-    const code = error?.code ?? error?.info?.code;
     if (kind) {
       const counts = form.byAction[kind];
       form.attempts++;
@@ -243,8 +275,13 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       }
     }
     if (action === 'batch') {
-      const items = meta?.batch?.items ?? error?.batch?.items ?? error?.info?.batch?.items ?? receipts.get(callId);
-      if (addBatch(batch, args.targets, items, failed, gaps)) {
+      const entries = auditByCall.get(callId);
+      // A progress row is a prefix, never the final error receipt.
+      const items = meta?.batch?.items ?? error?.batch?.items ?? error?.info?.batch?.items
+        ?? (failed ? entries?.findLast(e => e.decision === 'error')?.batch?.items : undefined);
+      const preflight = failed && isBatchPreflight(entries, code);
+      if (preflight && items !== undefined) gaps.add('conflicting_batch_receipt');
+      if (addBatch(batch, args.targets, items, failed, preflight, gaps)) {
         batch.interrupted++;
         const next = decisions.find(seq => seq > result?.seq);
         if (next !== undefined) replanned.add(next);
@@ -254,8 +291,8 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
   form.recoveryDecisions = recovered.size;
   batch.replanned = replanned.size;
   screenshots.ms = elapsed(times.screenshots);
-  waits.explicitMs = elapsed(times.explicit);
-  waits.embeddedMs = elapsed(times.embedded);
+  for (const key of ['state', 'layout', 'other', 'unclassified']) screenshots[key + 'Ms'] = elapsed(times[key]);
+  for (const key of ['explicit', 'embedded', 'fixed', 'condition']) waits[key + 'Ms'] = elapsed(times[key]);
   summary.chromeMs = elapsed(times.chrome);
   summary.stepToReplyMs = messages.size && times.model.length === messages.size ? elapsed(times.model) : null;
   summary.gaps = [...gaps].sort();

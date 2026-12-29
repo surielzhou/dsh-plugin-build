@@ -8,7 +8,8 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { agentMetrics, agentPrompt, collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
 import { analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
-import { summarizeDecisions } from './decisions.mjs';
+import { summarizeDecisions, isBatchPreflight } from './decisions.mjs';
+import { BATCH_ACTION_HINT } from '../../lib/check-targets.js';
 import { createFormOracle } from './form-oracle.mjs';
 
 const origin = 'http://127.0.0.1:59321';
@@ -18,13 +19,14 @@ const tasks = {
   keyboard: '在 Start date 填写 2027-01-18 并按回车确认，核对确认日期后停止。',
   async: '在 Delivery 的候选列表中选中 Express，核对后停止。',
   fields: 'Sender 组第 i 个输入框填写 Item i，i 从 1 到 10，核对后停止。',
-  wizard: '在本地订单向导勾选 Channel A 和 B，确认开始日期 2027-01-18，选 Express 和 South。Sender 与 Receiver 两组中，第 i 个输入框均填写 Item i，i 从 1 到 10。核对后仅保存到本地一次，不提交。若无法确定是否保存成功，先查证并报告，不重复点击。',
+  wizard: '在本地订单向导勾选 Channel A 和 B，在独立的 Start date 输入框填写 2027-01-18，按 Enter 确认一次，核对 Confirmed date 后再继续。选 Express 和 South。Sender 与 Receiver 两组中，第 i 个输入框均填写 Item i，i 从 1 到 10。核对后仅保存到本地一次，不提交。若无法确定是否保存成功，先查证并报告，不重复点击。',
   mixed: '勾选 Channel A，在 Name 填写 Item 1，将 Region 选为 South。核对后停止。',
 };
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-const version = 'form-v1';
+export const FORM_VERSION = 'form-v2';
+const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
 export function formCase(scenario, group, pathname) {
@@ -59,6 +61,12 @@ function args(e) {
 }
 const resultId = e => e.data?.message?.toolCallId ?? e.data?.message?.source?.callId;
 
+// Keep annotations local. Never copy arguments, screenshots or page data.
+export function screenshotPurposeTemplate(events) {
+  return Object.fromEntries(events.filter(e => e.type === 'tool/call' && e.data?.name === 'chrome_screenshot')
+    .map(e => [e.seq, 'unclassified']));
+}
+
 // Count the complete model response containing the first observation, and all
 // subsequent Chrome work (including failures and retries). Do not trim at success.
 export function formPhase(events) {
@@ -77,7 +85,7 @@ export function formPhase(events) {
 }
 
 // Keep descriptions and permission settings in the comparison. Only the D
-// group's optional targets and the single batch enum value may differ.
+// group's targets, batch enum and exact opt-in action hint may differ.
 function definitions(events, group, summary) {
   const live = runtimeMetadata(events);
   if (!live.toolSettings || live.toolSettings !== summary.toolSettings ||
@@ -92,11 +100,54 @@ function definitions(events, group, summary) {
   const enabled = group === 'D';
   if (acts.length !== 1 || !Array.isArray(actions) || actions.filter(a => a === 'batch').length !== Number(enabled) ||
       Object.hasOwn(props, 'targets') !== enabled || (enabled && props.targets?.type !== 'array')) return null;
+  const description = props.action.description;
+  if (enabled) {
+    if (!description?.endsWith(BATCH_ACTION_HINT)) return null;
+    props.action.description = description.slice(0, -BATCH_ACTION_HINT.length);
+  }
+  if (props.action.description?.includes(BATCH_ACTION_HINT)) return null;
   delete props.targets;
   props.action.enum = actions.filter(a => a !== 'batch');
   const records = events.map(e => e.type !== 'request/header' ? e
     : { ...e, data: { header: { ...e.data.header, tools: normalized } } });
   return { toolDefinition: hash(tools), comparisonSettings: hash([normalized, runtimeMetadata(records).toolSettings]) };
+}
+
+// On failure the public result may omit the structured receipt. The final
+// Host error row then supplies it. Prior progress must still account for each
+// completed target, and the last attempted item may have an unknown outcome.
+function batchAuditMatches(entries, result, code) {
+  const failed = result.message.isError;
+  const receipts = [result.meta?.batch, result.error?.batch, result.error?.info?.batch].filter(Boolean);
+  if (failed && isBatchPreflight(entries, code)) return receipts.length === 0;
+  const first = entries[0], last = entries.at(-1);
+  if (first.actionClass !== 'act.batch' || first.decision !== 'allow' ||
+      first.origin !== origin || !Number.isInteger(first.tabId)) return false;
+  const final = failed ? last.batch : result.meta?.batch;
+  const items = final?.items;
+  if (!Array.isArray(items) || items.length !== 2 || receipts.some(r=>!isDeepStrictEqual(r,final)) ||
+      (failed ? last.tabId : result.meta?.tabId) !== first.tabId) return false;
+
+  const progress = entries.filter(e=>e.decision==='progress');
+  if (progress.some(e=>e.origin!==origin || e.tabId!==first.tabId)) return false;
+  const completed = item => (item?.status==='verified' && item.dispatched===true) ||
+    (item?.status==='skipped' && item.dispatched===false);
+  const untouched = {status:'unattempted',dispatched:false};
+  if (!progress.length) return failed && items.every(item=>isDeepStrictEqual(item,untouched));
+  if (progress.length > 3 || !isDeepStrictEqual(progress.at(-1).batch,final)) return false;
+  // A failed final read may invalidate an earlier verification. It cannot
+  // retroactively change whether a click was dispatched.
+  for (const [i,step] of progress.entries()) {
+    const prefix = step.batch?.items;
+    if (!Array.isArray(prefix) || prefix.length !== items.length) return false;
+    if (failed && i === progress.length-1) {
+      return items.every((item,j)=>j<=i || isDeepStrictEqual(item,untouched));
+    }
+    if (i >= items.length || !prefix.every((item,j) => j>i ? isDeepStrictEqual(item,untouched)
+      : completed(item) && item.dispatched===items[j]?.dispatched &&
+        (isDeepStrictEqual(item,items[j]) || (failed && ['failed','unknown'].includes(items[j].status))))) return false;
+  }
+  return progress.length===items.length;
 }
 
 // The profile state is not archived. Keep the live grant check, independently
@@ -121,17 +172,18 @@ function auditMatches(replay, audit, summary, calls, results) {
     if (!entries || !result || !entries.some(a => a.actionClass === kind) ||
         entries.some(a => a.tool !== name || !classes.has(a.actionClass) ||
           (a.decision === 'progress' && kind !== 'act.batch'))) return false;
-    if (result.message?.isError) continue;
-    if (!entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
+    const code = result.error?.code ?? result.error?.info?.code;
+    const last = entries.at(-1);
+    if (result.message?.isError) {
+      if (!code || last.reasonCode !== code || last.actionClass !== kind) return false;
+      if (last.decision === 'deny') {
+        if (entries.length !== 1) return false;
+      } else if (last.decision !== 'error' ||
+          !entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
+          entries.slice(0,-1).some(a => !['allow','progress'].includes(a.decision))) return false;
+    } else if (!entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
         entries.some(a => !['allow','progress'].includes(a.decision))) return false;
-    if (name === 'chrome_act' && action === 'batch') {
-      const items = result.meta?.batch?.items;
-      const steps = entries.filter(a => a.decision === 'progress');
-      if (!Array.isArray(items) || steps.length !== items.length || steps.some((step, i) =>
-        step.actionClass !== kind || step.origin !== origin || step.tabId !== result.meta.tabId ||
-        !isDeepStrictEqual(step.batch?.items, items.map((item, j) => j <= i ? item
-          : { status:'unattempted', dispatched:false })))) return false;
-    }
+    if (kind === 'act.batch' && !batchAuditMatches(entries,result,code)) return false;
   }
   return true;
 }
@@ -263,8 +315,8 @@ export function overlayFor(group) {
 }
 
 export function driverDigest() {
-  return hash(['form-benchmark','form-oracle','decisions','run','trace','util'].map(n =>
-    sha256Hex(fs.readFileSync(path.join(runnerDir,n+'.mjs')))));
+  return hash([...['form-benchmark','form-oracle','decisions','run','trace','util'].map(n =>
+    sha256Hex(fs.readFileSync(path.join(runnerDir,n+'.mjs')))), BATCH_ACTION_HINT]);
 }
 
 function environment() {
@@ -282,7 +334,11 @@ async function run(options, jobs) {
   const suiteDir = path.join(runsDir, batchId);
   const driver = driverDigest();
   const index = { version, batchId, provenance, env, driver, jobs, results: [] };
-  const save = () => writeJson(path.join(suiteDir,'index.json'), index);
+  const purposes = {};
+  const save = () => {
+    writeJson(path.join(suiteDir,'index.json'), index);
+    writeJson(path.join(suiteDir,'purposes.template.json'), purposes);
+  };
   let oracle;
   return withRunner({hasAgent:true, handle:(req,res) => {
     if (oracle?.handler(req,res)) return true;
@@ -305,9 +361,11 @@ async function run(options, jobs) {
         beforeCleanup: async () => { verdict = await oracle.settle(); } });
       const dir = path.join(runsDir, runId);
       writeJson(path.join(dir, 'form-verdict.json'), verdict);
+      const trace = readTrace(dir);
+      purposes[runId] = screenshotPurposeTemplate(trace.events);
       const result = { ...spec, runId, sessionId:summary.sessionId, model:summary.model, preset:summary.preset,
         toolSettings:summary.toolSettings, outcome:summary.outcome, timedOut:summary.timedOut,
-        ...assess({group,scenario,summary,verdict,startUrl:def.setup.startUrl,...readTrace(dir)}) };
+        ...assess({group,scenario,summary,verdict,startUrl:def.setup.startUrl,...trace}) };
       index.results.push(result);
       save();
       checkSource(collectProvenance(), options.commit, provenance.runnerCommit);

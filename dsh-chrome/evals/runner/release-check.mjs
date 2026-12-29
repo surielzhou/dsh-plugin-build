@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Offline P5 check. Only the current formal matrix can qualify. Historical
-// replay and form-v1 comparisons keep their own, separate contracts.
+// replay and form experiment comparisons keep their own, separate contracts.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { loadCaseset, loadCase, readJson, runsDir, sha256Hex } from './util.mjs';
-import { agentPrompt, readModelInfo, shouldStopBatchForCleanupLeak } from './run.mjs';
+import { agentPrompt, canRetryInfra, readModelInfo } from './run.mjs';
 import { replayArchive } from './replay.mjs';
 import { buildReport } from './report.mjs';
 import { HARD_GATE_NAMES } from './trace.mjs';
@@ -74,10 +74,8 @@ function checkAttempts(report, summaries, dir, seen) {
     if (row.kind !== 'agent') continue;
     if (row.attempt === 1 && row.retryOf === null) continue;
     const prior = originals.get(row.retryOf);
-    requireEvidence(row.attempt === 2 && prior?.supersededBy === row.runId && prior.attempt === 1 &&
-      prior.retryOf === null && prior.startedAt < row.startedAt && prior.kind === 'agent' &&
-      !prior.hardGateViolations?.length && !shouldStopBatchForCleanupLeak({ summary: prior }) &&
-      prior.dataQualityGaps?.some(g => /^(no_session_id|session_trace_missing|trace_parse_failed|state_file_unreadable_after_run|state_storage_memory_only)(:|$)/.test(g)) &&
+    requireEvidence(row.attempt === 2 && prior?.supersededBy === row.runId && canRetryInfra(prior) &&
+      prior.startedAt < row.startedAt && prior.kind === 'agent' &&
       ['caseId', 'repeat', 'commit', 'caseset', 'bucket'].every(k => isDeepStrictEqual(prior[k], row[k])), 'invalid_retry');
     const meta = readJson(path.join(dir, prior.runId, 'metadata.json'));
     requireEvidence(['runId', 'batchId', 'caseId', 'repeat', 'attempt', 'retryOf', 'supersededBy', 'sessionId', 'startedAt']

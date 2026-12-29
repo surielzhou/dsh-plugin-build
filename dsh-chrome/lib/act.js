@@ -306,19 +306,9 @@ async function callOn(call, objectId, functionDeclaration, ...args) {
   return payload?.result?.value;
 }
 
-async function actionErrorFromFunction(call, objectId, functionDeclaration, ...args) {
-  const result = await callOn(call, objectId, functionDeclaration, ...args);
-  if (result && typeof result === 'object' && typeof result.error === 'string') {
-    // Only fixed, locally defined error text may be shown to the model.
-    const message = result.error === 'NOT_A_SELECT'
-      ? 'Expected a native select. Check a fresh snapshot for an associated ARIA list before considering choose.'
-      : result.error === 'OPTION_NOT_FOUND'
-        ? 'Option not found. Check the available options with chrome_snapshot.'
-        : 'Could not verify the control. Check the page before another action.';
-    throw new ChromeBridgeError('ACTION_FAILED', message);
-  }
-  return result;
-}
+// The write-capable CDP request has already fenced refs. Only a trusted
+// pre-mutation branch in the select function can rule out a write.
+export class SelectRefusal extends ChromeBridgeError {}
 
 export async function uploadToRef(options) {
   const { refs, ref, files, timeouts } = options;
@@ -562,7 +552,7 @@ export async function runChromeAct(options) {
     if (safe !== true) throw new ChromeBridgeError('INVALID_ACTION', safe === 'native-date'
       ? 'No write sent. Native date/time controls do not support type. Inspect the widget with chrome_snapshot.'
       : 'No write sent. pressEnter requires a standalone text/search input without form or option selection. Refresh refs with chrome_snapshot. For text entry alone omit pressEnter.');
-    const focused = await actionErrorFromFunction(writeRef, objectId, `
+    const focused = await callOn(writeRef, objectId, `
       function (clear) {
         if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" });
         if (typeof this.focus === "function") this.focus();
@@ -615,7 +605,7 @@ export async function runChromeAct(options) {
     if (values.length === 0) throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Native select requires a non-empty values array.');
     const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = args.waitFor ? await currentPage() : null;
-    const result = await actionErrorFromFunction(writeRef, objectId, `
+    const result = await callOn(writeRef, objectId, `
       function (values) {
         if (!(this instanceof HTMLSelectElement)) return { error: "NOT_A_SELECT" };
         const wanted = new Set(values);
@@ -633,7 +623,16 @@ export async function runChromeAct(options) {
         return { selected: Array.from(this.selectedOptions || []).map((opt) => opt.value) };
       }
     `, values);
-    return finish({ selected: result.selected || [] }, before);
+    if (result?.error === 'NOT_A_SELECT') {
+      throw new SelectRefusal('ACTION_FAILED', 'No write sent. Expected a native select. Use chrome_snapshot to check for an associated ARIA list before considering choose.');
+    }
+    if (result?.error === 'OPTION_NOT_FOUND') {
+      throw new SelectRefusal('ACTION_FAILED', 'No write sent. Option not found. Check the available options with chrome_snapshot.');
+    }
+    if (!Array.isArray(result?.selected) || result.error) {
+      throw new ChromeBridgeError('ACTION_FAILED', 'Could not verify the control. Check the page before another action.');
+    }
+    return finish({ selected: result.selected }, before);
   }
 
   if (action === 'scroll') {

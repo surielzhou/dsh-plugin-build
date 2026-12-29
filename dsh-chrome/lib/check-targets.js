@@ -1,9 +1,11 @@
 /** Experimental two-checkbox operation. Only Host-resolved nodes are used. */
 import { ChromeBridgeError } from './errors.js';
 
+export const BATCH_ACTION_HINT = ' For two native checkboxes in one confirmed group with known desired states, prefer one batch with targets and observe:diff. Check both item receipts before continuing.';
+
 export function validateTargets(targets) {
   if (!Array.isArray(targets) || targets.length !== 2) {
-    throw new ChromeBridgeError('INVALID_ARGS', 'batch requires exactly two checkbox targets.');
+    throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. For batch provide exactly two checkbox targets with ref and checked.');
   }
   const seen = new Set();
   for (const target of targets) {
@@ -11,7 +13,7 @@ export function validateTargets(targets) {
       || Object.keys(target).some(key => key !== 'ref' && key !== 'checked')
       || !Object.hasOwn(target, 'ref') || typeof target.ref !== 'string' || !/^e\d+$/.test(target.ref)
       || seen.has(target.ref) || !Object.hasOwn(target, 'checked') || typeof target.checked !== 'boolean') {
-      throw new ChromeBridgeError('INVALID_ARGS', 'Each batch target requires a distinct ref and a boolean checked state.');
+      throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Give each batch target a distinct ref and a boolean checked state.');
     }
     seen.add(target.ref);
   }
@@ -62,8 +64,12 @@ function inspectChecks() {
 
 export function batchFailure(error, batch) {
   const summary = batch.items.map(({ status }, i) => (i + 1) + '=' + status).join(', ');
+  const untouched = batch.items.every(item => item.dispatched === false && ['skipped', 'unattempted'].includes(item.status));
+  const next = untouched
+    ? 'No write sent. Use chrome_snapshot to check for two enabled native checkboxes in one group and refresh their refs.'
+    : 'Check the page before another write. Do not replay the batch.';
   const failure = new ChromeBridgeError(error?.code ?? 'ACTION_FAILED',
-    `batch stopped. ${summary}. Check the page before another write. Do not replay the batch.`,
+    `batch stopped. ${summary}. ${next}`,
     { cause: error });
   failure.batch = batch;
   return failure;

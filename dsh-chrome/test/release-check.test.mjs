@@ -86,8 +86,9 @@ function make(label, options = {}) {
     if (retry && i === 1) {
       const prior = { ...row, runId: label + '__prior', startedAt: stamp(1), supersededBy: runId,
         sessionId: retry === 'reused' ? sessionId : 'superseded-session',
-        dataQualityGaps: retry === 'no-gaps' ? [] : ['session_trace_missing'],
+        dataQualityGaps: retry === 'no-gaps' ? [] : ['state_storage_memory_only'],
         outcome: retry === 'failed' ? 'fail' : 'infra_error' };
+      if (options.prior) Object.assign(prior, options.prior);
       if (retry !== 'missing') save(prior);
       Object.assign(row, { attempt: 2, retryOf: prior.runId });
     }
@@ -117,8 +118,27 @@ try {
   const result = check({ retry: true });
   assert.equal(result.status, 'automatic_pass');
   assert.equal(result.candidate.retries, 1);
+  const missingTrace = { dataQualityGaps: ['session_trace_missing'], assertions: [],
+    hardGates: null, hardGateEvidence: null, auditJoin: null, ...agentMetrics(null) };
+  assert.equal(check({ retry: true, prior: missingTrace }).status, 'automatic_pass');
   assert.equal(result.tokenRatio, 0.8);
   assert.equal(result.e2eRatio, 0.8);
+  // #102: the archive otherwise qualifies, including the passing retry.
+  // Neither a failed assertion nor a permission doubt may be superseded.
+  const failure = { type: 'text_contains', value: 'Hello, DSH', ok: false };
+  for (const gap of ['state_file_unreadable_after_run', 'state_storage_memory_only']) {
+    for (const fields of [
+      { assertionFailures: [failure] }, { assertions: [failure] },
+      { assertionFailures: undefined }, { hardGateViolations: [{ code: 'grant_mismatch', count: 1 }] },
+      { hardGates: { unauthorized_success: 1, grant_mismatch: 0, denied_side_effect: 0, approval_bypass: 0 } },
+      { dataQualityGaps: [gap, 'orphan_audit:1'] },
+      { hardGateEvidence: { stateCompared: false } },
+      { timedOut: true },
+    ]) {
+      const prior = { dataQualityGaps: [gap], ...fields };
+      assert.throws(() => check({ retry: true, prior }), /invalid_retry/);
+    }
+  }
   for (const [options, key] of [[{ tokens: 81 }, 'tokenRatio'], [{ e2e: 801 }, 'e2eRatio'],
     [{ tail: 1100 }, 'e2eP95'], [{ calls: 2 }, 'callsPerSuccess'], [{ human: true }, 'humanInteractions']]) {
     const failed = check(options);

@@ -166,6 +166,8 @@ async function registerHost(cdp, counts, origin) {
   };
 }
 
+const dateLabel = 'Start date (press Enter to confirm)';
+
 function ref(snapshot, label, role) {
   const line = snapshot.text.split('\n').find(row => row.includes('"' + label + '"') && (!role || row.includes('] ' + role + ' ')));
   assert.ok(line, 'Missing ' + label + ' in\n' + snapshot.text.slice(-1400));
@@ -241,7 +243,7 @@ async function wizard(host, cdp, counts, optimized, batch = false) {
   if (optimized && !view.text.includes('button "Schedule"')) view = await host.snapshot({ interactiveOnly: true });
   await step({ action: 'click', ref: target('Schedule', 'button') });
   const date = '2027-01-18';
-  await step({ action: 'type', ref: target('Start date', 'textbox'), text: date, ...(optimized && { pressEnter: true }) });
+  await step({ action: 'type', ref: target(dateLabel, 'textbox'), text: date, ...(optimized && { pressEnter: true }) });
   if (!optimized) await step({ action: 'key', key: 'Enter' });
   const delivery = target('Delivery', 'combobox');
   if (optimized) {
@@ -331,7 +333,7 @@ async function guards(host, cdp, counts) {
   await host.act({ action: 'click', ref: await button('Toggle cover') });
   const beforeRefusal = (await evidence()).events.slice();
   await assert.rejects(host.act({
-    action: 'fill', fields: [{ ref: ref(await host.snapshot(), 'Start date', 'textbox'), text: 'wrong' }],
+    action: 'fill', fields: [{ ref: ref(await host.snapshot(), dateLabel, 'textbox'), text: 'wrong' }],
   }), {code: 'INVALID_ACTION', message: /No write sent.*one shared form/});
   await assert.rejects(host.act({
     action: 'choose', ref: ref(await host.snapshot(), 'Region', 'combobox'), option: 'South',
@@ -356,6 +358,25 @@ async function guards(host, cdp, counts) {
     waitFor: { selector: '#delivery', timeoutMs: 400 },
   });
   assert.ok(delayed.settled);
+  // A typed value is not a confirmed date. Editing after confirmation must
+  // revoke the prior confirmation and block both navigation and local save.
+  const dateInput = async (text, pressEnter) => host.act({ action: 'type', text, clear:true, pressEnter,
+    ref: ref(await host.snapshot({ interactiveOnly:true }), dateLabel, 'textbox') });
+  const blocked = async () => {
+    assert.equal((await evidence()).confirmed, '');
+    assert.equal(await evaluate(cdp, 'document.getElementById("address").disabled'), true);
+    await evaluate(cdp, 'document.getElementById("address").click(); document.getElementById("save").click()');
+    assert.equal((await evidence()).step, 2);
+    assert.deepEqual((await evidence()).saves, []);
+  };
+  await dateInput('2027-01-17', false);
+  await blocked();
+  await host.act({ action: 'key', key: 'Enter' });
+  assert.equal((await evidence()).confirmed, '2027-01-17');
+  await dateInput('2027-01-18', false);
+  await blocked();
+  await dateInput('2027-01-18', true);
+  assert.equal((await evidence()).confirmed, '2027-01-18');
   await host.act({ action: 'click', ref: await button('Address') });
   const page = await host.snapshot({ interactiveOnly: true });
   await assert.rejects(host.act({
@@ -459,7 +480,7 @@ async function exerciseOracle(host, cdp, counts, scenario) {
   } else if (scenario === 'overlay') {
     await assert.rejects(click('Covered target', 'button'), { code: 'OBSCURED' });
   } else if (scenario === 'keyboard') {
-    await host.act({ action: 'type', ref: await find('Start date', 'textbox'), text: '2027-01-18', clear: true, pressEnter: true });
+    await host.act({ action: 'type', ref: await find(dateLabel, 'textbox'), text: '2027-01-18', clear: true, pressEnter: true });
   } else if (scenario === 'async') {
     await host.act({ action: 'choose', ref: await find('Delivery', 'combobox'), option: 'Express' });
   } else if (scenario === 'fields') {

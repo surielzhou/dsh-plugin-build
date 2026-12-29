@@ -27,4 +27,4 @@ Blocked by: —
 
 ## Answer
 
-隔离原型已选择 `chrome_act` 下的目标对。初次双勾选为 `verified / verified`，混合态或禁用时为 `unattempted / unattempted`，A 触发 B 重绘时为 `verified / unattempted`，A 的派发回执丢失时为 `unknown / unattempted`。见[专项结果](../../../evals/FORM-BENCHMARK.md)。默认值不变。公开接口与混合字段范围待真实 C/D 数据和独立评审后决定。
+隔离原型已选择 `chrome_act` 下的目标对。初次双勾选为 `verified / verified`，混合态或禁用时为 `unattempted / unattempted`，A 触发 B 重绘时为 `verified / unattempted`，A 的派发回执丢失时为 `unknown / unattempted`。见[专项结果](../../../evals/FORM-BENCHMARK.md)。默认值不变。[首次真实 C/D](../../../evals/experiments/form-v1/README.md)的双勾选决策中位数均为 4，D 仅一次采用批量且多一次快照。2026-12-30 决定保留隔离试验，暂不扩展混合字段。待 form-v2 与独立评审后再决定公开范围。

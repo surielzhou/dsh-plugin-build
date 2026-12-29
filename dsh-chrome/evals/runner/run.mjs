@@ -11,7 +11,7 @@ import {
 } from './util.mjs';
 import {
   decompressSession, analyzeTrace, evaluateAssertions, resolveDescendants,
-  hardGateViolationsFrom, computeAgentOutcome, evaluateAgentTerminal,
+  HARD_GATE_NAMES, hardGateViolationsFrom, computeAgentOutcome, evaluateAgentTerminal,
 } from './trace.mjs';
 
 const FIXTURE_ORIGIN = 'http://127.0.0.1:59321';
@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v26 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v27 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -326,6 +326,35 @@ function markSuperseded(originalRunId, retryId) {
   }
 }
 
+// Incomplete storage invalidates a pass but cannot erase a measured failure.
+export function measuredAgentOutcome({ stateAvailable, ...checks }) {
+  const outcome = computeAgentOutcome(checks);
+  return outcome === 'pass' && !stateAvailable ? 'infra_error' : outcome;
+}
+
+// Used by both live scheduling and offline verification of superseded rows.
+// A storage problem can coexist with a real failure. Keep the first attempt
+// whenever any task check failed or permission evidence is in doubt.
+export function canRetryInfra(row) {
+  const empty = values => Array.isArray(values) && values.length === 0;
+  if (row?.outcome !== 'infra_error' || row.attempt !== 1 || row.retryOf !== null || row.timedOut !== false ||
+      !empty(row.assertionFailures) || !empty(row.hardGateViolations) ||
+      !Array.isArray(row.assertions) || !row.assertions.every(check => check?.ok === true) ||
+      !Array.isArray(row.dataQualityGaps)) return false;
+  const gaps = row.dataQualityGaps.map(g => String(g).split(':')[0]);
+  const traceGap = g => ['no_session_id', 'session_trace_missing', 'trace_parse_failed'].includes(g);
+  const storageGap = g => ['state_file_unreadable_after_run', 'state_storage_memory_only'].includes(g);
+  if (gaps.some(traceGap)) {
+    // No session/trace means there was no assertion or permission evaluation.
+    return !row.assertions.length && row.hardGates === null && row.hardGateEvidence === null && row.auditJoin === null &&
+      gaps.every(g => traceGap(g) || storageGap(g) || g === 'spawn_error' || g === 'json_error_event');
+  }
+  const evidence = row.hardGateEvidence;
+  return gaps.length > 0 && gaps.every(storageGap) && HARD_GATE_NAMES.every(k => row.hardGates?.[k] === 0) &&
+    evidence?.stateCompared === true && empty(evidence.gateGaps) &&
+    [evidence.auditJoin, row.auditJoin].every(join => empty(join?.missing) && empty(join?.orphan));
+}
+
 // Every attempt goes through the same stop check, including an infra retry.
 export async function runBatch(cases, repeats, launch, supersede, log = console) {
   const all = [];
@@ -337,7 +366,8 @@ export async function runBatch(cases, repeats, launch, supersede, log = console)
         const result = await launch(c, { repeat, attempt, retryOf });
         if (retryOf) supersede(retryOf, result.runId);
         const leak = shouldStopBatchForCleanupLeak(result);
-        if (!leak && c.kind === 'agent' && attempt === 1 && result.outcome === 'infra_error') {
+        if (!leak && c.kind === 'agent' && attempt === 1 && result.outcome === 'infra_error' &&
+            canRetryInfra(result.summary)) {
           retryOf = result.runId;
           log.log(`INFRA_RETRY\t${c.id}\t${retryOf}`);
           continue;
@@ -625,13 +655,10 @@ export async function runAgentCase(caseDef, {
         timedOut: result.timedOut,
       });
       for (const failure of terminal.failures) gaps.push(`terminal_${failure}`);
-      if (!stateAfter || storageDegraded) {
-        outcome = 'infra_error';
-      } else {
-        outcome = computeAgentOutcome({
-          terminalOk: terminal.terminalOk, assertionFailures: assertionFailed, hardGateViolations, timedOut: result.timedOut,
-        });
-      }
+      outcome = measuredAgentOutcome({
+        stateAvailable: Boolean(stateAfter) && !storageDegraded,
+        terminalOk: terminal.terminalOk, assertionFailures: assertionFailed, hardGateViolations, timedOut: result.timedOut,
+      });
     } catch (error) {
       gaps.push(`trace_parse_failed:${String(error?.message ?? error).slice(0, 200)}`);
       outcome = 'infra_error';

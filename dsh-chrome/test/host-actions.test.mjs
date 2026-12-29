@@ -25,6 +25,7 @@ const hooks = installed ? await (await import('./installed-dsh.mjs')).checkInsta
 const { apply } = await import('../index.js');
 const { BridgeServer } = await import('../lib/bridge.js');
 const { SiteStore } = await import('../lib/store.js');
+const { BATCH_ACTION_HINT } = await import('../lib/check-targets.js');
 let snapshotJsonValue, validateJsonSchemaValue;
 if (installed) {
   const { HarnessError } = await import('@deepseek-ai/dsh-llm');
@@ -154,7 +155,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
         if (functionDeclaration.includes('elementFromPoint')) value = page.hit ?? { ok: true };
         if (functionDeclaration.includes('document.activeElement')) value = { focused: true };
         if (functionDeclaration.includes('function canType')) value = true;
-        if (functionDeclaration.includes('HTMLSelectElement')) value = { selected: args[0].value };
+        if (functionDeclaration.includes('HTMLSelectElement')) value = page.selectResult ?? { selected: args[0].value };
         return { result: { result: { value } } };
       }
       case 'debugger.attach': case 'DOM.enable': case 'DOM.setFileInputFiles':
@@ -184,6 +185,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
       throw error;
     }
     if (result.kind === 'deny') {
+      page.denial = result.reason;
       records.push({ type: 'tool/result', seq: records.length, data: {
         message: { toolCallId: callId, isError: true }, error: { info: result.info },
       } });
@@ -1772,13 +1774,18 @@ async function batchHost(options) {
 {
   const { parameters, act, args, page, actTool } = await batchHost({ experimentalBatch: undefined });
   assert.ok(!parameters.action.enum.includes('batch'));
+  assert.doesNotMatch(parameters.action.description, /batch|targets/);
   assert.ok(!Object.hasOwn(parameters, 'targets'));
   assert.equal(await act(args), 'INVALID_ARGS');
+  assert.match(page.denial, /No write sent.*individual actions/);
   assert.deepEqual(page.requests, []);
-  // The C/D benchmark permits precisely these two schema differences.
+  // C/D allows only the batch action, its target schema and exact hint.
   const candidate = structuredClone((await setup({ experimentalBatch: true })).actTool.parameters);
   const schema = installed ? candidate.properties : candidate;
   if (installed) assert.deepEqual(schema.targets.items.required, ['ref', 'checked']);
+  assert.equal(schema.action.description, parameters.action.description + BATCH_ACTION_HINT);
+  assert.match(BATCH_ACTION_HINT, /two native checkboxes.*batch.*observe:diff/);
+  schema.action.description = parameters.action.description;
   delete schema.targets;
   schema.action.enum = schema.action.enum.filter(action => action !== 'batch');
   assert.deepEqual(candidate, actTool.parameters);
@@ -1807,13 +1814,37 @@ for (const policy of ['once', 'revoke', 'block', 'blank']) {
   for (const extra of [{ targets: [a, a] }, { targets: [a] }, { targets: [a, { ...b, checked: 'true' }] },
     { ref: a.ref }, { waitFor: { text: 'ok' } }, { action: 'click', ref: a.ref }]) {
     assert.equal(await act({ ...args, ...extra }), 'INVALID_ARGS');
+    assert.match(page.denial, /No write sent/);
   }
   assert.equal(await act({ ...args, targets: [a, { ...b, ref: 'e1' }] }), 'STALE_REF');
+  assert.match(page.denial, /No write sent.*chrome_snapshot/);
   assert.ok(page.requests.every(step => step === 'tabs.list'));
 }
 
 const batchVerified = { status: 'verified', dispatched: true };
 const batchSkipped = { status: 'skipped', dispatched: false };
+// #101: the last verification uses the final millisecond. Object cleanup can
+// cross that boundary before the ordinary refresh and optional observation.
+for (const observe of ['none', 'diff']) {
+  const { act, args, page, presses } = await batchHost();
+  const start = Date.now();
+  let elapsed = 0;
+  const clock = mock.method(Date, 'now', () => start + elapsed);
+  page.onStep = step => {
+    if (step === 'Runtime.callFunctionOn' && presses.length === 2) elapsed = 9999;
+    if (step === 'Runtime.releaseObjectGroup') {
+      assert.equal(elapsed, 9999);
+      elapsed = 10001;
+    }
+  };
+  try {
+    const result = await act({ ...args, observe });
+    assert.equal(elapsed, 10001);
+    assert.deepEqual(result.batch.items, [batchVerified, batchVerified]);
+    assert.equal(Boolean(result.observation?.snapshotId), observe === 'diff');
+    assert.deepEqual(presses, ['42', '43']);
+  } finally { clock.mock.restore(); }
+}
 for (const all of [false, true]) {
   const { act, actTool, args, parameters, page, first, presses, db, trace } = await batchHost({ all, grantA: !all });
   assert.ok(parameters.action.enum.includes('batch'));
@@ -1825,7 +1856,10 @@ for (const all of [false, true]) {
   assert.deepEqual(result.batch, { items: [all ? batchSkipped : batchVerified, batchVerified] });
   assert.deepEqual(presses, all ? ['43'] : ['42', '43']);
   assert.deepEqual(actTool.output.presentationMeta(args, result).batch, result.batch);
-  assert.match(actTool.output.render(args, result)[0].text, /verified/);
+  assert.match(actTool.output.render(args, result)[0].text, /verified[\s\S]*Both targets matched/);
+  for (const partial of [{ ...result, ok: false }, { ...result, batch: {
+    items: [batchVerified, { status: 'unknown', dispatched: true }],
+  } }]) assert.doesNotMatch(actTool.output.render(args, partial)[0].text, /Both targets matched/);
   assert.equal(result.refsInvalidated, true);
   assert.notEqual(result.observation.snapshotId, first.snapshotId);
   assert.equal((result.observation.text.match(/\[checked\]/g) ?? []).length, 2);
@@ -1838,6 +1872,22 @@ for (const all of [false, true]) {
   ]);
   assert.ok(audit.every(entry => entry.callId === audit[0].callId));
   assert.ok(db.state.audit.some(entry => entry.actionClass === 'observe' && entry.callId === audit[0].callId));
+  assert.equal(await act(args), 'STALE_REF');
+}
+
+// A select probe fences old refs, but only the two pre-mutation results
+// rule out a write. Missing or malformed responses remain uncertain.
+for (const code of ['NOT_A_SELECT', 'OPTION_NOT_FOUND', 'unknown']) {
+  const { act, page } = await setup();
+  page.selectResult = { error: code };
+  const args = { action: 'select', ref: 'e1', values: ['private-value'] };
+  await assert.rejects(act(args), error => {
+    assert.equal(error.code, 'ACTION_FAILED');
+    assert.equal(error.message.includes('No write sent'), code !== 'unknown');
+    assert.equal(error.message.includes('A write may have occurred'), code === 'unknown');
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
   assert.equal(await act(args), 'STALE_REF');
 }
 

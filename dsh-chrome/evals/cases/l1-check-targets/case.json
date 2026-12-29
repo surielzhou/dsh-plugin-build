@@ -1,6 +1,6 @@
 {
   "id": "l1-check-targets",
-  "version": 1,
+  "version": 2,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 同组双勾选的预检、中断回执与终态核验",

@@ -9,10 +9,10 @@ import { BridgeServer } from './lib/bridge.js';
 import { SiteStore } from './lib/store.js';
 import { ChromeBridgeError, errorMessage } from './lib/errors.js';
 import { classifyNavigationTarget, parseCommandOrigin, postActionOriginDecision, siteOriginOf } from './lib/sites.js';
-import { batchFailure, validateTargets } from './lib/check-targets.js';
+import { BATCH_ACTION_HINT, batchFailure, validateTargets } from './lib/check-targets.js';
 import { fillFailure } from './lib/form-actions.js';
 import { observePage, validateSnapshot } from './lib/observation.js';
-import { validateFormArgs, runChromeAct, actionInvalidatesRefs, historyEntry, inspectClickDestination, uploadToRef } from './lib/act.js';
+import { SelectRefusal, validateFormArgs, runChromeAct, actionInvalidatesRefs, historyEntry, inspectClickDestination, uploadToRef } from './lib/act.js';
 import { checkCdpMethod } from './lib/cdp-policy.js';
 import { boundJsonValue } from './lib/bound.js';
 import { createTabActionQueue, runTabActionSlot, isQueuedActionCurrent } from './lib/queue.js';
@@ -772,7 +772,7 @@ export function apply(ctx, config) {
           }
           if (batch && !error?.batch) throw batchFailure(error, batch);
           if (context?.completedFields && !error?.fields) throw fillFailure(error, context.completedFields);
-          if (context?.writeAttempted && error instanceof Error) {
+          if (context?.writeAttempted && error instanceof Error && !(error instanceof SelectRefusal)) {
             error.message += ' A write may have occurred. Re-observe the page, do not repeat the write.';
           }
           throw error;
@@ -990,19 +990,19 @@ export function apply(ctx, config) {
       if (exec.name === 'chrome_snapshot') validateSnapshot(args);
       if (exec.name === 'chrome_act') {
         if (args.action === 'batch') {
-          if (!DEFAULTS.experimentalBatch) throw new ChromeBridgeError('INVALID_ARGS', 'Batch is disabled. Use individual actions.');
+          if (!DEFAULTS.experimentalBatch) throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Batch is disabled. Use individual actions.');
           if (Object.keys(args).some(k => !['action', 'targets', 'tabId', 'observe'].includes(k))) {
-            throw new ChromeBridgeError('INVALID_ARGS', 'Batch accepts only targets, tabId and observe.');
+            throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. For batch supply only targets, tabId and observe.');
           }
           validateTargets(args.targets);
           // Bind the requested states before any tab lookup or policy I/O.
           args = { ...args, targets: args.targets.map(({ ref, checked }) => ({ ref, checked })) };
         } else if (args.targets !== undefined) {
-          throw new ChromeBridgeError('INVALID_ARGS', 'Only batch accepts targets.');
+          throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Only batch accepts targets. Omit targets for a single action.');
         }
         validateFormArgs(args);
         if (args.observe !== undefined && !['none', 'full', 'diff'].includes(args.observe)) {
-          throw new ChromeBridgeError('INVALID_ARGS', 'Unsupported observation mode.');
+          throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Set observe to none, full or diff.');
         }
       }
     } catch (error) {
@@ -1165,7 +1165,8 @@ export function apply(ctx, config) {
       : exec.name === 'chrome_act' && args.action === 'fill' ? args.fields.map(field => field.ref) : [args.ref];
     const denyMissingRef = async () => {
       await auditDeny(exec, origin, actionClass, 'STALE_REF');
-      return policyDeny('A ref is not in the current snapshot. Run chrome_snapshot again and use the new refs.', 'STALE_REF');
+      return policyDeny((exec.name === 'chrome_act' ? 'No write sent. ' : '') +
+        'A ref is not in the current snapshot. Run chrome_snapshot again and use the new refs.', 'STALE_REF');
     };
 
     if (highRiskCapability) {
@@ -1260,7 +1261,7 @@ export function apply(ctx, config) {
       } else if (usesRef) {
         if (refIds.some(id => typeof id !== 'string' || !id)) {
           await auditDeny(exec, origin, actionClass, 'INVALID_ARGS');
-          return policyDeny(`chrome_act ${action} requires a current snapshot ref.`, 'INVALID_ARGS');
+          return policyDeny(`No write sent. Run chrome_snapshot and use a current ref for ${action}.`, 'INVALID_ARGS');
         }
         if (!refIds.every(id => entry.refs?.has(id))) return denyMissingRef();
       }
@@ -1285,7 +1286,7 @@ export function apply(ctx, config) {
       if (!allowed()) {
         const reasonCode = origin && store.blockedSync(origin) ? 'POLICY_BLOCKED' : 'SITE_NOT_AUTHORIZED';
         await audit(exec, { origin, actionClass, decision: 'deny', reasonCode, autoDenied: true });
-        return policyDeny('No writes sent. Batch needs an existing site grant. Use individual actions.', reasonCode);
+        return policyDeny('No write sent. Batch needs an existing site grant. Use individual actions.', reasonCode);
       }
       context.batch = { items: refIds.map(() => ({status: 'unattempted', dispatched: false})) };
       context.batchArgs = args;
@@ -1295,7 +1296,7 @@ export function apply(ctx, config) {
         shouldRecord: () => binding.current() && binding.ownsVersion() && allowed() });
       if (!recorded) {
         await auditDeny(exec, origin, actionClass, 'ACTION_FAILED');
-        return policyDeny('Batch authorization could not be recorded. No writes sent.', 'ACTION_FAILED');
+        return policyDeny('No write sent. Batch authorization could not be recorded. Check site access before continuing.', 'ACTION_FAILED');
       }
     } else if (!historyAction || origin !== context.pageOrigin) {
       if (origin) origins.push(origin);
@@ -1480,7 +1481,8 @@ export function apply(ctx, config) {
       action: {
         type: 'string', required: true,
         enum: ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key', 'wait', ...(DEFAULTS.experimentalBatch ? ['batch'] : [])],
-        description: 'One input: type. Multiple plain inputs in one confirmed form: fill. Native dropdown: select. Linked ARIA combobox or listbox: choose. If unsure, inspect first.',
+        description: 'One input: type. Multiple plain inputs in one confirmed form: fill. Native dropdown: select. Linked ARIA combobox or listbox: choose. If unsure, inspect first.'
+          + (DEFAULTS.experimentalBatch ? BATCH_ACTION_HINT : ''),
       },
       observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Optional post-action snapshot. Default none.' },
       waitFor: { type: 'object', additionalProperties: false, description: 'After interaction wait for one condition. quiet and timeoutMs are milliseconds.',
@@ -1524,7 +1526,13 @@ export function apply(ctx, config) {
         if (value?.typed !== undefined) lines.push(`typed characters: ${value.typed}`);
         if (value?.button) lines.push(`button: ${value.button} × ${value.clickCount ?? 1}`);
         if (value?.pressedEnter) lines.push('Enter dispatched.');
-        if (value?.batch) lines.push(value.batch.items.map((item, i) => (i + 1) + ' ' + item.status).join(', '));
+        if (value?.batch) {
+          const { items } = value.batch;
+          lines.push(items.map((item, i) => (i + 1) + ' ' + item.status).join(', '));
+          if (value.ok && items.length === 2 && items.every(item => ['verified', 'skipped'].includes(item.status))) {
+            lines.push('Both targets matched the requested states on final readback.');
+          }
+        }
         if (value?.fields) lines.push(value.fields.map(f => f.ref + ' ' + f.status).join(', '));
         if (value?.settled) lines.push('Wait condition met.');
         if (value?.observation) {
@@ -1550,7 +1558,7 @@ export function apply(ctx, config) {
       const batchLoaderId = action === 'batch' && entry.loaderId;
       if (action === 'batch' || policy?.batchArgs) {
         if (action !== 'batch' || !DEFAULTS.experimentalBatch || !policy?.batchArgs || !policy.checkRef) {
-          throw new ChromeBridgeError('INVALID_ARGS', 'Batch needs a validated target pair.');
+          throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Check both batch targets with chrome_snapshot.');
         }
         args = policy.batchArgs;
       }
@@ -1611,6 +1619,8 @@ export function apply(ctx, config) {
             binding.check();
             throw error;
           } finally {
+            // Refresh and observation are independent reads after verification.
+            if (action === 'batch') delete policy.batchDeadline;
             if (mutating) {
               if (policy?.checkRef) invalidateRefSnapshot(entry, exec, policy.targetRef);
               else invalidateSnapshot(entry, exec, { mutation: true });

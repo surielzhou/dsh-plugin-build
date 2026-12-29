@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { summarizeDecisions } from '../evals/runner/decisions.mjs';
+import { compare } from '../evals/runner/form-report.mjs';
+import { overlayFor, schedule } from '../evals/runner/form-benchmark.mjs';
+import { sha256Hex } from '../evals/runner/util.mjs';
 
 const call = (seq, id, args, name = 'chrome_act') => ({
   type: 'tool/call', seq, time: seq * 100, data: { name, callId: id, arguments: JSON.stringify(args) },
@@ -84,9 +87,12 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.deepEqual(s.observe, { none: 2, diff: 1, full: 0, other: 0 });
   assert.deepEqual(s.observations, { explicit: 1, embedded: 1, explicitChars: 2, embeddedChars: 5,
     continued: 1, truncated: 1, retruncated: 1, full: 1, partial: 1, text: 0 });
-  assert.deepEqual(s.waits, { explicit: 2, embedded: 1, explicitMs: 300, embeddedMs: 100 });
+  assert.deepEqual(s.waits, { explicit: 2, embedded: 1, explicitMs: 300, embeddedMs: 100,
+    fixed: 1, condition: 1, fixedMs: 300, conditionMs: 100, fixedRequestedMs: 10,
+    timeouts: 1, fixedTimeouts: 1, conditionTimeouts: 0, embeddedTimeouts: 0 });
   assert.deepEqual(s.screenshots, { total: 2, viewport: 1, fullPage: 1, ms: 200,
-    state: 1, layout: 0, other: 0, unclassified: 1 });
+    state: 1, layout: 0, other: 0, unclassified: 1,
+    stateMs: 100, layoutMs: 0, otherMs: 0, unclassifiedMs: 100 });
   assert.equal(s.stepToReplyMs, null);
   assert.doesNotMatch(JSON.stringify(s), /private/);
   events[2].data.meta.characters = 100;
@@ -114,13 +120,13 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
     message(4, b), b, result(6, 'b', { meta: { batch: { items: [verified, skipped] } } }),
   ];
   const summarize = items => summarizeDecisions(events, { audit: [
-    { sessionId: 'root', callId: 'a', batch: { items } },
-    { sessionId: 'sibling', callId: 'a', batch: { items: [verified, verified] } },
+    { sessionId: 'root', callId: 'a', decision: 'error', batch: { items } },
+    { sessionId: 'sibling', callId: 'a', decision: 'error', batch: { items: [verified, verified] } },
   ] });
   const s = summarize([unknown, unattempted]);
   assert.deepEqual(s.gaps, []);
   assert.equal(s.chromeDecisions, 2);
-  assert.deepEqual(s.batch, { calls: 2, planned: 4, dispatched: 2, verified: 1, skipped: 1,
+  assert.deepEqual(s.batch, { calls: 2, preflightRejected: 0, planned: 4, dispatched: 2, verified: 1, skipped: 1,
     interrupted: 1, replanned: 1, failed: 0, unknown: 1, unattempted: 1 });
   const undone = summarize([{ status: 'failed', dispatched: true }, verified]);
   assert.equal(undone.batch.failed, 1);
@@ -128,8 +134,86 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.deepEqual(summarize([unattempted, verified]).gaps, ['invalid_batch_receipt']);
   assert.deepEqual(summarize([unknown]).gaps, ['incomplete_batch_receipt']);
   assert.deepEqual(summarizeDecisions(events).gaps, ['incomplete_batch_receipt']);
+  const progress = { sessionId:'root',callId:'a',decision:'progress',batch:{items:[verified,unattempted]} };
+  assert.deepEqual(summarizeDecisions(events,{audit:[progress]}).gaps,['incomplete_batch_receipt']);
   events.at(-1).data.meta.batch.items = [unknown, unattempted];
   assert.deepEqual(summarize([verified, skipped]).gaps, ['inconsistent_batch_success']);
+}
+
+// A preflight deny is affirmative evidence. Without it, losing a receipt
+// after dispatch must never be converted to an unattempted batch.
+{
+  const a = call(2, 'a', { action: 'batch', targets: [{ ref: 'e1' }, { ref: 'e2' }] });
+  const b = call(5, 'b', { action: 'click' });
+  for (const code of ['INVALID_ARGS','STALE_REF','SITE_NOT_AUTHORIZED']) {
+    const events = [{type:'session',id:'root'}, message(1,a), a, result(3,'a',{code}), message(4,b), b, result(6,'b')];
+    const deny = {sessionId:'root',callId:'a',tool:'chrome_act',actionClass:'act.batch',decision:'deny',reasonCode:code};
+    const s = summarizeDecisions(events, {audit:[deny]});
+    assert.deepEqual(s.gaps,[]);
+    assert.equal(s.chromeErrors,1);
+    assert.equal(s.batch.preflightRejected,1);
+    assert.equal(s.batch.interrupted,1);
+    assert.equal(s.batch.unattempted,2);
+    assert.equal(s.batch.dispatched,0);
+    assert.equal(s.batch.replanned,1);
+    for (const audit of [[], [{...deny,sessionId:'other'}], [{...deny,reasonCode:'OTHER'}],
+      [{...deny,decision:'error'}], [{...deny,decision:'allow'},deny], [deny,{...deny,decision:'progress'}]]) {
+      const lost = summarizeDecisions(events,{audit});
+      assert.ok(lost.gaps.includes('incomplete_batch_receipt'));
+      assert.equal(lost.batch.unattempted,0);
+    }
+  }
+}
+
+// Compare the same scenario with guidance as the only A/B difference.
+// Totals include failures. Missing duration samples must stay unknown.
+{
+  const a = call(3,'a',{action:'wait'});
+  const b = call(7,'b',{action:'wait',for:'needle',ms:1300});
+  const c = call(11,'c',{action:'key',waitFor:{text:'label'}});
+  const d = call(15,'d',{},'chrome_screenshot');
+  const e = call(19,'e',{},'chrome_snapshot');
+  const events = [start(2),message(2,a),a,result(4,'a'),start(6),message(6,b),b,result(8,'b',{code:'TIMEOUT'}),
+    start(10),message(10,c),c,result(12,'c',{code:'TIMEOUT'}),start(14),message(14,d),d,result(16,'d'),
+    start(18),message(18,e),e,result(20,'e',{text:'AX',meta:{characters:2,reads:{full:1,partial:0,text:0}}})];
+  const whole = summarizeDecisions(events, {screenshotPurposes:{15:'layout'}});
+  const phase = summarizeDecisions(events.slice(4));
+  const model = {provider:'test',model:'mock',reasoningEffort:'max'};
+  const results = schedule(['channels'],'AB',3).map(job => ({
+    ...job, sessionId:job.group+job.repeat, whole, phase, task:job.group, patch:sha256Hex(overlayFor(job.group)),
+    toolDefinition:'tools',toolSettings:'settings',comparisonSettings:'normalized',model,preset:'default',
+    systemPrompt:'system',timeoutMs:300000,fixture:'channels',auditDigest:'audit',
+    ok:true,outcome:'pass',timedOut:false,tokens:{total:50},e2eMs:1000,
+  }));
+  const report = rows => compare({results:rows}).comparisons[0];
+  const {groups:{A,B},comparable,twoRoundGate} = report(results);
+  assert.ok(comparable && A.clean && B.clean);
+  assert.equal(twoRoundGate,null);
+  assert.equal(B.whole.chromeDecisions,15);
+  assert.equal(B.phase.chromeDecisions,12);
+  assert.equal(B.whole.stepToReplyMs,375);
+  assert.equal(B.phase.chromeMs,1200);
+  assert.equal(B.whole.chromeTimeouts,6);
+  assert.equal(A.whole.waits.fixedRequestedMs,1500);
+  assert.equal(A.phase.waits.fixed,0);
+  assert.equal(A.phase.waits.conditionTimeouts,3);
+  assert.equal(A.phase.waits.embeddedTimeouts,3);
+  assert.equal(A.whole.screenshots.layoutMs,300);
+  assert.equal(A.phase.screenshots.unclassified,3);
+  assert.equal(A.phase.observations.explicitChars,6);
+  for (const patch of [{model:{...model,model:'other'}},{model:null},{preset:'another'},
+    {systemPrompt:'changed'},{toolDefinition:'changed'},{patch:'changed'},{task:'A'}]) {
+    const changed=report(results.map(r=>r.group==='B'?{...r,...patch}:r));
+    assert.ok(!changed.comparable && !changed.groups.A.clean && !changed.groups.B.clean);
+  }
+  assert.equal(report(results.slice(0,2)).groups.A.clean,false);
+  assert.equal(report(results.slice(0,4)).groups.B.clean,false);
+  const failed=report([{...results[0],whole:{...whole,stepToReplyMs:null},timedOut:true,ok:false,outcome:'fail'},...results.slice(1)]);
+  assert.equal(failed.groups.A.clean,false);
+  assert.equal(failed.groups.A.pass,2);
+  assert.equal(failed.groups.A.timedOut,1);
+  assert.equal(failed.groups.A.whole.chromeCalls,15);
+  assert.equal(failed.groups.A.whole.stepToReplyMs,null);
 }
 
 {

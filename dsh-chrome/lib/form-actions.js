@@ -358,11 +358,14 @@ export function fillFailure(error, results, refusal) {
   const summary = results.map(({ ref, status }) => ref + '=' + status).join(', ');
   // Describe only our local preflight decisions. Never interpolate a remote
   // exception or suggest another input after any write may have been sent.
-  const next = refusal === 'no-shared-form'
-    ? 'No write sent. fill requires one shared form. Refresh refs with chrome_snapshot and use type for a single editable input.'
-    : refusal === 'unsupported'
-      ? 'No write sent. fill requires distinct visible editable plain text fields in one form. Check the controls with chrome_snapshot.'
-      : 'Check the form before another write. Do not replay the fill.';
+  let next = 'Check the form before another write. Do not replay the fill.';
+  if (results.every(item => item.status === 'unattempted')) {
+    next = refusal === 'no-shared-form'
+      ? 'No write sent. fill requires one shared form. Refresh refs with chrome_snapshot and use type for a single editable input.'
+      : refusal === 'unsupported'
+        ? 'No write sent. fill requires distinct visible editable plain text fields in one form. Check the controls with chrome_snapshot.'
+        : 'No write sent. Could not prepare the form. Refresh refs with chrome_snapshot and check the fields.';
+  }
   const failure = new ChromeBridgeError(error.code ?? 'ACTION_FAILED',
     `fill stopped. ${summary}. ${next}`,
     { cause: error, hint: error.hint, retryable: error.retryable });

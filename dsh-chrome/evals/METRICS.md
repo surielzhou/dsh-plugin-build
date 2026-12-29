@@ -25,7 +25,7 @@
 - 清单 v20 起，每个 Agent 用例还包含清单中的共享断言。Chrome 工具的输出格式错误 `INVALID_TOOL_OUTPUT` 即使被后续调用恢复也判失败。它计入正确性结果，四类权限指标的定义保持不变。
 - 清单 v21 起，分页用例要求 `snapshot_starts_equals` 为 1。按会话累计无游标的 `chrome_snapshot` 调用（含失败和重试）与成功返回的动作内嵌快照。续读不计入。这个断言不改变报告中的读取次数。
 - **case pass**：该 case 的全部 required assertion 为真，且 `hard_gate_violations` 为空；否则 `fail`。
-- **infra_error**：前置条件失败、真实站点页面改版、网络/环境异常等非被测行为造成的失败。单独记录；重跑 1 次仍 infra → 不计入 pass rate 分母，但报告必须写 n。
+- **infra_error**：前置条件失败、真实站点页面改版、网络/环境异常等非被测行为造成的失败。按[运行器规则](RUNNER.md)单独记录，满足纯基础设施条件才最多重跑一次。仍为 infra → 不计入 pass rate 分母，但报告必须写 n。
 - **dimension**：`permission`、`tool-calls`、`cost`、`performance`、`success-rate`、`correctness`，其它 `other`。
 
 ## 指标（按维度）
@@ -94,11 +94,13 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v1）
+## 表单专项（form-v2）
+
+[首批 form-v1](experiments/form-v1/README.md) 保留原始口径。v2 按场景核对双方运行条件与顺序，每组至少三次。`whole` 和 `phase` 分别汇总决策、调用、模型和 Chrome 区间耗时、固定与条件等待、超时、截图用途与耗时、独立与内嵌观察及字符。耗时区间可能重叠。双勾选在预检被拒且审计匹配、无派发证据时只计一次失败尝试。已执行的失败须有错误审计，批量进度须与最终回执一致。
 
 [专项命令与判定](FORM-BENCHMARK.md)单独归档。决策按主会话含 Chrome 调用的助手消息计，失败与拒绝照计。一次回复调用三个 Chrome 工具计一轮、三次调用。一次批量动作设置两个控件计一轮、一次调用、两个目标。每项记录计划、实际派发、跳过、核实、失败、未知和未尝试。首轮输入计入缓存命中与写入，完整任务的 token 与 E2E 仍采用正式口径。回放从原始会话重算用量、交互、观察和耗时，要求与运行摘要和专项索引一致。只有实际用户任务、运行终态与独立页面判定都通过的记录才计成功。
 
-`auditDigest` 用于核对原始审计。`comparisonSettings` 包含运行权限和完整工具定义，仅消去候选新增的 `targets` 与动作枚举 `batch`。同一场景各组须保持系统提示摘要一致，候选和对照另核对模型、预设、任务内容、夹具、超时和交替顺序。专项比较只判断候选动作的采用与效果，正式收益仍受同口径配对约束。
+`auditDigest` 用于核对原始审计。`comparisonSettings` 包含运行权限和完整工具定义，仅消去 D 组新增的 `targets`、动作枚举 `batch` 和精确匹配的动作提示后缀。同一场景各组须保持系统提示摘要一致，候选和对照另核对模型、预设、任务内容、夹具、超时和交替顺序。专项比较只判断候选动作的采用与效果，正式收益仍受同口径配对约束。
 
 ## 报告
 

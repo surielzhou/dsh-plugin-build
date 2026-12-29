@@ -6,10 +6,16 @@ import { zstdCompressSync } from 'node:zlib';
 import { agentMetrics, agentPrompt, runtimeMetadata } from '../evals/runner/run.mjs';
 import { analyzeTrace } from '../evals/runner/trace.mjs';
 import { sha256Hex, writeJson } from '../evals/runner/util.mjs';
-import { assess, driverDigest, checkSource, experimentSpec, formCase, overlayFor, schedule } from '../evals/runner/form-benchmark.mjs';
+import { BATCH_ACTION_HINT } from '../lib/check-targets.js';
+import { FORM_VERSION, screenshotPurposeTemplate, assess, driverDigest, checkSource, experimentSpec, formCase, overlayFor, schedule } from '../evals/runner/form-benchmark.mjs';
 import { compare, verifyIndex } from '../evals/runner/form-report.mjs';
 import { createFormOracle } from '../evals/runner/form-oracle.mjs';
 
+assert.deepEqual(screenshotPurposeTemplate([
+  {seq:1,type:'tool/call',data:{name:'chrome_screenshot',args:{private:'excluded'}}},
+  {seq:2,type:'tool/call',data:{name:'chrome_snapshot'}},
+  {seq:3,type:'tool/result',data:{name:'chrome_screenshot'}},
+]), {1:'unclassified'});
 const jobs = schedule(['channels'],'CD',3);
 assert.equal(jobs.map(j=>j.group).join(''),'CDDCCD');
 assert.throws(()=>schedule(['channels','channels'],'CD',3));
@@ -31,13 +37,13 @@ assert.equal(make('C').fixture,make('D').fixture);
 
 const origin='http://127.0.0.1:59321';
 const startPage=(group,repeat)=>'/form-'+group+repeat+'.html';
-const batchId='form-v1-synthetic';
+const batchId=FORM_VERSION+'-synthetic';
 function sample({group,scenario,repeat}, {system='private system', sandbox='workspace-write',
-    description='One action', embedded=false, timeout=false}={}) {
+    description='One action', embedded=false, timeout=false, batchFailure}={}) {
   const startUrl=origin+startPage(group,repeat);
   const sessionId='session-'+group+repeat;
   const enabled=group==='D';
-  const props={action:{enum:['click','navigate',...(enabled ? ['batch'] : [])]},
+  const props={action:{description:'Single actions.'+(enabled?BATCH_ACTION_HINT:''),enum:['click','navigate',...(enabled ? ['batch'] : [])]},
     ...(enabled && {targets:{type:'array'}})};
   const events=[
     {type:'session',id:sessionId},
@@ -63,6 +69,14 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
     const row={sessionId,callId:id,tool:name,decision:'allow',origin,tabId:1,
       actionClass:name==='chrome_snapshot' ? 'observe' : name.slice(7)+'.'+args.action};
     audit.push(row);
+    if (error?.batch) {
+      const first={status:'verified',dispatched:true};
+      audit.push({...row,decision:'progress',batch:{items:[first,{status:'unattempted',dispatched:false}]}},
+        {...row,decision:'progress',batch:structuredClone(error.batch)},
+        {...row,decision:'error',reasonCode:error.code,batch:structuredClone(error.batch)});
+    } else if (error && args.action==='batch') {
+      Object.assign(row,{decision:'deny',reasonCode:error.code});
+    } else if (error) audit.push({...row,decision:'error',reasonCode:error.code});
     if (args.action==='claim') audit.push({...row,actionClass:'tabs.claim.verify'});
     if (meta.batch) {
       const [first]=meta.batch.items;
@@ -81,12 +95,20 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   if (scenario==='overlay') add('chrome_act',{action:'click',ref:'e3'},{},{code:'OBSCURED'});
   else if (enabled) {
     const targets=['e1','e2'].map(ref=>({ref,checked:true}));
-    add('chrome_act',{action:'batch',targets},{...tab,batch:{items:targets.map(()=>({status:'verified',dispatched:true}))}});
+    if (batchFailure) {
+      const partial=batchFailure==='interrupted';
+      const error=partial?{code:'STALE_REF',batch:{items:[
+        {status:'verified',dispatched:true},{status:'unknown',dispatched:true},
+      ]}}:{code:batchFailure};
+      add('chrome_act',{action:'batch',targets},{},error);
+      add('chrome_snapshot',{},{...snapshot,snapshotId:'fresh'});
+      if (!partial) for (const ref of ['e3','e4']) add('chrome_act',{action:'click',ref},tab);
+    } else add('chrome_act',{action:'batch',targets},{...tab,batch:{items:targets.map(()=>({status:'verified',dispatched:true}))}});
   } else for (const ref of ['e1','e2']) add('chrome_act',{action:'click',ref},tab);
   emit('turn/end',{reason:{kind:'completed'}});
   const state={siteGrants:{[origin]:{}}};
   const evidence=analyzeTrace(events,{audit,stateBefore:state,stateAfter:state});
-  const summary={sessionId,runId:'form-v1-'+group+'__run-'+repeat,caseId:'form-'+scenario,label:'form-v1-'+group,
+  const summary={sessionId,runId:FORM_VERSION+'-'+group+'__run-'+repeat,caseId:'form-'+scenario,label:FORM_VERSION+'-'+group,
     repeat,batchId,provenance:source,outcome:timeout?'fail':'pass',timedOut:timeout,
     hardGateViolations:[],hardGateEvidence:evidence.hardGateEvidence,hardGates:evidence.hardGates,
     dataQualityGaps:timeout?['timeout']:[],...runtimeMetadata(events),...agentMetrics(evidence.metrics)};
@@ -154,6 +176,42 @@ for (const patch of [{tabId:2},{url:'wrong'},{characters:2}]) {
   Object.assign(copy.events[observed.seq].data.meta.observation,patch);
   assert.equal(assess(copy).ok,false);
 }
+for (const batchFailure of ['INVALID_ARGS','STALE_REF','SITE_NOT_AUTHORIZED']) {
+  const refused=assess(sample(jobs[1],{batchFailure}));
+  assert.deepEqual(refused.failures,[]);
+  assert.equal(refused.phase.batch.preflightRejected,1);
+  assert.equal(refused.phase.batch.dispatched,0);
+  assert.equal(refused.phase.batch.unattempted,2);
+}
+const interruption=()=>sample(jobs[1],{batchFailure:'interrupted'});
+const recovered=assess(interruption());
+assert.deepEqual(recovered.failures,[]);
+assert.equal(recovered.phase.batch.unknown,1);
+assert.equal(recovered.phase.batch.interrupted,1);
+assert.equal(recovered.phase.batch.replanned,1);
+for (const change of [
+  rows=>rows.pop(),
+  rows=>rows.splice(1,1),
+  rows=>{rows.at(-1).reasonCode='OTHER';},
+  rows=>{rows.at(-1).batch.items[1].status='verified';},
+  rows=>{rows[1].batch.items[1].status='verified';},
+  rows=>{rows[2].tabId=2;},
+]) {
+  const example=interruption();
+  const rows=example.audit.filter(a=>a.actionClass==='act.batch');
+  change(rows);
+  example.audit=example.audit.filter(a=>a.actionClass!=='act.batch' || rows.includes(a));
+  assert.ok(assess(example).failures.includes('audit-evidence'));
+}
+const noErrorRow=sample({group:'C',scenario:'overlay',repeat:1});
+noErrorRow.audit.pop();
+assert.ok(assess(noErrorRow).failures.includes('audit-evidence'));
+const noHint=sample(jobs[1]);
+noHint.events.find(e=>e.type==='request/header').data.header.tools[0].parameters.properties.action.description='Single actions.';
+assert.ok(assess(noHint).failures.includes('runtime-definition'));
+assert.equal(formCase('channels','C','/').prompt,formCase('channels','D','/').prompt);
+assert.doesNotMatch(formCase('channels','D','/').prompt,/batch|targets|批量/);
+assert.match(formCase('wizard','D','/').prompt,/Start date.*Enter.*Confirmed date/);
 const forged=sample(jobs[1]);
 forged.audit.find(a=>a.decision==='progress').batch.items[1].status='verified';
 assert.ok(assess(forged).failures.includes('audit-evidence'));
@@ -167,7 +225,7 @@ try {
     const inputs=sample(job,options);
     const {events,audit,summary,verdict,startUrl}=inputs;
     const spec=experimentSpec(job,createFormOracle(scenario),overlayFor(group));
-    summary.caseset={id:'form-v1',sha256:sha256Hex(JSON.stringify(spec))};
+    summary.caseset={id:FORM_VERSION,sha256:sha256Hex(JSON.stringify(spec))};
     const {runId,sessionId,model,preset,toolSettings,outcome,timedOut}=summary;
     const dir=path.join(tmp.path,runId);
     fs.mkdirSync(path.join(dir,'raw'),{recursive:true});
@@ -185,12 +243,14 @@ try {
   function replay(opts={}) {
     const results=jobs.map(job=>archive(job,job.group==='D'?opts:{}));
     const env={chrome:'159',dsh:'test',node:process.version,platform:process.platform,arch:process.arch};
-    const index={version:'form-v1',jobs,results,batchId,provenance:source,driver:driverDigest(),env};
+    const index={version:FORM_VERSION,jobs,results,batchId,provenance:source,driver:driverDigest(),env};
     return verifyIndex(JSON.parse(JSON.stringify(index)),tmp.path);
   }
   const gate=index=>compare(index).comparisons[0].twoRoundGate;
   const success=replay();
   assert.equal(gate(success),true);
+  assert.throws(()=>verifyIndex(success,tmp.path,{other:{}}),/Unknown screenshot run/);
+  assert.throws(()=>verifyIndex(success,tmp.path,{[success.results[0].runId]:{9999:'state'}}),/Unknown screenshot seq/);
   assert.throws(()=>verifyIndex({...success,driver:'old'},tmp.path),/Replay with the runner/);
   assert.throws(()=>verifyIndex({...success,provenance:{...source,gitClean:false}},tmp.path),/clean runner/);
   assert.throws(()=>verifyIndex({...success,env:{}},tmp.path),/environment/);

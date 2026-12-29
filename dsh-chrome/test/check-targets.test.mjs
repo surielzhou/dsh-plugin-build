@@ -9,7 +9,7 @@ for (const invalid of [
   ...[null, {}, { ref: 'e3' }, { ref: 'b', checked: true }, { ref: 'e3', checked: 1 },
     { ...targets[1], action: 'click' }].map(second => [targets[0], second]),
 ]) {
-  assert.throws(() => validateTargets(invalid), { code: 'INVALID_ARGS' });
+  assert.throws(() => validateTargets(invalid), { code: 'INVALID_ARGS', message: /No write sent.*ref/ });
 }
 
 // Exercise the actual CDP declarations against pinned objects. The click
@@ -88,6 +88,13 @@ async function stopped(p, code, expected, options) {
     assert.deepEqual(error.batch, { items: expected });
     assert.equal(error.retryable, false);
     assert.doesNotMatch(error.message, /private/);
+    if (expected.some(i => i.dispatched || i.status === 'unknown')) {
+      assert.doesNotMatch(error.message, /No write sent/);
+      assert.match(error.message, /Do not replay/);
+    } else {
+      assert.match(error.message, /No write sent.*chrome_snapshot/);
+      assert.doesNotMatch(error.message, /Do not replay/);
+    }
     return true;
   });
   assert.deepEqual(p.presses, expected.flatMap((result, i) => result.dispatched ? [i] : []));

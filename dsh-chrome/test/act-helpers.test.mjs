@@ -245,6 +245,16 @@ function formPage() {
 }
 {
   const { act, objects, events, Select } = formPage();
+  await assert.rejects(act({ action: 'select', ref: 'e1', values: ['private-value'] }), {
+    code: 'ACTION_FAILED', message: /No write sent.*native select.*chrome_snapshot/,
+  });
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e99', text: 'private-value' }] }), error => {
+    assert.equal(error.code, 'STALE_REF');
+    assert.deepEqual(error.fields, [{ ref: 'e99', status: 'unattempted' }]);
+    assert.match(error.message, /No write sent.*chrome_snapshot/);
+    assert.doesNotMatch(error.message, /private-value|Do not replay/);
+    return true;
+  });
   const control = new Select();
   objects.set('1', control);
   await assert.rejects(act({ action: 'choose', ref: 'e1', option: 'Blue' }), {
@@ -252,7 +262,7 @@ function formPage() {
   });
   await assert.rejects(act({ action: 'select', ref: 'e1', values: ['private-value'] }), error => {
     assert.equal(error.code, 'ACTION_FAILED');
-    assert.match(error.message, /Option not found/);
+    assert.match(error.message, /No write sent.*Option not found.*chrome_snapshot/);
     assert.doesNotMatch(error.message, /private-value/);
     return true;
   });
