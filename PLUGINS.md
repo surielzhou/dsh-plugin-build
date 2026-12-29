@@ -20,7 +20,7 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
-- **当前进度**　[dsh 在 `ce854ea` 的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过 [58/58](dsh-chrome/evals/reports/baseline-v21.md)。#95 已通过 [L1 13/13](dsh-chrome/evals/reports/smoke-followup-v21-l1.md)。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 通过 [v24 L1 18/18](dsh-chrome/evals/reports/smoke-form-v24-l1.md) 和隔离 Chrome 脚本对照。
+- **当前进度**　[dsh 在 `ce854ea` 的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过 [58/58](dsh-chrome/evals/reports/baseline-v21.md)。#95 已通过 [L1 13/13](dsh-chrome/evals/reports/smoke-followup-v21-l1.md)。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 通过 [v25 L1 18/18](dsh-chrome/evals/reports/smoke-form-v25-l1.md) 和隔离 Chrome 脚本对照。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
 - **下一步**　dsh 在 `345eebd` 上按[核对表](dsh-chrome/evals/REVIEW-WAVE-5.md)复测 #95，Gemini 独立评审。新候选独立复测表单 A/B、C/D 与 [v25 清单](dsh-chrome/evals/casesets/v25.json)，再决定混合字段范围。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)

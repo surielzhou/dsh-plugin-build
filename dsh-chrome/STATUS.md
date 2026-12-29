@@ -148,6 +148,8 @@
 
 ### #97 专项回放复核（2026-12-29）
 
+- 干净提交 [`11ed235`](https://github.com/surielzhou/dsh-plugin-build/commit/11ed235d039b627fc6fb9f08226a12c764e54b02) 执行 `node evals/runner/run.mjs --caseset v25 --only-bucket l1_script --label smoke-form-v25-l1`，18/18 通过。[Markdown](evals/reports/smoke-form-v25-l1.md) · [JSON](evals/reports/smoke-form-v25-l1.json) · 批次 `smoke-form-v25-l1__2026-12-29T15-56-41-223Z__69993` · 清单 SHA-256 `a7323de1ebc8d328ba29ae54a55b39c0cef0dbb6760fb2818fc862e5ce756bf8`。脚本不启动真实模型。安装版 DSH 0.4.0-rc.1 内置 Node v24.22.3 也通过专项脚本与清单校验。未改 profile。
+- `form-benchmark.mjs --plan` 生成 A/B、C/D 各 36 次的计划，驱动指纹 `f749fb51794ad3fe443f9560a2f603e5c74194a81c742030ff20ef7b17930158`。`node test/replay.mjs` 校验 33 份 schema 1 报告，拒绝两份旧格式。`replay.mjs --label baseline-v21` 回放 45 个 Agent 会话、165 条断言均一致，决策摘要与归档逐字节相同。
 - 新增回归前，`node test/form-benchmark.test.mjs` 证实实际用户任务多出指导或页面保存计数不符仍可被判成功。修正后同一脚本通过，含交替 C/D 六次压缩会话、缺终态、替换提示、伪造用量、错误保存计数、缺环境、裁剪批次和顺序不符等检查。`node test/form-oracle.test.mjs`、`node test/decisions.test.mjs` 和 `node test/release-check.test.mjs` 均通过。
 - `node evals/runner/run.mjs --validate --caseset v25` 校验 33 条。用 baseline-v21 的 21 个正向会话只读核对采集格式，指标与终态无差异，全部因任务和页面不符被排除在表单专项外。尚无真实专项结果。预检加载版本仍为 `a35c1e3`，#95 的清单 v21 和待测提交不变。
 
