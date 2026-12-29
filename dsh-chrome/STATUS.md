@@ -10,7 +10,7 @@
 
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 继续使用 `fix/dsh-chrome-wave-5-followup`。[dsh 第十六轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 在 `ce854ea` 通过 [baseline-v21](evals/reports/baseline-v21.md) 58/58，已关闭 #92–#94。
 - [#95](https://github.com/surielzhou/dsh-plugin-build/issues/95) 处于 `Testing`。待测提交为 `345eebd`，使用 [v21 清单](evals/casesets/v21.json)，待 dsh 以 `baseline-v22` 复测和 Gemini 独立评审。
-- `feat/dsh-chrome-form-benchmark` 进入 `Testing`，依赖 #42 的表单接口，未更改待测分支。[#97 专项](evals/FORM-BENCHMARK.md)与 #96 工具选择已接入。`experimentalBatch` 双勾选仅用于隔离试验，默认不开放。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98)（`feat/dsh-chrome-form-benchmark`）进入 `Testing`，依赖 #42 的表单接口，未更改待测分支。[#97 专项](evals/FORM-BENCHMARK.md)与 #96 工具选择已接入。`experimentalBatch` 双勾选仅用于隔离试验，默认不开放。
 - [开发计划](docs/research/batch-execution-plan.md)的 P4 以真实双勾选对照为前提。当前混合页只测单步。P5 维持关闭策略，待正式复测及独立评审。
 
 ## 历史进展
@@ -146,6 +146,7 @@
 
 ### 同组双勾选与专项回放（2026-12-29）
 
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的运行时代码与专项驱动在 [`505d10d`](https://github.com/surielzhou/dsh-plugin-build/commit/505d10d3b8616824e51af8639069c9e464227e86) 冻结。Node v24.24.0 在干净检出重跑 `node evals/runner/run.mjs --caseset v23 --only-bucket l1_script --label smoke-form-v23-l1`，17/17 通过。[Markdown](evals/reports/smoke-form-v23-l1.md) · [JSON](evals/reports/smoke-form-v23-l1.json) · 批次 `smoke-form-v23-l1__2026-12-29T15-37-55-803Z__64935` · SHA-256 `0c1ae03e749df34810531b56e5673c0c061c2ff424e0e736c213db782adf217d`。本批模型未运行，实际插件预检为 `a35c1e3`，未匹配工作树，正式 Agent 证据待补。`node test/replay.mjs` 验证 31 份 schema 1 报告并按预期拒绝两份旧格式。
 - `node evals/runner/run.mjs --validate --caseset v23` 校验 32 条。`--only-bucket l1_script --label smoke-form-v23-dev` 开发树通过 17/17。`node test/form-benchmark.test.mjs` 覆盖六次合成交替运行和缺审计、篡改进度、提示漂移、配置变化、驱动及任务不符时的拒绝。`node evals/runner/replay.mjs --label baseline-v21 --runs "$ORIGINAL_RUNS"` 回放 45 个 Agent 会话和 165 条原断言，零失败，原报告一致。离线不能独立比对 profile 授权状态。
 - `node test/form-e2e.mjs --oracle` 验证 7 个正例和 2 个错误保存反例。`--batch --pairs=3` 双勾选从三次工具调用减到两次，四步向导从 13 次到 12 次，脚本耗时中位数 3464 → 2977 ms，6 次字段均一致且仅一次本地保存。[分组数据和命令](evals/FORM-BENCHMARK.md)。原 `--pairs=1` 路径和新增的 #96 派发前拒绝均通过。
 - 安装版 `0.4.0-rc.1` 的工具 DSL 拒绝 `minItems`。已改由 Host 预检精确数量。`test/host-actions.test.mjs --installed-dsh` 通过加载和工具契约检查，使用临时目录和模拟桥。未安装到真实 profile，未验证人工授权或生产页面，也未宣称模型提速。
