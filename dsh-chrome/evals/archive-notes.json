@@ -79,5 +79,11 @@
       "baseline-v20__2026-12-28T17-17-43-301Z__41635"
     ],
     "note": "dsh 在 92f6697 上以清单 v19 实测 55/55。42 个 Agent 会话没有成功续读（#93）。example-domain r2 的 claim 返回 INVALID_TOOL_OUTPUT，模型改用 create 完成了任务（#94）。保留原判分，该批次未验证修复。"
+  },
+  {
+    "batchIds": [
+      "baseline-v21__2026-12-29T00-35-47-325Z__84572"
+    ],
+    "note": "dsh 在 ce854ea 上按清单 v20 实测 58/58。认领与续读任务三次都读完两页，45 个 Agent 会话均无 Chrome INVALID_TOOL_OUTPUT。包含新任务及共享断言，与 baseline-v20 的清单不同，不作成本配对。"
   }
 ]

@@ -148,6 +148,21 @@ function compareArchive(report, summaries) {
     'hardGates', 'hardGateViolationRuns', 'aggregate', 'dataQualityGaps']);
 }
 
+// Only offline replay may use an earlier definition. Never substitute a
+// changed file of the same version or bypass the original manifest hash.
+function replayDefinition(entry) {
+  const dir = path.join(casesDir, checkedId(entry.id));
+  let raw = fs.readFileSync(path.join(dir, 'case.json'));
+  if (Number.isSafeInteger(entry.version) && entry.version < JSON.parse(raw).version) {
+    const archived = path.join(dir, 'case.v' + entry.version + '.json');
+    if (fs.existsSync(archived)) raw = fs.readFileSync(archived);
+  }
+  requireMatch('Agent case hash', sha256Hex(raw), entry.sha256);
+  const definition = JSON.parse(raw);
+  checkFields('Agent case.', definition, entry, ['id', 'version', 'kind', 'bucket']);
+  return definition;
+}
+
 function replay(report, runs) {
   if (!/^v\d+$/.test(report.caseset?.id)) throw new ReplayError('Unsupported archive: missing or invalid caseset');
   if (report.aggregate?.paired?.baselineLabel) throw new ReplayError('Use an unpaired single-batch report');
@@ -178,9 +193,7 @@ function replay(report, runs) {
       const entry = cases.get(run.caseId);
       checkSource(report, run, summary, metadata, entry);
       if (run.kind === 'agent') {
-        const definition = fs.readFileSync(path.join(casesDir, checkedId(run.caseId), 'case.json'));
-        requireMatch('Agent case hash', sha256Hex(definition), entry.sha256);
-        const result = replayAgent(summary, metadata, dir, JSON.parse(definition), manifest.agentAssertions);
+        const result = replayAgent(summary, metadata, dir, replayDefinition(entry), manifest.agentAssertions);
         totals.agents++;
         totals.assertions += result.assertions;
         totals.failedAssertions += result.failures;

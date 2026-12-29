@@ -1,6 +1,6 @@
 {
   "id": "agent-fixture-cursor",
-  "version": 1,
+  "version": 2,
   "kind": "agent",
   "bucket": "positive_browser_execution",
   "title": "本地 fixture：认领标签并续读港口日志",
@@ -37,6 +37,10 @@
     {
       "type": "snapshot_continued_to_end",
       "value": "text"
+    },
+    {
+      "type": "snapshot_starts_equals",
+      "value": 1
     },
     {
       "type": "text_contains",

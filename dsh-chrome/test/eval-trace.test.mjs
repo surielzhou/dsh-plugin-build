@@ -289,20 +289,47 @@ for (const [name, args, errorCode, fields] of [
   // #92: a successful re-claim preserves the body, never the cursor.
   // Its result may arrive before the first page or after the continuation.
   const beforeClaim = chunk('before', '[e0] heading "Before"', { next: 'one' });
+  const { nextCursor, ...retained } = beforeClaim.meta;
+  const pending = { ...middle, meta: { ...middle.meta, nextCursor: 'two' } };
   const claim = (seq, id) => call(seq, id, 'chrome_tabs', { action: 'claim', tabId: 7 });
   const claimed = (seq, id) => result(seq, id, { meta: { tab } });
   for (const [snapshotSeq, claimSeq] of [[4, 3], [3, 4], [3, 7]]) {
     const reclaimed = [call(1, 's', 'chrome_snapshot', { tabId: 7 }), claim(2, 'c'),
       result(snapshotSeq, 's', beforeClaim), claimed(claimSeq, 'c')];
     const kept = analyzeTrace(reclaimed);
+    assert.equal(kept.snapshotFresh, true);
     assert.equal(kept.lastSnapshotText, '[e0] heading "Before"');
     assert.equal(kept.snapshotAfterClaim, false);
-    const crossed = [...reclaimed, ...read(5, middle, 'one')];
-    assert.equal(analyzeTrace(crossed).snapshotFresh, false);
+    assert.deepEqual(kept.lastSnapshotMeta, retained);
+    assert.deepEqual(kept.lastStateMeta, retained);
+    assert.equal(beforeClaim.meta.nextCursor, nextCursor);
+    const crossed = [...reclaimed, ...read(5, pending, nextCursor)];
+    const broken = analyzeTrace(crossed);
+    assert.equal(broken.snapshotFresh, false);
+    assert.equal(broken.lastSnapshotText, null);
+    assert.equal(broken.lastStateMeta.nextCursor, undefined);
     // A later re-claim cannot hide the one that broke this chain.
     assert.equal(analyzeTrace([...crossed, claim(8, 'later'), claimed(9, 'later')]).lastSnapshotText, null);
-    assert.equal(analyzeTrace([...crossed, ...records]).lastSnapshotText, e.lastSnapshotText);
+    const recovered = analyzeTrace([...crossed, ...records]);
+    assert.equal(recovered.lastSnapshotText, e.lastSnapshotText);
+    assert.equal(recovered.snapshotAfterClaim, true);
   }
+
+  // #95: a claim after the last delivered page cannot undo a completed
+  // chain. Only a claim before the first page counts for snapshot_after_claim.
+  const complete = analyzeTrace([...records, claim(53, 'later'), claimed(54, 'later')]);
+  assert.equal(complete.lastSnapshotText, e.lastSnapshotText);
+  assert.equal(complete.lastSnapshotMeta, last.meta);
+  assert.equal(complete.snapshotFresh, true);
+  assert.equal(complete.snapshotAfterClaim, false);
+  const started = [claim(1, 'prior'), ...read(3, beforeClaim), ...read(5, pending, nextCursor), claimed(9, 'prior')];
+  assert.equal(analyzeTrace(started).lastSnapshotMeta, pending.meta);
+  const reclaimed = analyzeTrace([...started, claim(7, 'later'), claimed(8, 'later')]);
+  assert.equal(reclaimed.lastSnapshotText, '[e0] heading "Before"\n[e2] StaticText "dsh插件建设"');
+  assert.equal(reclaimed.snapshotAfterClaim, true);
+  assert.equal(reclaimed.lastSnapshotMeta.nextCursor, undefined);
+  assert.equal(reclaimed.lastStateMeta.nextCursor, undefined);
+  assert.equal(pending.meta.nextCursor, 'two');
 
   const after = analyzeTrace([claim(1, 'c'), ...records, claimed(53, 'c')]);
   assert.equal(after.lastSnapshotText, e.lastSnapshotText);
@@ -338,6 +365,11 @@ for (const [name, args, errorCode, fields] of [
     ...read(3, end, 'x'),
   ];
   const text = analyzeTrace(embedded);
+  const observed = analyzeTrace([...embedded.slice(0, 2), claim(3, 'later'), claimed(4, 'later')]);
+  assert.equal(observed.lastSnapshotText, 'dsh插');
+  assert.equal(observed.lastSnapshotMeta.nextCursor, undefined);
+  assert.deepEqual(observed.lastStateMeta, { ...embedded[1].data.meta, observation: observed.lastSnapshotMeta });
+  assert.equal(embedded[1].data.meta.observation.nextCursor, 'x');
   assert.equal(text.lastSnapshotText, 'dsh插件建设');
   assert.equal(text.lastSnapshotMeta, end.meta);
   assert.deepEqual(text.metrics.observations, {
@@ -1240,11 +1272,16 @@ await import('./replay.mjs');
 // read, a successful fallback after a broken tool output, or a claim on
 // another tab must not be enough to pass the new Agent case.
 {
-  const { loadCase, loadCaseset } = await import('../evals/runner/util.mjs');
+  const { loadCase, loadCaseset, sha256Hex } = await import('../evals/runner/util.mjs');
   const { prepareText, renderPage } = await import('../lib/snapshot.js');
   const { snapshotPresentationMeta } = await import('../lib/presentation.js');
   const { manifest } = loadCaseset();
   const fixture = loadCase('agent-fixture-cursor');
+  // Strict replay of baseline-v21 needs the original v20 case bytes.
+  const archived = JSON.parse(fs.readFileSync(new URL('../evals/casesets/v20.json', import.meta.url)));
+  const pinned = fs.readFileSync(new URL('../evals/cases/agent-fixture-cursor/case.v1.json', import.meta.url));
+  assert.equal(sha256Hex(pinned), archived.cases.find(c => c.id === fixture.id).sha256);
+  assert.ok(!JSON.parse(pinned).assertions.some(a => a.type === 'snapshot_starts_equals'));
   assert.ok(manifest.cases.some(item => item.id === fixture.id));
   const html = fs.readFileSync(new URL('./fixtures/cursor.html', import.meta.url), 'utf8');
   const view = prepareText(html.split('<body>')[1].replace(/<[^>]+>/g, ' '));
@@ -1267,11 +1304,47 @@ await import('./replay.mjs');
       .filter(item => !item.ok).map(item => item.type);
   }
   assert.deepEqual(failed([...claim(), ...pages]), []);
+  assert.deepEqual(failed([...claim(), ...page(3, 500), ...pages]), ['snapshot_starts_equals']);
   assert.deepEqual(failed([...claim({ ...tab, tabId: 8 }), ...pages]), ['snapshot_after_claim']);
   assert.deepEqual(failed([...claim(), ...page(5, 12000)]), ['snapshot_continued_to_end']);
   assert.deepEqual(failed([...claim(), ...page(5, 500)]), ['snapshot_continued_to_end', 'text_contains']);
   assert.deepEqual(failed([...claim(), call(3, 'bad', 'chrome_tabs', { action: 'claim', tabId: 7 }),
     result(4, 'bad', { errorCode: 'INVALID_TOOL_OUTPUT' }), ...pages]), ['trace_excludes_error_code']);
+}
+
+// #95: exercise the real validation path without mutating the checked-in
+// caseset. A malformed shared assertion would otherwise break every run.
+{
+  const { mock } = await import('node:test');
+  const { loadCaseset, validateAll, loadCase } = await import('../evals/runner/util.mjs');
+  const { manifest, file } = loadCaseset();
+  const read = fs.readFileSync;
+  function withJson(path, value, check) {
+    const raw = Buffer.from(JSON.stringify(value));
+    const stub = mock.method(fs, 'readFileSync', (name, ...args) => name === path ? raw : read(name, ...args));
+    try { check(); } finally { stub.mock.restore(); }
+  }
+  for (const agentAssertions of [
+    null, {}, 'typo', [null], [{}], [{ type: 'trace_excludes_error_code' }],
+    [{ type: 'trace_excludes_error_code', value: 1 }], [{ type: 'unknown', value: 'a' }],
+    [{ type: 'constructor', value: 'a' }], [{ type: 'text_contains', value: ' ' }],
+    [{ type: 'snapshot_after_claim', value: 'true' }], [{ type: 'snapshot_continued_to_end', value: 'diff' }],
+    [{ type: 'chrome_tool_calls_equals', value: -1 }], [{ type: 'duplicate_calls_equals', value: 0.25 }],
+    [{ type: 'final_text_contains_snapshot_link_title', value: { minLength: 0 } }],
+    [{ type: 'final_text_contains_snapshot_link_title', value: { qurey: 'wrong key' } }],
+    [...manifest.agentAssertions, { type: 'text_contains', value: 'x', typo: true }],
+  ]) {
+    withJson(file, { ...manifest, agentAssertions }, () => {
+      assert.throws(() => validateAll(), /agentAssertions/);
+      assert.throws(() => loadCaseset(), /agentAssertions/);
+    });
+  }
+  const { agentAssertions, ...legacy } = manifest;
+  withJson(file, legacy, () => assert.ok(validateAll().manifestSha));
+  const { _dir, ...example } = loadCase('agent-fixture-hello');
+  withJson(_dir + '/case.json', { ...example, assertions: [{ type: 'typo', value: 'x' }] }, () => {
+    assert.throws(() => validateAll(), /agent-fixture-hello.*assertions\[0\]/);
+  });
 }
 
 console.log('EVAL_TRACE_OK');

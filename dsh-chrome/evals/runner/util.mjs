@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { validateAssertions } from './trace.mjs';
 
 export const runnerDir = path.dirname(fileURLToPath(import.meta.url));
 export const evalsDir = path.resolve(runnerDir, '..');
@@ -11,7 +12,7 @@ export const casesDir = path.join(evalsDir, 'cases');
 export const casesetsDir = path.join(evalsDir, 'casesets');
 export const runsDir = path.join(evalsDir, 'runs');
 export const reportsDir = path.join(evalsDir, 'reports');
-export const CURRENT_CASESET = 'v20';
+export const CURRENT_CASESET = 'v21';
 
 export function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -28,8 +29,12 @@ export function sha256Hex(data) {
 
 export function loadCaseset(name = CURRENT_CASESET) {
   const file = path.join(casesetsDir, `${name}.json`);
-  const manifest = readJson(file);
-  const manifestSha = sha256Hex(fs.readFileSync(file));
+  const raw = fs.readFileSync(file);
+  const manifest = JSON.parse(raw);
+  const manifestSha = sha256Hex(raw);
+  if (manifest.agentAssertions !== undefined) {
+    validateAssertions(manifest.agentAssertions, name + '.agentAssertions');
+  }
   const seen = new Set();
   for (const entry of manifest.cases ?? []) {
     if (seen.has(entry.id)) throw new Error(`duplicate id in caseset: ${entry.id}`);
@@ -54,7 +59,7 @@ export function loadCase(id) {
   if (c.kind === 'script' && !c.scriptFile) throw new Error(`script case ${id} has no scriptFile`);
   if (c.kind === 'agent') {
     if (typeof c.prompt !== 'string' || c.prompt.length === 0) throw new Error(`agent case ${id} has no prompt`);
-    if (!Array.isArray(c.assertions) || c.assertions.length === 0) throw new Error(`agent case ${id} has no assertions`);
+    validateAssertions(c.assertions, id + '.assertions');
   }
   return { ...c, _dir: dir };
 }

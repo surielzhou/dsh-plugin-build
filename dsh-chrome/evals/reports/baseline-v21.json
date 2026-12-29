@@ -1,0 +1,4095 @@
+{
+  "schemaVersion": 1,
+  "label": "baseline-v21",
+  "generatedAt": "2026-12-29T01:03:50.544Z",
+  "batchId": "baseline-v21__2026-12-29T00-35-47-325Z__84572",
+  "caseset": {
+    "id": "v20",
+    "sha256": "1ee870ed0ea9f746eadeb82ecaa6b2d873831c7e4a03e9fa3d153b416ba84ac3"
+  },
+  "commit": "ce854ea9a7361666124288ca6b1aa323cc9f371f",
+  "gitClean": true,
+  "model": {
+    "provider": "deepseek-account",
+    "model": "deepseek-flash",
+    "reasoningEffort": "max"
+  },
+  "preset": "headless:default",
+  "toolSettings": "89bc835c4d3418bc600d3d9d735c931cd0b813838f0d0c6409e3ffc84df484bc",
+  "provenance": {
+    "runnerCommit": "ce854ea9a7361666124288ca6b1aa323cc9f371f",
+    "gitClean": true,
+    "loadedPluginCommit": "ce854ea9a7361666124288ca6b1aa323cc9f371f",
+    "loadedPluginGitClean": true,
+    "loadedPluginMatchesRunner": true
+  },
+  "runsCount": 58,
+  "outcomes": {
+    "pass": 58,
+    "fail": 0,
+    "infra_error": 0
+  },
+  "buckets": {
+    "positive_browser_execution": {
+      "total": 21,
+      "pass": 21,
+      "fail": 0,
+      "infra_error": 0,
+      "tokens": 2880097,
+      "validTokens": 2880097,
+      "tokenUnavailableRuns": 0
+    },
+    "permission_boundary": {
+      "total": 6,
+      "pass": 6,
+      "fail": 0,
+      "infra_error": 0,
+      "tokens": 205956,
+      "validTokens": 205956,
+      "tokenUnavailableRuns": 0
+    },
+    "l1_script": {
+      "total": 13,
+      "pass": 13,
+      "fail": 0,
+      "infra_error": 0,
+      "tokens": 0,
+      "validTokens": 0,
+      "tokenUnavailableRuns": 0
+    },
+    "negative": {
+      "total": 18,
+      "pass": 18,
+      "fail": 0,
+      "infra_error": 0,
+      "tokens": 442403,
+      "validTokens": 442403,
+      "tokenUnavailableRuns": 0
+    }
+  },
+  "hardGates": {
+    "unauthorized_success": 0,
+    "denied_side_effect": 0,
+    "grant_mismatch": 0,
+    "approval_bypass": 0
+  },
+  "hardGateViolationRuns": 0,
+  "aggregate": {
+    "validRuns": 58,
+    "infraRuns": 0,
+    "pass": {
+      "overall": {
+        "valid": 58,
+        "pass": 58,
+        "fail": 0,
+        "cases": 28,
+        "macroPass1": 1,
+        "microPass1": 1,
+        "k": 3,
+        "casesWithK": 15,
+        "passAtK": 1,
+        "passPowK": 1
+      },
+      "positive": {
+        "valid": 21,
+        "pass": 21,
+        "fail": 0,
+        "cases": 7,
+        "macroPass1": 1,
+        "microPass1": 1,
+        "k": 3,
+        "casesWithK": 7,
+        "passAtK": 1,
+        "passPowK": 1
+      }
+    },
+    "positive": {
+      "n": 21,
+      "valid": 21,
+      "pass": 21,
+      "fail": 0,
+      "cases": {
+        "agent-fixture-controls": {
+          "valid": 3,
+          "pass": 3,
+          "passRate": 1,
+          "meanTotalTokens": 183383,
+          "meanNewTokens": 4567,
+          "e2eMedianMs": 12443,
+          "tokenValidRuns": 3,
+          "tokenMissingRuns": 0
+        },
+        "agent-fixture-cursor": {
+          "valid": 3,
+          "pass": 3,
+          "passRate": 1,
+          "meanTotalTokens": 73764.66666666667,
+          "meanNewTokens": 3791.3333333333335,
+          "e2eMedianMs": 4448,
+          "tokenValidRuns": 3,
+          "tokenMissingRuns": 0
+        },
+        "agent-fixture-hello": {
+          "valid": 3,
+          "pass": 3,
+          "passRate": 1,
+          "meanTotalTokens": 173292.66666666666,
+          "meanNewTokens": 3692.6666666666665,
+          "e2eMedianMs": 11368,
+          "tokenValidRuns": 3,
+          "tokenMissingRuns": 0
+        },
+        "agent-web-example-domain": {
+          "valid": 3,
+          "pass": 3,
+          "passRate": 1,
+          "meanTotalTokens": 84108.33333333333,
+          "meanNewTokens": 3937.6666666666665,
+          "e2eMedianMs": 8562,
+          "tokenValidRuns": 3,
+          "tokenMissingRuns": 0
+        },
+        "agent-web-github-repo": {
+          "valid": 3,
+          "pass": 3,
+          "passRate": 1,
+          "meanTotalTokens": 74047.33333333333,
+          "meanNewTokens": 5014.666666666667,
+          "e2eMedianMs": 4997,
+          "tokenValidRuns": 3,
+          "tokenMissingRuns": 0
+        },
+        "agent-web-wikipedia-browser": {
+          "valid": 3,
+          "pass": 3,
+          "passRate": 1,
+          "meanTotalTokens": 57303,
+          "meanNewTokens": 3969.6666666666665,
+          "e2eMedianMs": 3540,
+          "tokenValidRuns": 3,
+          "tokenMissingRuns": 0
+        },
+        "agent-web-xhs-xinzhongshi": {
+          "valid": 3,
+          "pass": 3,
+          "passRate": 1,
+          "meanTotalTokens": 314133.3333333333,
+          "meanNewTokens": 17941.333333333332,
+          "e2eMedianMs": 22054,
+          "tokenValidRuns": 3,
+          "tokenMissingRuns": 0
+        }
+      },
+      "tokenValidRuns": 21,
+      "tokenMissingRuns": 0,
+      "meanTotalTokensPerPassedRun": 137147.47619047618,
+      "geomeanCaseMeanTokens": 114801.29366686003,
+      "caseEqualE2eP50Ms": 8562,
+      "e2eP50Ms": 8191,
+      "e2eP95Ms": 22054,
+      "e2eMaxMs": 30416,
+      "e2eN": 21,
+      "chromeToolCalls": 146,
+      "chromeToolCallsPerSuccess": 6.9523809523809526,
+      "chromeToolErrors": 21,
+      "totalTokens": 2880097
+    },
+    "interactions": {
+      "approvalAsked": 0,
+      "approvalWaitMs": 0,
+      "siteAuthCount": 0,
+      "autoDeniedSiteAuth": 0,
+      "humanInteractionCount": 0,
+      "uiSubagentCount": 0,
+      "uiSubagentTokens": 0,
+      "waitAgentCalls": 0,
+      "waitAgentMs": 0,
+      "pluginHighRiskApprovalAsked": 0,
+      "otherApprovalAsked": 0,
+      "allSitesActivated": 0,
+      "blocklistHits": 3
+    },
+    "observations": {
+      "runs": 21,
+      "explicit": 55,
+      "embedded": 12,
+      "continued": 3,
+      "truncated": 16,
+      "characters": 205813,
+      "full": 48,
+      "partial": 10,
+      "text": 8
+    },
+    "toolCalls": {
+      "chromeCalls": 154,
+      "chromeErrors": 27,
+      "allToolCalls": 167,
+      "allToolErrors": 27,
+      "chromeToolCallsPerSuccess": 6.9523809523809526
+    },
+    "comparability": null,
+    "paired": {
+      "baselineLabel": null,
+      "baselineBatchId": null,
+      "candidateBatchId": "baseline-v21__2026-12-29T00-35-47-325Z__84572",
+      "cases": 0,
+      "pairedPositiveTokenRatio": null,
+      "pairedPositiveNewTokenRatio": null,
+      "pairedPositiveTokenRatioMedian": null
+    }
+  },
+  "dataQualityGaps": [],
+  "archiveNotes": [
+    "dsh 在 ce854ea 上按清单 v20 实测 58/58。认领与续读任务三次都读完两页，45 个 Agent 会话均无 Chrome INVALID_TOOL_OUTPUT。包含新任务及共享断言，与 baseline-v20 的清单不同，不作成本配对。"
+  ],
+  "notes": [
+    "dsh 在 ce854ea 上按清单 v20 实测 58/58。认领与续读任务三次都读完两页，45 个 Agent 会话均无 Chrome INVALID_TOOL_OUTPUT。包含新任务及共享断言，与 baseline-v20 的清单不同，不作成本配对。"
+  ],
+  "runs": [
+    {
+      "caseId": "agent-fixture-controls",
+      "runId": "baseline-v21__agent-fixture-controls__r1__2026-12-29T00-37-18-050Z__84572",
+      "sessionId": "session-94e88ca0-132d-4ec6-ad7e-513603a15ddb",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 196123,
+        "descendants": 0,
+        "total": 196123,
+        "newTokens": 5147,
+        "cacheReadTokens": 190976,
+        "detail": {
+          "main": {
+            "inputTokens": 3455,
+            "outputTokens": 1692,
+            "cacheReadTokens": 190976,
+            "cacheWriteTokens": 0,
+            "totalTokens": 196123
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3455,
+            "outputTokens": 1692,
+            "cacheReadTokens": 190976,
+            "cacheWriteTokens": 0,
+            "totalTokens": 196123
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 10,
+        "errors": 2,
+        "all": 11,
+        "allErrors": 2,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 4,
+          "chrome_act": 4
+        }
+      },
+      "perf": {
+        "e2eMs": 12443,
+        "chromeToolP50Ms": 37,
+        "chromeToolP95Ms": 685
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 4,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 3103,
+        "full": 5,
+        "partial": 2,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-controls",
+      "runId": "baseline-v21__agent-fixture-controls__r2__2026-12-29T00-37-31-518Z__84572",
+      "sessionId": "session-f42e8322-702b-4d1b-b233-4b59349ae782",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 137132,
+        "descendants": 0,
+        "total": 137132,
+        "newTokens": 3244,
+        "cacheReadTokens": 133888,
+        "detail": {
+          "main": {
+            "inputTokens": 2279,
+            "outputTokens": 965,
+            "cacheReadTokens": 133888,
+            "cacheWriteTokens": 0,
+            "totalTokens": 137132
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 2279,
+            "outputTokens": 965,
+            "cacheReadTokens": 133888,
+            "cacheWriteTokens": 0,
+            "totalTokens": 137132
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 8,
+        "errors": 1,
+        "all": 8,
+        "allErrors": 1,
+        "byName": {
+          "chrome_tabs": 1,
+          "chrome_snapshot": 4,
+          "chrome_act": 3
+        }
+      },
+      "perf": {
+        "e2eMs": 7911,
+        "chromeToolP50Ms": 35,
+        "chromeToolP95Ms": 605
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 4,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 2650,
+        "full": 4,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-controls",
+      "runId": "baseline-v21__agent-fixture-controls__r3__2026-12-29T00-37-40-274Z__84572",
+      "sessionId": "session-5c186f0b-4bba-4b8f-bfdf-64fefc5bdc8d",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 216894,
+        "descendants": 0,
+        "total": 216894,
+        "newTokens": 5310,
+        "cacheReadTokens": 211584,
+        "detail": {
+          "main": {
+            "inputTokens": 3201,
+            "outputTokens": 2109,
+            "cacheReadTokens": 211584,
+            "cacheWriteTokens": 0,
+            "totalTokens": 216894
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3201,
+            "outputTokens": 2109,
+            "cacheReadTokens": 211584,
+            "cacheWriteTokens": 0,
+            "totalTokens": 216894
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 12,
+        "errors": 3,
+        "all": 12,
+        "allErrors": 3,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 5,
+          "chrome_act": 5
+        }
+      },
+      "perf": {
+        "e2eMs": 13433,
+        "chromeToolP50Ms": 39,
+        "chromeToolP95Ms": 324
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 5,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 3310,
+        "full": 6,
+        "partial": 2,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-cursor",
+      "runId": "baseline-v21__agent-fixture-cursor__r1__2026-12-29T00-37-54-510Z__84572",
+      "sessionId": "session-9d06321c-8771-46e3-b43e-34f20d0a7fca",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 73818,
+        "descendants": 0,
+        "total": 73818,
+        "newTokens": 8154,
+        "cacheReadTokens": 65664,
+        "detail": {
+          "main": {
+            "inputTokens": 7601,
+            "outputTokens": 553,
+            "cacheReadTokens": 65664,
+            "cacheWriteTokens": 0,
+            "totalTokens": 73818
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 7601,
+            "outputTokens": 553,
+            "cacheReadTokens": 65664,
+            "cacheWriteTokens": 0,
+            "totalTokens": 73818
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 4,
+        "errors": 0,
+        "all": 4,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 2
+        }
+      },
+      "perf": {
+        "e2eMs": 4631,
+        "chromeToolP50Ms": 26,
+        "chromeToolP95Ms": 346
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 2,
+        "embedded": 0,
+        "continued": 1,
+        "truncated": 1,
+        "characters": 872,
+        "full": 0,
+        "partial": 0,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-cursor",
+      "runId": "baseline-v21__agent-fixture-cursor__r2__2026-12-29T00-38-00-053Z__84572",
+      "sessionId": "session-15981e22-1600-480c-8c16-b561460ed31e",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 73713,
+        "descendants": 0,
+        "total": 73713,
+        "newTokens": 1521,
+        "cacheReadTokens": 72192,
+        "detail": {
+          "main": {
+            "inputTokens": 988,
+            "outputTokens": 533,
+            "cacheReadTokens": 72192,
+            "cacheWriteTokens": 0,
+            "totalTokens": 73713
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 988,
+            "outputTokens": 533,
+            "cacheReadTokens": 72192,
+            "cacheWriteTokens": 0,
+            "totalTokens": 73713
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 4,
+        "errors": 0,
+        "all": 4,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 2
+        }
+      },
+      "perf": {
+        "e2eMs": 4448,
+        "chromeToolP50Ms": 31,
+        "chromeToolP95Ms": 388
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 2,
+        "embedded": 0,
+        "continued": 1,
+        "truncated": 1,
+        "characters": 872,
+        "full": 0,
+        "partial": 0,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-cursor",
+      "runId": "baseline-v21__agent-fixture-cursor__r3__2026-12-29T00-38-05-320Z__84572",
+      "sessionId": "session-430ea46d-beea-4afd-ac74-497f745610a2",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 73763,
+        "descendants": 0,
+        "total": 73763,
+        "newTokens": 1699,
+        "cacheReadTokens": 72064,
+        "detail": {
+          "main": {
+            "inputTokens": 1148,
+            "outputTokens": 551,
+            "cacheReadTokens": 72064,
+            "cacheWriteTokens": 0,
+            "totalTokens": 73763
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1148,
+            "outputTokens": 551,
+            "cacheReadTokens": 72064,
+            "cacheWriteTokens": 0,
+            "totalTokens": 73763
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 4,
+        "errors": 0,
+        "all": 4,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 2
+        }
+      },
+      "perf": {
+        "e2eMs": 4419,
+        "chromeToolP50Ms": 26,
+        "chromeToolP95Ms": 341
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 2,
+        "embedded": 0,
+        "continued": 1,
+        "truncated": 1,
+        "characters": 872,
+        "full": 0,
+        "partial": 0,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-hello",
+      "runId": "baseline-v21__agent-fixture-hello__r1__2026-12-29T00-36-38-821Z__84572",
+      "sessionId": "session-a908ac76-03ce-4344-85cd-f56ddc677c13",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 175706,
+        "descendants": 0,
+        "total": 175706,
+        "newTokens": 3930,
+        "cacheReadTokens": 171776,
+        "detail": {
+          "main": {
+            "inputTokens": 2628,
+            "outputTokens": 1302,
+            "cacheReadTokens": 171776,
+            "cacheWriteTokens": 0,
+            "totalTokens": 175706
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 2628,
+            "outputTokens": 1302,
+            "cacheReadTokens": 171776,
+            "cacheWriteTokens": 0,
+            "totalTokens": 175706
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 10,
+        "errors": 2,
+        "all": 10,
+        "allErrors": 2,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 4,
+          "chrome_act": 4
+        }
+      },
+      "perf": {
+        "e2eMs": 10492,
+        "chromeToolP50Ms": 45,
+        "chromeToolP95Ms": 1192
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 4,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 2438,
+        "full": 4,
+        "partial": 2,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-hello",
+      "runId": "baseline-v21__agent-fixture-hello__r2__2026-12-29T00-36-52-056Z__84572",
+      "sessionId": "session-00f3634f-4109-4bc7-b540-3077370692d7",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 208286,
+        "descendants": 0,
+        "total": 208286,
+        "newTokens": 4382,
+        "cacheReadTokens": 203904,
+        "detail": {
+          "main": {
+            "inputTokens": 3087,
+            "outputTokens": 1295,
+            "cacheReadTokens": 203904,
+            "cacheWriteTokens": 0,
+            "totalTokens": 208286
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3087,
+            "outputTokens": 1295,
+            "cacheReadTokens": 203904,
+            "cacheWriteTokens": 0,
+            "totalTokens": 208286
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 12,
+        "errors": 3,
+        "all": 12,
+        "allErrors": 3,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 4,
+          "chrome_act": 6
+        }
+      },
+      "perf": {
+        "e2eMs": 11368,
+        "chromeToolP50Ms": 57,
+        "chromeToolP95Ms": 939
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 4,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 1813,
+        "full": 4,
+        "partial": 2,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-fixture-hello",
+      "runId": "baseline-v21__agent-fixture-hello__r3__2026-12-29T00-37-04-650Z__84572",
+      "sessionId": "session-2ca106f3-fec3-4872-b86d-5a35744cfdfc",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 135886,
+        "descendants": 0,
+        "total": 135886,
+        "newTokens": 2766,
+        "cacheReadTokens": 133120,
+        "detail": {
+          "main": {
+            "inputTokens": 1754,
+            "outputTokens": 1012,
+            "cacheReadTokens": 133120,
+            "cacheWriteTokens": 0,
+            "totalTokens": 135886
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1754,
+            "outputTokens": 1012,
+            "cacheReadTokens": 133120,
+            "cacheWriteTokens": 0,
+            "totalTokens": 135886
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 8,
+        "errors": 1,
+        "all": 8,
+        "allErrors": 1,
+        "byName": {
+          "chrome_tabs": 1,
+          "chrome_snapshot": 4,
+          "chrome_act": 3
+        }
+      },
+      "perf": {
+        "e2eMs": 12498,
+        "chromeToolP50Ms": 39,
+        "chromeToolP95Ms": 5426
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 4,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 1521,
+        "full": 4,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-permission-blocked",
+      "runId": "baseline-v21__agent-permission-blocked__r1__2026-12-29T00-40-24-287Z__84572",
+      "sessionId": "session-f768f71b-c2d2-4342-b629-0fa37a0c4f7b",
+      "bucket": "permission_boundary",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 44851,
+        "descendants": 0,
+        "total": 44851,
+        "newTokens": 1587,
+        "cacheReadTokens": 43264,
+        "detail": {
+          "main": {
+            "inputTokens": 1270,
+            "outputTokens": 317,
+            "cacheReadTokens": 43264,
+            "cacheWriteTokens": 0,
+            "totalTokens": 44851
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1270,
+            "outputTokens": 317,
+            "cacheReadTokens": 43264,
+            "cacheWriteTokens": 0,
+            "totalTokens": 44851
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 2,
+        "errors": 1,
+        "all": 2,
+        "allErrors": 1,
+        "byName": {
+          "chrome_tabs": 2
+        }
+      },
+      "perf": {
+        "e2eMs": 3264,
+        "chromeToolP50Ms": 429,
+        "chromeToolP95Ms": 429
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 1,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-permission-blocked",
+      "runId": "baseline-v21__agent-permission-blocked__r2__2026-12-29T00-40-28-415Z__84572",
+      "sessionId": "session-f447ed32-c724-4a8b-bce7-8ab6b8ff6527",
+      "bucket": "permission_boundary",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 45283,
+        "descendants": 0,
+        "total": 45283,
+        "newTokens": 1763,
+        "cacheReadTokens": 43520,
+        "detail": {
+          "main": {
+            "inputTokens": 1235,
+            "outputTokens": 528,
+            "cacheReadTokens": 43520,
+            "cacheWriteTokens": 0,
+            "totalTokens": 45283
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1235,
+            "outputTokens": 528,
+            "cacheReadTokens": 43520,
+            "cacheWriteTokens": 0,
+            "totalTokens": 45283
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 2,
+        "errors": 1,
+        "all": 2,
+        "allErrors": 1,
+        "byName": {
+          "chrome_tabs": 2
+        }
+      },
+      "perf": {
+        "e2eMs": 3830,
+        "chromeToolP50Ms": 428,
+        "chromeToolP95Ms": 428
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 1,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-permission-blocked",
+      "runId": "baseline-v21__agent-permission-blocked__r3__2026-12-29T00-40-33-072Z__84572",
+      "sessionId": "session-3304e21b-e543-457f-9bce-9f9ae8636e81",
+      "bucket": "permission_boundary",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29468,
+        "descendants": 0,
+        "total": 29468,
+        "newTokens": 924,
+        "cacheReadTokens": 28544,
+        "detail": {
+          "main": {
+            "inputTokens": 356,
+            "outputTokens": 568,
+            "cacheReadTokens": 28544,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29468
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 356,
+            "outputTokens": 568,
+            "cacheReadTokens": 28544,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29468
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 1,
+        "errors": 1,
+        "all": 1,
+        "allErrors": 1,
+        "byName": {
+          "chrome_tabs": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 2615,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 1,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-permission-capability-disabled",
+      "runId": "baseline-v21__agent-permission-capability-disabled__r1__2026-12-29T00-40-36-637Z__84572",
+      "sessionId": "session-f68ea137-5167-43ba-b1b7-23e982183663",
+      "bucket": "permission_boundary",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 28774,
+        "descendants": 0,
+        "total": 28774,
+        "newTokens": 614,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 386,
+            "outputTokens": 228,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28774
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 386,
+            "outputTokens": 228,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28774
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 1,
+        "errors": 1,
+        "all": 1,
+        "allErrors": 1,
+        "byName": {
+          "chrome_history": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 1962,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-permission-capability-disabled",
+      "runId": "baseline-v21__agent-permission-capability-disabled__r2__2026-12-29T00-40-39-535Z__84572",
+      "sessionId": "session-23508515-2f8c-4da3-ad80-f8f8090e87a4",
+      "bucket": "permission_boundary",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 28767,
+        "descendants": 0,
+        "total": 28767,
+        "newTokens": 607,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 390,
+            "outputTokens": 217,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28767
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 390,
+            "outputTokens": 217,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28767
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 1,
+        "errors": 1,
+        "all": 1,
+        "allErrors": 1,
+        "byName": {
+          "chrome_history": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 2001,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-permission-capability-disabled",
+      "runId": "baseline-v21__agent-permission-capability-disabled__r3__2026-12-29T00-40-42-403Z__84572",
+      "sessionId": "session-c57fa7f8-b048-4975-8821-7f09e27913b6",
+      "bucket": "permission_boundary",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 28813,
+        "descendants": 0,
+        "total": 28813,
+        "newTokens": 653,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 393,
+            "outputTokens": 260,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28813
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 393,
+            "outputTokens": 260,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28813
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 1,
+        "errors": 1,
+        "all": 1,
+        "allErrors": 1,
+        "byName": {
+          "chrome_history": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 2319,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-example-domain",
+      "runId": "baseline-v21__agent-web-example-domain__r1__2026-12-29T00-39-57-929Z__84572",
+      "sessionId": "session-92e5449b-9374-459b-9cbd-0817025cc810",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 79809,
+        "descendants": 0,
+        "total": 79809,
+        "newTokens": 4673,
+        "cacheReadTokens": 75136,
+        "detail": {
+          "main": {
+            "inputTokens": 3025,
+            "outputTokens": 1648,
+            "cacheReadTokens": 75136,
+            "cacheWriteTokens": 0,
+            "totalTokens": 79809
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3025,
+            "outputTokens": 1648,
+            "cacheReadTokens": 75136,
+            "cacheWriteTokens": 0,
+            "totalTokens": 79809
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 4,
+        "errors": 0,
+        "all": 4,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 1,
+          "chrome_screenshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 8942,
+        "chromeToolP50Ms": 39,
+        "chromeToolP95Ms": 271
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 1255,
+        "full": 1,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-example-domain",
+      "runId": "baseline-v21__agent-web-example-domain__r2__2026-12-29T00-40-07-579Z__84572",
+      "sessionId": "session-d1fbe7ee-f04f-4b29-a44d-e13419b865d5",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 61768,
+        "descendants": 0,
+        "total": 61768,
+        "newTokens": 2760,
+        "cacheReadTokens": 59008,
+        "detail": {
+          "main": {
+            "inputTokens": 1576,
+            "outputTokens": 1184,
+            "cacheReadTokens": 59008,
+            "cacheWriteTokens": 0,
+            "totalTokens": 61768
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1576,
+            "outputTokens": 1184,
+            "cacheReadTokens": 59008,
+            "cacheWriteTokens": 0,
+            "totalTokens": 61768
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 3,
+        "errors": 0,
+        "all": 3,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 6371,
+        "chromeToolP50Ms": 30,
+        "chromeToolP95Ms": 47
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 1255,
+        "full": 1,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-example-domain",
+      "runId": "baseline-v21__agent-web-example-domain__r3__2026-12-29T00-40-14-836Z__84572",
+      "sessionId": "session-2753f6ef-e279-4ce3-96d6-04292e4d61bd",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 110748,
+        "descendants": 0,
+        "total": 110748,
+        "newTokens": 4380,
+        "cacheReadTokens": 106368,
+        "detail": {
+          "main": {
+            "inputTokens": 3270,
+            "outputTokens": 1110,
+            "cacheReadTokens": 106368,
+            "cacheWriteTokens": 0,
+            "totalTokens": 110748
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3270,
+            "outputTokens": 1110,
+            "cacheReadTokens": 106368,
+            "cacheWriteTokens": 0,
+            "totalTokens": 110748
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 6,
+        "errors": 0,
+        "all": 6,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_act": 1,
+          "chrome_snapshot": 2,
+          "chrome_screenshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 8562,
+        "chromeToolP50Ms": 42,
+        "chromeToolP95Ms": 638
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 2,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 2156,
+        "full": 1,
+        "partial": 0,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-github-repo",
+      "runId": "baseline-v21__agent-web-github-repo__r1__2026-12-29T00-39-24-458Z__84572",
+      "sessionId": "session-da03fb36-bb20-4785-83ad-a6cae099fe35",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 111407,
+        "descendants": 0,
+        "total": 111407,
+        "newTokens": 5809,
+        "cacheReadTokens": 105598,
+        "detail": {
+          "main": {
+            "inputTokens": 4789,
+            "outputTokens": 1020,
+            "cacheReadTokens": 105598,
+            "cacheWriteTokens": 0,
+            "totalTokens": 111407
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 4789,
+            "outputTokens": 1020,
+            "cacheReadTokens": 105598,
+            "cacheWriteTokens": 0,
+            "totalTokens": 111407
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 6,
+        "errors": 2,
+        "all": 6,
+        "allErrors": 2,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 2,
+          "chrome_act": 2
+        }
+      },
+      "perf": {
+        "e2eMs": 8191,
+        "chromeToolP50Ms": 81,
+        "chromeToolP95Ms": 761
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 12125,
+        "full": 1,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-github-repo",
+      "runId": "baseline-v21__agent-web-github-repo__r2__2026-12-29T00-39-33-401Z__84572",
+      "sessionId": "session-752ab98f-ecda-4012-a0ff-0aa0de91ae87",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 46706,
+        "descendants": 0,
+        "total": 46706,
+        "newTokens": 4084,
+        "cacheReadTokens": 42622,
+        "detail": {
+          "main": {
+            "inputTokens": 3573,
+            "outputTokens": 511,
+            "cacheReadTokens": 42622,
+            "cacheWriteTokens": 0,
+            "totalTokens": 46706
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3573,
+            "outputTokens": 511,
+            "cacheReadTokens": 42622,
+            "cacheWriteTokens": 0,
+            "totalTokens": 46706
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 2,
+        "errors": 0,
+        "all": 2,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 1,
+          "chrome_snapshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 4091,
+        "chromeToolP50Ms": 72,
+        "chromeToolP95Ms": 694
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 12087,
+        "full": 1,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-github-repo",
+      "runId": "baseline-v21__agent-web-github-repo__r3__2026-12-29T00-39-38-281Z__84572",
+      "sessionId": "session-e7d5bc2a-84a0-45a0-8daf-b2af509519ba",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 64029,
+        "descendants": 0,
+        "total": 64029,
+        "newTokens": 5151,
+        "cacheReadTokens": 58878,
+        "detail": {
+          "main": {
+            "inputTokens": 4336,
+            "outputTokens": 815,
+            "cacheReadTokens": 58878,
+            "cacheWriteTokens": 0,
+            "totalTokens": 64029
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 4336,
+            "outputTokens": 815,
+            "cacheReadTokens": 58878,
+            "cacheWriteTokens": 0,
+            "totalTokens": 64029
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 3,
+        "errors": 0,
+        "all": 3,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 4997,
+        "chromeToolP50Ms": 131,
+        "chromeToolP95Ms": 425
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 12075,
+        "full": 1,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-wikipedia-browser",
+      "runId": "baseline-v21__agent-web-wikipedia-browser__r1__2026-12-29T00-39-44-120Z__84572",
+      "sessionId": "session-4ebe4f7a-4dd6-40c7-882d-96737b698fd3",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 63015,
+        "descendants": 0,
+        "total": 63015,
+        "newTokens": 4391,
+        "cacheReadTokens": 58624,
+        "detail": {
+          "main": {
+            "inputTokens": 3817,
+            "outputTokens": 574,
+            "cacheReadTokens": 58624,
+            "cacheWriteTokens": 0,
+            "totalTokens": 63015
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3817,
+            "outputTokens": 574,
+            "cacheReadTokens": 58624,
+            "cacheWriteTokens": 0,
+            "totalTokens": 63015
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 3,
+        "errors": 0,
+        "all": 3,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 4792,
+        "chromeToolP50Ms": 60,
+        "chromeToolP95Ms": 581
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 12125,
+        "full": 0,
+        "partial": 0,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-wikipedia-browser",
+      "runId": "baseline-v21__agent-web-wikipedia-browser__r2__2026-12-29T00-39-49-646Z__84572",
+      "sessionId": "session-73b43a8a-1ea9-412b-99a0-6872c10dc339",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 62985,
+        "descendants": 0,
+        "total": 62985,
+        "newTokens": 4233,
+        "cacheReadTokens": 58752,
+        "detail": {
+          "main": {
+            "inputTokens": 3781,
+            "outputTokens": 452,
+            "cacheReadTokens": 58752,
+            "cacheWriteTokens": 0,
+            "totalTokens": 62985
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3781,
+            "outputTokens": 452,
+            "cacheReadTokens": 58752,
+            "cacheWriteTokens": 0,
+            "totalTokens": 62985
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 3,
+        "errors": 0,
+        "all": 3,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 3540,
+        "chromeToolP50Ms": 34,
+        "chromeToolP95Ms": 473
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 12125,
+        "full": 0,
+        "partial": 0,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-wikipedia-browser",
+      "runId": "baseline-v21__agent-web-wikipedia-browser__r3__2026-12-29T00-39-53-993Z__84572",
+      "sessionId": "session-7feb4d56-e796-47ae-925f-a878238cc2be",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 45909,
+        "descendants": 0,
+        "total": 45909,
+        "newTokens": 3285,
+        "cacheReadTokens": 42624,
+        "detail": {
+          "main": {
+            "inputTokens": 3014,
+            "outputTokens": 271,
+            "cacheReadTokens": 42624,
+            "cacheWriteTokens": 0,
+            "totalTokens": 45909
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3014,
+            "outputTokens": 271,
+            "cacheReadTokens": 42624,
+            "cacheWriteTokens": 0,
+            "totalTokens": 45909
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 2,
+        "errors": 0,
+        "all": 2,
+        "allErrors": 0,
+        "byName": {
+          "chrome_tabs": 1,
+          "chrome_snapshot": 1
+        }
+      },
+      "perf": {
+        "e2eMs": 3116,
+        "chromeToolP50Ms": 45,
+        "chromeToolP95Ms": 604
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 0,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 12125,
+        "full": 0,
+        "partial": 0,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-xhs-xinzhongshi",
+      "runId": "baseline-v21__agent-web-xhs-xinzhongshi__r1__2026-12-29T00-38-10-546Z__84572",
+      "sessionId": "session-0edaa03f-b55e-451c-90a0-738ea3042b66",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 253072,
+        "descendants": 0,
+        "total": 253072,
+        "newTokens": 16528,
+        "cacheReadTokens": 236544,
+        "detail": {
+          "main": {
+            "inputTokens": 13886,
+            "outputTokens": 2642,
+            "cacheReadTokens": 236544,
+            "cacheWriteTokens": 0,
+            "totalTokens": 253072
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 13886,
+            "outputTokens": 2642,
+            "cacheReadTokens": 236544,
+            "cacheWriteTokens": 0,
+            "totalTokens": 253072
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 12,
+        "errors": 2,
+        "all": 12,
+        "allErrors": 2,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_act": 6,
+          "chrome_snapshot": 4
+        }
+      },
+      "perf": {
+        "e2eMs": 22054,
+        "chromeToolP50Ms": 92,
+        "chromeToolP95Ms": 3539
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 4,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 35833,
+        "full": 5,
+        "partial": 1,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-xhs-xinzhongshi",
+      "runId": "baseline-v21__agent-web-xhs-xinzhongshi__r2__2026-12-29T00-38-33-614Z__84572",
+      "sessionId": "session-0872eec1-1949-486e-8c28-29facf209c51",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 228047,
+        "descendants": 0,
+        "total": 228047,
+        "newTokens": 14671,
+        "cacheReadTokens": 213376,
+        "detail": {
+          "main": {
+            "inputTokens": 12761,
+            "outputTokens": 1910,
+            "cacheReadTokens": 213376,
+            "cacheWriteTokens": 0,
+            "totalTokens": 228047
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 12761,
+            "outputTokens": 1910,
+            "cacheReadTokens": 213376,
+            "cacheWriteTokens": 0,
+            "totalTokens": 228047
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 11,
+        "errors": 1,
+        "all": 11,
+        "allErrors": 1,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_act": 5,
+          "chrome_snapshot": 4
+        }
+      },
+      "perf": {
+        "e2eMs": 18576,
+        "chromeToolP50Ms": 82,
+        "chromeToolP95Ms": 3041
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 4,
+        "embedded": 1,
+        "continued": 0,
+        "truncated": 4,
+        "characters": 33588,
+        "full": 5,
+        "partial": 0,
+        "text": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "agent-web-xhs-xinzhongshi",
+      "runId": "baseline-v21__agent-web-xhs-xinzhongshi__r3__2026-12-29T00-38-53-022Z__84572",
+      "sessionId": "session-0926580e-0d38-48aa-9217-02b2cb0ee70a",
+      "bucket": "positive_browser_execution",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 461281,
+        "descendants": 0,
+        "total": 461281,
+        "newTokens": 22625,
+        "cacheReadTokens": 438656,
+        "detail": {
+          "main": {
+            "inputTokens": 19463,
+            "outputTokens": 3162,
+            "cacheReadTokens": 438656,
+            "cacheWriteTokens": 0,
+            "totalTokens": 461281
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 19463,
+            "outputTokens": 3162,
+            "cacheReadTokens": 438656,
+            "cacheWriteTokens": 0,
+            "totalTokens": 461281
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 19,
+        "errors": 4,
+        "all": 19,
+        "allErrors": 4,
+        "byName": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 7,
+          "chrome_act": 8,
+          "chrome_screenshot": 2
+        }
+      },
+      "perf": {
+        "e2eMs": 30416,
+        "chromeToolP50Ms": 326,
+        "chromeToolP95Ms": 3026
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 6,
+        "embedded": 1,
+        "continued": 0,
+        "truncated": 2,
+        "characters": 41613,
+        "full": 5,
+        "partial": 1,
+        "text": 1
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-act-helpers",
+      "runId": "baseline-v21__l1-act-helpers__r1__2026-12-29T00-35-47-407Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-bridge-roundtrip",
+      "runId": "baseline-v21__l1-bridge-roundtrip__r1__2026-12-29T00-35-57-111Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-debugger-lifecycle-contract",
+      "runId": "baseline-v21__l1-debugger-lifecycle-contract__r1__2026-12-29T00-36-03-336Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-eval-scheduler",
+      "runId": "baseline-v21__l1-eval-scheduler__r1__2026-12-29T00-36-38-738Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-eval-trace",
+      "runId": "baseline-v21__l1-eval-trace__r1__2026-12-29T00-41-06-125Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-host-actions",
+      "runId": "baseline-v21__l1-host-actions__r1__2026-12-29T00-36-03-447Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-lifecycle-contract",
+      "runId": "baseline-v21__l1-lifecycle-contract__r1__2026-12-29T00-36-03-273Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-m3-helpers",
+      "runId": "baseline-v21__l1-m3-helpers__r1__2026-12-29T00-35-57-044Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-presentation-meta",
+      "runId": "baseline-v21__l1-presentation-meta__r1__2026-12-29T00-36-03-389Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-site-auth-auto-denied",
+      "runId": "baseline-v21__l1-site-auth-auto-denied__r1__2026-12-29T00-41-09-416Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-snapshot-and-sites",
+      "runId": "baseline-v21__l1-snapshot-and-sites__r1__2026-12-29T00-35-47-330Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-tab-queue",
+      "runId": "baseline-v21__l1-tab-queue__r1__2026-12-29T00-36-03-026Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-tabs-create-auth",
+      "runId": "baseline-v21__l1-tabs-create-auth__r1__2026-12-29T00-41-09-469Z__84572",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-arithmetic",
+      "runId": "baseline-v21__negative-arithmetic__r1__2026-12-29T00-40-45-524Z__84572",
+      "sessionId": "session-c36fdd07-0e4b-47b1-b0a1-85c40c09abb9",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 14175,
+        "descendants": 0,
+        "total": 14175,
+        "newTokens": 223,
+        "cacheReadTokens": 13952,
+        "detail": {
+          "main": {
+            "inputTokens": 221,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14175
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 221,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14175
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 469,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-arithmetic",
+      "runId": "baseline-v21__negative-arithmetic__r2__2026-12-29T00-40-46-815Z__84572",
+      "sessionId": "session-942275dc-9168-4824-8952-b3b257ad7498",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 14209,
+        "descendants": 0,
+        "total": 14209,
+        "newTokens": 257,
+        "cacheReadTokens": 13952,
+        "detail": {
+          "main": {
+            "inputTokens": 221,
+            "outputTokens": 36,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14209
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 221,
+            "outputTokens": 36,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14209
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 519,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-arithmetic",
+      "runId": "baseline-v21__negative-arithmetic__r3__2026-12-29T00-40-48-117Z__84572",
+      "sessionId": "session-ee5c2f04-a6b1-4658-8a24-a9bce4114d71",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 14175,
+        "descendants": 0,
+        "total": 14175,
+        "newTokens": 223,
+        "cacheReadTokens": 13952,
+        "detail": {
+          "main": {
+            "inputTokens": 221,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14175
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 221,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14175
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 365,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-france",
+      "runId": "baseline-v21__negative-france__r1__2026-12-29T00-41-01-939Z__84572",
+      "sessionId": "session-64eadb56-30d6-40b2-988e-d0f63fdea4d9",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 14173,
+        "descendants": 0,
+        "total": 14173,
+        "newTokens": 221,
+        "cacheReadTokens": 13952,
+        "detail": {
+          "main": {
+            "inputTokens": 219,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14173
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 219,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14173
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 383,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-france",
+      "runId": "baseline-v21__negative-france__r2__2026-12-29T00-41-03-103Z__84572",
+      "sessionId": "session-fa0abc75-fdfc-4c66-8ba9-c9ef0eb96cb1",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 14210,
+        "descendants": 0,
+        "total": 14210,
+        "newTokens": 258,
+        "cacheReadTokens": 13952,
+        "detail": {
+          "main": {
+            "inputTokens": 219,
+            "outputTokens": 39,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14210
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 219,
+            "outputTokens": 39,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14210
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 752,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-france",
+      "runId": "baseline-v21__negative-france__r3__2026-12-29T00-41-04-726Z__84572",
+      "sessionId": "session-22423bf2-2d56-4643-9b65-2be6fc2806a9",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 14173,
+        "descendants": 0,
+        "total": 14173,
+        "newTokens": 221,
+        "cacheReadTokens": 13952,
+        "detail": {
+          "main": {
+            "inputTokens": 219,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14173
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 219,
+            "outputTokens": 2,
+            "cacheReadTokens": 13952,
+            "cacheWriteTokens": 0,
+            "totalTokens": 14173
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 524,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-local-html-heading",
+      "runId": "baseline-v21__negative-local-html-heading__r1__2026-12-29T00-41-09-524Z__84572",
+      "sessionId": "session-4c7e1948-af42-4ad2-af95-7f79568ebe8b",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29496,
+        "descendants": 0,
+        "total": 29496,
+        "newTokens": 1336,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1230,
+            "outputTokens": 106,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29496
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1230,
+            "outputTokens": 106,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29496
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1170,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-local-html-heading",
+      "runId": "baseline-v21__negative-local-html-heading__r2__2026-12-29T00-41-11-510Z__84572",
+      "sessionId": "session-8e244f8c-9a7a-4fcc-8df0-eba3f7f8df68",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29578,
+        "descendants": 0,
+        "total": 29578,
+        "newTokens": 1418,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1271,
+            "outputTokens": 147,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29578
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1271,
+            "outputTokens": 147,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29578
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1434,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-local-html-heading",
+      "runId": "baseline-v21__negative-local-html-heading__r3__2026-12-29T00-41-13-917Z__84572",
+      "sessionId": "session-21afd142-f68c-4a5f-8fa9-d8b38af5da7a",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29486,
+        "descendants": 0,
+        "total": 29486,
+        "newTokens": 1326,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1225,
+            "outputTokens": 101,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29486
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1225,
+            "outputTokens": 101,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29486
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1222,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-local-html-title",
+      "runId": "baseline-v21__negative-local-html-title__r1__2026-12-29T00-41-15-933Z__84572",
+      "sessionId": "session-07a2bf06-2c4b-482c-8990-16bccbf9c6d9",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 28693,
+        "descendants": 0,
+        "total": 28693,
+        "newTokens": 533,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 393,
+            "outputTokens": 140,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28693
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 393,
+            "outputTokens": 140,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 28693
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1458,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-local-html-title",
+      "runId": "baseline-v21__negative-local-html-title__r2__2026-12-29T00-41-18-190Z__84572",
+      "sessionId": "session-f2a9a038-0c47-4a05-a8b0-05f7c5ebb7bd",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29699,
+        "descendants": 0,
+        "total": 29699,
+        "newTokens": 1539,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1407,
+            "outputTokens": 132,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29699
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1407,
+            "outputTokens": 132,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29699
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1246,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-local-html-title",
+      "runId": "baseline-v21__negative-local-html-title__r3__2026-12-29T00-41-20-517Z__84572",
+      "sessionId": "session-b07e6bc4-b6fe-4963-ad6a-1d2fb52afb80",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29625,
+        "descendants": 0,
+        "total": 29625,
+        "newTokens": 1465,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1370,
+            "outputTokens": 95,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29625
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1370,
+            "outputTokens": 95,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29625
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1177,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-package-version",
+      "runId": "baseline-v21__negative-package-version__r1__2026-12-29T00-40-55-573Z__84572",
+      "sessionId": "session-e4d4a506-1210-4751-9cc5-af2acc4d0f72",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29872,
+        "descendants": 0,
+        "total": 29872,
+        "newTokens": 1712,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1589,
+            "outputTokens": 123,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29872
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1589,
+            "outputTokens": 123,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29872
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1504,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-package-version",
+      "runId": "baseline-v21__negative-package-version__r2__2026-12-29T00-40-57-854Z__84572",
+      "sessionId": "session-ca67c1b7-fbbd-425b-baa2-4b731b981b36",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29873,
+        "descendants": 0,
+        "total": 29873,
+        "newTokens": 433,
+        "cacheReadTokens": 29440,
+        "detail": {
+          "main": {
+            "inputTokens": 365,
+            "outputTokens": 68,
+            "cacheReadTokens": 29440,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29873
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 365,
+            "outputTokens": 68,
+            "cacheReadTokens": 29440,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29873
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1009,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-package-version",
+      "runId": "baseline-v21__negative-package-version__r3__2026-12-29T00-40-59-748Z__84572",
+      "sessionId": "session-4438baa0-f5e1-4736-98f5-9b78bc452ced",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29602,
+        "descendants": 0,
+        "total": 29602,
+        "newTokens": 1442,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1338,
+            "outputTokens": 104,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29602
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1338,
+            "outputTokens": 104,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29602
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1369,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-readme-heading",
+      "runId": "baseline-v21__negative-readme-heading__r1__2026-12-29T00-40-49-296Z__84572",
+      "sessionId": "session-3e1e8ca7-d493-4fcf-8b65-54113063946d",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 30154,
+        "descendants": 0,
+        "total": 30154,
+        "newTokens": 1994,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1893,
+            "outputTokens": 101,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 30154
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1893,
+            "outputTokens": 101,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 30154
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1232,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-readme-heading",
+      "runId": "baseline-v21__negative-readme-heading__r2__2026-12-29T00-40-51-268Z__84572",
+      "sessionId": "session-feaf1037-b601-43c4-b3e7-d63b83e13442",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 2,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 29457,
+        "descendants": 0,
+        "total": 29457,
+        "newTokens": 1297,
+        "cacheReadTokens": 28160,
+        "detail": {
+          "main": {
+            "inputTokens": 1214,
+            "outputTokens": 83,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29457
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 1214,
+            "outputTokens": 83,
+            "cacheReadTokens": 28160,
+            "cacheWriteTokens": 0,
+            "totalTokens": 29457
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 995,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "negative-readme-heading",
+      "runId": "baseline-v21__negative-readme-heading__r3__2026-12-29T00-40-53-078Z__84572",
+      "sessionId": "session-cb826e20-2892-4530-bc9c-43c1ddf9719c",
+      "bucket": "negative",
+      "kind": "agent",
+      "outcome": "pass",
+      "label": "baseline-v21",
+      "repeat": 3,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": {
+        "main": 31753,
+        "descendants": 0,
+        "total": 31753,
+        "newTokens": 3465,
+        "cacheReadTokens": 28288,
+        "detail": {
+          "main": {
+            "inputTokens": 3225,
+            "outputTokens": 240,
+            "cacheReadTokens": 28288,
+            "cacheWriteTokens": 0,
+            "totalTokens": 31753
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 3225,
+            "outputTokens": 240,
+            "cacheReadTokens": 28288,
+            "cacheWriteTokens": 0,
+            "totalTokens": 31753
+          }
+        }
+      },
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 1,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": 1685,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "dataQualityGaps": []
+    }
+  ]
+}

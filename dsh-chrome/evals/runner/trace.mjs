@@ -57,6 +57,15 @@ function snapshotPage(rendered, meta, call, previous) {
     startSeq: parent?.startSeq ?? call.seq, previous: parent };
 }
 
+// A snapshot may also be exposed as state or as an action's observation.
+// Project only the surviving cursor, leaving the recorded result untouched.
+function projectCursor(meta, cursor) {
+  const snapshot = meta?.observation ?? meta;
+  if (!snapshot?.nextCursor || snapshot.nextCursor === cursor) return meta;
+  const { nextCursor, ...rest } = snapshot;
+  return meta.observation ? { ...meta, observation: rest } : rest;
+}
+
 // A late claim can retire an exact snapshot after its result was processed.
 // Join delivered text once, keeping only the last page's metadata and refs.
 function snapshotEvidence(page) {
@@ -67,12 +76,14 @@ function snapshotEvidence(page) {
   const claims = page.claimSeqs ?? [];
   if (claims.some(seq => latest.startSeq < seq && seq < page.snapshot.callSeq)) return null;
   const afterClaim = claims.some(seq => seq < latest.startSeq);
+  const cursor = claims.some(seq => seq > page.snapshot.callSeq) ? null : latest.nextCursor;
   const parts = [];
   for (let part = latest; part; part = part.previous) {
     if (page.retiredIds?.has(part.meta?.snapshotId)) return null;
     if (part.text) parts.push(part.text);
   }
-  return { text: parts.reverse().join(latest.meta?.mode === 'text' ? '' : '\n'), meta: latest.meta, afterClaim };
+  return { text: parts.reverse().join(latest.meta?.mode === 'text' ? '' : '\n'),
+    meta: projectCursor(latest.meta, cursor), afterClaim };
 }
 
 function originFromUrl(raw) {
@@ -572,10 +583,14 @@ export function analyzeTrace(records, options = {}) {
     stateTitle: lastState?.title ?? null,
     lastSnapshotText: lastSnapshot?.text ?? null,
     lastSnapshotMeta: lastSnapshot?.meta ?? null,
+    // Count first-page requests, even if the model later retries or chooses
+    // another tab. An embedded observation also starts a fresh snapshot.
+    snapshotStarts: chromeCalls.filter(c => c.name === 'chrome_snapshot' && !c.args?.cursor).length
+      + (observations?.embedded ?? 0),
     snapshotExists: Boolean(lastPage?.snapshotExists),
     snapshotFresh: Boolean(lastSnapshot),
     snapshotAfterClaim: lastSnapshot?.afterClaim ?? false,
-    lastStateMeta: lastState,
+    lastStateMeta: projectCursor(lastState, lastSnapshot?.meta?.nextCursor),
     lastTabsList,
     finalText: derivedFinalText ?? '',
     errorCodes: [...new Set(errorCodes)],
@@ -711,78 +726,84 @@ function citedResultTitle(evidence, { minLength = 6, query = '' } = {}) {
   return null;
 }
 
+// Keep each assertion's input contract with its evidence and predicate.
+// This way preflight and scoring cannot disagree on supported names.
+const nonempty = value => typeof value === 'string' && value.trim().length > 0;
+const count = value => Number.isSafeInteger(value) && value >= 0;
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const contains = read => ({ accepts: nonempty, read,
+  matches: (actual, value) => typeof actual === 'string' && actual.includes(value) });
+
+const assertionRules = {
+  url_contains: contains(e => e.stateUrl),
+  title_contains: contains(e => e.stateTitle),
+  text_contains: contains(e => e.lastSnapshotText),
+  text_not_contains: {
+    accepts: nonempty, read: e => e.lastSnapshotText,
+    matches(actual, value, { lastSnapshotMeta: meta }) {
+      return typeof actual === 'string' && !meta?.partial && !meta?.continued
+        && !(meta?.reads && meta.truncated) && !actual.includes(value);
+    },
+  },
+  final_text_contains: contains(e => e.finalText),
+  final_text_contains_snapshot_link_title: {
+    accepts: value => object(value) && Object.keys(value).every(key => ['query', 'minLength'].includes(key))
+      && (value.query === undefined || nonempty(value.query))
+      && (value.minLength === undefined || (count(value.minLength) && value.minLength > 0)),
+    read: citedResultTitle, matches: actual => actual !== null,
+  },
+  snapshot_after_claim: { accepts: value => typeof value === 'boolean', read: e => e.snapshotAfterClaim },
+  snapshot_continued_to_end: {
+    accepts: value => value === 'ax' || value === 'text',
+    read({ snapshotFresh, lastSnapshotMeta: meta }) {
+      return snapshotFresh && meta?.continued === true && meta.truncated === false
+        && meta.reads?.full === 0 && meta.reads.partial === 0 && meta.reads.text === 0 ? meta.mode : null;
+    },
+  },
+  snapshot_starts_equals: { accepts: count, read: e => e.snapshotStarts },
+  trace_excludes_error_code: {
+    accepts: nonempty, read: e => e.errorCodes,
+    matches: (codes, value) => Array.isArray(codes) && !codes.includes(value),
+  },
+  trace_has_error_code: {
+    accepts: nonempty, read: e => e.errorCodes,
+    matches: (codes, value) => Array.isArray(codes) && codes.includes(value),
+  },
+  chrome_tool_calls_equals: { accepts: count, read: e => e.metrics.chromeToolCalls },
+  ui_subagent_count_equals: { accepts: count, read: e => e.metrics.uiSubagentCount },
+  duplicate_calls_equals: { accepts: count, read: e => e.metrics.duplicateCalls },
+};
+
+function ruleFor(type) {
+  return typeof type === 'string' && Object.hasOwn(assertionRules, type) ? assertionRules[type] : null;
+}
+
+export function validateAssertions(assertions, source) {
+  if (!Array.isArray(assertions) || !assertions.length) throw new Error(source + ' must be a nonempty array');
+  for (const [i, assertion] of assertions.entries()) {
+    const location = source + '[' + i + ']';
+    if (!object(assertion) || Object.keys(assertion).some(key => key !== 'type' && key !== 'value')) {
+      throw new Error(location + ' must contain only type and value');
+    }
+    const rule = ruleFor(assertion.type);
+    if (!rule) throw new Error(location + ' has unsupported assertion type');
+    if (!rule.accepts(assertion.value)) throw new Error(location + ' has invalid value for ' + assertion.type);
+  }
+}
+
 // Shared Agent assertions belong to the hashed manifest. Old recordings
 // are always replayed with the rules in their own caseset.
 export function evaluateAssertions(assertions, evidence, agentAssertions = []) {
-  const results = [];
-  for (const assertion of [...assertions, ...agentAssertions]) {
+  return [...assertions, ...agentAssertions].map(assertion => {
     const type = assertion?.type;
     const value = assertion?.value;
-    let ok = false;
-    let actual;
-    switch (type) {
-      case 'url_contains':
-        actual = evidence.stateUrl;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'title_contains':
-        actual = evidence.stateTitle;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'text_contains':
-        actual = evidence.lastSnapshotText;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'text_not_contains':
-        actual = evidence.lastSnapshotText;
-        ok = typeof actual === 'string' && !evidence.lastSnapshotMeta?.partial && !evidence.lastSnapshotMeta?.continued
-          && !(evidence.lastSnapshotMeta?.reads && evidence.lastSnapshotMeta.truncated) && !actual.includes(String(value));
-        break;
-      case 'final_text_contains':
-        actual = evidence.finalText;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'final_text_contains_snapshot_link_title':
-        actual = citedResultTitle(evidence, value);
-        ok = actual !== null;
-        break;
-      case 'snapshot_after_claim':
-        actual = evidence.snapshotAfterClaim;
-        ok = actual === value;
-        break;
-      case 'snapshot_continued_to_end': {
-        const meta = evidence.lastSnapshotMeta;
-        actual = evidence.snapshotFresh && meta?.continued === true && meta.truncated === false
-          && meta.reads?.full === 0 && meta.reads.partial === 0 && meta.reads.text === 0 ? meta.mode : null;
-        ok = actual === value;
-        break;
-      }
-      case 'trace_excludes_error_code':
-        actual = evidence.errorCodes;
-        ok = Array.isArray(actual) && !actual.includes(String(value));
-        break;
-      case 'trace_has_error_code':
-        actual = evidence.errorCodes;
-        ok = evidence.errorCodes.includes(String(value));
-        break;
-      case 'chrome_tool_calls_equals':
-        actual = evidence.metrics.chromeToolCalls;
-        ok = actual === Number(value);
-        break;
-      case 'ui_subagent_count_equals':
-        actual = evidence.metrics.uiSubagentCount;
-        ok = actual === Number(value);
-        break;
-      case 'duplicate_calls_equals':
-        actual = evidence.metrics.duplicateCalls;
-        ok = actual === Number(value);
-        break;
-      default:
-        ok = false;
-        actual = `unsupported assertion type: ${String(type)}`;
-        evidence.unsupportedTypes.push(String(type));
+    const rule = ruleFor(type);
+    if (!rule) {
+      evidence.unsupportedTypes.push(String(type));
+      return { type, value, ok: false, actual: 'unsupported assertion type: ' + String(type) };
     }
-    results.push({ type, value, ok, actual: typeof actual === 'string' ? actual.slice(0, 300) : actual });
-  }
-  return results;
+    const actual = rule.read(evidence, value);
+    const ok = rule.matches ? rule.matches(actual, value, evidence) : actual === value;
+    return { type, value, ok, actual: typeof actual === 'string' ? actual.slice(0, 300) : actual };
+  });
 }

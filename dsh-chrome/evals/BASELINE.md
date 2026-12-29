@@ -4,11 +4,12 @@
 
 ## Baseline 状态
 
+- [dsh 第十六轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 在 `ce854ea` 以清单 v20 通过 [baseline-v21](reports/baseline-v21.md)（[JSON](reports/baseline-v21.json)）58/58。45 个 Agent 会话的 165 条断言全部通过，三次分页均续读至末页。无 `INVALID_TOOL_OUTPUT`、基础设施错误、数据缺口或权限违规。
 - [dsh 第十五轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8158632830) 在 `92f6697` 以清单 v19 通过 [baseline-v20](reports/baseline-v20.md)（[JSON](reports/baseline-v20.json)）55/55。无基础设施错误、数据缺口或权限违规。42 个 Agent 会话没有成功续读。example-domain r2 的认领输出被 DSH 拒绝，模型另建标签后完成任务，原判分保留。
 - [dsh 第十四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 在 `c2b07a6` 上以清单 v18 完成 [baseline-v19](reports/baseline-v19.md)（[JSON](reports/baseline-v19.json)）。53/55，未接受。GitHub 仓库页 r1、r3 以游标续读结束，旧评测器丢弃了正文。#90 修复后离线重算仅这两条断言改变。此后已在 v20 复测。
 - [dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 在 `6e3e5ae` 上使用 DSH 0.4.0-rc.1 和 caseset v17 通过 55/55 次运行。正向任务 18/18，合计 2,480,396 tokens，每次成功平均 7.06 次 Chrome 调用，共 22 次报错，均恢复。无基础设施错误、数据缺口或权限违规。见 [Markdown](reports/baseline-v18.md) 和 [JSON](reports/baseline-v18.json)。
-- 实测有五种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 改为 `a60e9f81…`，v19、v20 均为 `89bc835c…`，各有 32 个工具。跨批次的 token 差异不能归因于插件优化。
-- 当前清单为 [v20](casesets/v20.json)，SHA-256 `1ee870ed0ea9f746eadeb82ecaa6b2d873831c7e4a03e9fa3d153b416ba84ac3`。保留原 14 条 Agent 用例，新增[认领与续读任务](cases/agent-fixture-cursor/case.json)，更新 Host 和回放两项 L1。清单的 `agentAssertions` 要求所有 Agent 运行的 Chrome 工具均无 `INVALID_TOOL_OUTPUT`，即使模型改用其他方法完成任务也会判失败。待测 `baseline-v21` 要求 58/58 通过、无权限违规、无基础设施错误和数据缺口。`baseline-v17` 编号保留给 `e586e60` 与清单 v16，未归档实测。详见[长表单验证](FORM-E2E.md)和[历史报告](../STATUS.md#verification)。
+- 实测有五种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 改为 `a60e9f81…`，v19 至 v21 均为 `89bc835c…`，各有 32 个工具。跨批次的 token 差异不能归因于插件优化。
+- 当前清单为 [v21](casesets/v21.json)，SHA-256 `b9e374df63e02f8dbf2945c85ab67cdd47d35e7411ba9d044ddd3d07c1800583`。更新回放 L1 和[分页任务](cases/agent-fixture-cursor/case.json)，增加首段只取一次的断言，保留 Agent 共享的输出格式检查。待测 `baseline-v22` 要求 58/58 通过（含 168 条 Agent 断言），无权限违规、基础设施错误和数据缺口。`baseline-v17` 编号保留给 `e586e60` 与清单 v16，未归档实测。详见[长表单验证](FORM-E2E.md)和[历史报告](../STATUS.md#verification)。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
@@ -63,6 +64,6 @@
 - baseline 与 candidate 的摘要分别放 `evals/reports/`（`*.json` + `*.md`），raw trace / 截图在 `evals/runs/`（本地 gitignored）。
 - 由插件主 dsh 会话运行并生成报告；另一个 Agent 按 review issue / 评审流程复核摘要与数据一致性。报告必须能回到 case → run → sessionId。
 - 把提交号、用例集 SHA-256、模型、日期与同一批次的两份报告链接写入 [STATUS.md 的 Verification](../STATUS.md#verification)，在任何优化实现前锁定。工具配置变化时在报告中记录 `toolSettings` 和可比性结论。PR 评论保留复测现场，报告与记录随分支提交。
-- baseline-v6 至 v16 及 v18 至 v20 均按原始 `batchId` 归档。`generatedAt` 是生成报告的时点，运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
+- baseline-v6 至 v16 及 v18 至 v21 均按原始 `batchId` 归档。`generatedAt` 是生成报告的时点，运行批次和日期见 `batchId`。归档复核逐项核对清单哈希、加载的提交、会话与工具摘要。L1 无会话，报告以 `n/a` 或 `null` 标识。
 - [archive-notes.json](archive-notes.json) 按完整批次编号保存脱敏说明。用当前报告器和原始 `runs/` 摘要重建时，执行 `report.mjs --label <label> --batch <batchId> --out <新路径>.md`。Markdown 与 JSON 在同一目录新建。任一文件已存在即拒绝写入。相同标签的其他批次不会继承归档说明。仅运行脚本时，模型和插件匹配值均来自预检。
 - 历史偏差（#75）可从 Git 追溯。[9ab8a4a](https://github.com/surielzhou/dsh-plugin-build/commit/9ab8a4a) 改过 baseline-v6 至 v12 的说明，变更前版本见 [16e51c7](https://github.com/surielzhou/dsh-plugin-build/tree/16e51c7/dsh-chrome/evals/reports)。[9c7be71](https://github.com/surielzhou/dsh-plugin-build/commit/9c7be71) 为 13 份已发布 JSON 补过 `archiveNoteCount`，其中 baseline-v6 至 v14 共 9 份，smoke-followup-v11 至 v14 的 L1 共 4 份。同期新增的 baseline-v15 单独计。补字段前版本见 [589bc38](https://github.com/surielzhou/dsh-plugin-build/tree/589bc38/dsh-chrome/evals/reports)。这些历史操作没有建立改写旧报告的例外。本轮保持所有已发布文件原样，兼容逻辑见[指标说明](METRICS.md)。

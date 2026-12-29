@@ -10,7 +10,7 @@ import { zstdCompressSync } from 'node:zlib';
 import { buildReport, mdReport, writeReportFiles } from '../evals/runner/report.mjs';
 import { agentMetrics, runtimeMetadata } from '../evals/runner/run.mjs';
 import { analyzeTrace, evaluateAssertions } from '../evals/runner/trace.mjs';
-import { loadCase, loadCaseset, writeJson } from '../evals/runner/util.mjs';
+import { loadCase, loadCaseset, sha256Hex, writeJson } from '../evals/runner/util.mjs';
 
 const cli = fileURLToPath(new URL('../evals/runner/replay.mjs', import.meta.url));
 const tmp = fs.mkdtempDisposableSync(path.join(os.tmpdir(), 'dsh-replay-'));
@@ -74,16 +74,19 @@ function check(mutate, expectedError, withScript = false) {
   const final = { type: 'final', sessionId, text: 'Hello, DSH', reason: { kind: 'completed' } };
   const children = [];
   const audit = structuredClone(auditRows);
+  const session = structuredClone(records);
   const scriptMeta = withScript && structuredClone(script);
   if (withScript) {
     delete scriptMeta.exitCode;
     delete scriptMeta.timedOut;
   }
-  mutate({ report, summary, metadata, final, children, audit, script, scriptMeta });
+  mutate({ report, summary, metadata, final, children, audit, session, script, scriptMeta });
   if (withScript) {
     writeJson(path.join(tmp.path, script.runId, 'metadata.json'), scriptMeta);
     writeJson(path.join(tmp.path, script.runId, 'summary.json'), script);
   }
+  fs.writeFileSync(path.join(dir, 'raw', 'session.v4.jsonl.zstd'),
+    zstdCompressSync(Buffer.from(session.map(r => JSON.stringify(r)).join('\n'))));
   fs.writeFileSync(path.join(dir, 'raw', 'audit.jsonl'), audit.map(a => JSON.stringify(a)).join('\n'));
   writeJson(path.join(tmp.path, label + '.json'), report);
   writeJson(path.join(dir, 'summary.json'), summary);
@@ -100,16 +103,32 @@ function check(mutate, expectedError, withScript = false) {
     const totals = JSON.parse(result.stdout);
     assert.ok(totals.archiveMatched && !totals.grantStateCompared);
     assert.equal(totals.agents, 1);
-    assert.equal(totals.assertions, original.assertions.length);
+    assert.equal(totals.assertions, summary.assertions.length);
   }
 }
 
 try {
   fs.mkdirSync(path.join(dir, 'raw'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'raw', 'session.v4.jsonl.zstd'),
-    zstdCompressSync(Buffer.from(records.map(r => JSON.stringify(r)).join('\n'))));
   check(() => {});
   check(() => {}, null, true);
+  // #95: v19 predates shared Agent assertions. An invalid tool output
+  // followed by a successful snapshot still passed its two case checks.
+  check(({ report, summary, metadata, session, audit }) => {
+    const raw = fs.readFileSync(new URL('../evals/casesets/v19.json', import.meta.url));
+    const legacy = JSON.parse(raw);
+    assert.equal(legacy.agentAssertions, undefined);
+    session.find(r => r.data?.message?.toolCallId === 'denied').data.error.code = 'INVALID_TOOL_OUTPUT';
+    audit[0] = { sessionId, callId: 'denied', decision: 'allow', origin: audit[1].origin };
+    const recovered = analyzeTrace(session, { audit, stateBefore: {}, stateAfter: {} });
+    const shared = evaluateAssertions([], recovered, manifest.agentAssertions);
+    assert.ok(shared.some(c => c.type === 'trace_excludes_error_code' && !c.ok));
+    summary.caseset = { id: legacy.id, sha256: sha256Hex(raw) };
+    summary.assertions = evaluateAssertions(fixture.assertions, recovered, []);
+    assert.equal(summary.assertions.length, fixture.assertions.length);
+    Object.assign(summary, agentMetrics(recovered.metrics));
+    Object.assign(metadata, summary);
+    Object.assign(report, buildReport(label, [summary]));
+  });
   check(({ summary }) => { summary.assertions.pop(); }, /assertions mismatch/);
   // Removing only a denied call's audit leaves tool counts, permission
   // gates, outcomes and assertions unchanged. The join must still fail.

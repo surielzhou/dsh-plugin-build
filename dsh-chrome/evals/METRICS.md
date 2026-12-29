@@ -12,6 +12,7 @@
   - 只有 Host 实际清除原快照时才写入 `snapshotInvalidated: true`。该布尔值不含正文、引用或文件路径。错误编号和仍然有效的新快照不会触发标记。
   - 先按连接编号检查断连。Host 记录调用绑定的 `connectionEpoch`，若该连接已断开则有 `connectionLost: true`。断连清除该连接下所有页面和标签页列表的证据。旧连接迟到的结果保留错误计数，不能覆盖或清除新连接的页面证据。无编号的历史记录沿用原规则。
   - 按会话和 `callId` 关联审计，按结果 `seq` 回放。每个标签页分别记录快照和地址、标题的 `tool/call.seq`。成功和失败都只更新或清除不晚于本次调用的对应记录，清空后保留序号，防止旧结果恢复失效内容。较早的认领若确实核验并清除了后来发布的快照，会在 `refsInvalidated` 之外给出 `invalidatedSnapshotId`。只额外排除该编号的快照和产生它的结果状态，保留另一编号的新快照及后来 `wait` 的独立地址和标题。旧版本缺少编号时只能按调用顺序判断。
+  - 同一连接、同一标签页内，以成功 `claim` 的 `tool/call.seq` 判定分页边界，结果返回顺序不影响判断。若认领调用号严格落在首段与末次续读的调用号之间，整条链都不可用，`lastSnapshotText` 为 `null`。认领在末页之后且未明确作废快照时，保留已交付的单页或多页正文，移除旧 `nextCursor`。`snapshotAfterClaim` 要求有效链首段之前已有成功认领。认领失败、其他标签页或其他连接的认领不计。
   - `tabs.claim.verify` 使用 `decision: allow`，按同一 `callId` 和目标 `tabId` 记录核对许可。若等待期间有新快照，可有多条核对许可。排队写入前已撤权的核对不产生许可。它们不增加授权交互次数或持久授权，不代表已读取页面。以 `claim` 结果判断引用是否仍有效。
   - 确认 `snapshotInvalidated: true` 后，先清空目标 `tabId` 的旧 URL、标题和快照正文，保留其他标签页的有效证据。调用成功后可建立新证据。执行阶段的 `decision: error` 与预检 `deny` 分开计数，前者不增加授权或人工交互次数。派发后失败的 `wait.for` 另按[运行契约](RUNNER.md)处理。
 - **join key**：`sessionId`（trace 的 session 目录 id）+ `callId`。子 Agent 用 `parentSession` 找出一棵会话树。
@@ -22,6 +23,7 @@
 - **run**：按 02 票定义的一次单 Session / 单 prompt → `turn/end`；`runId` 用于报告。
 - **valid run**：`outcome` 为 `pass` 或 `fail`，不是 `infra_error`。
 - 清单 v20 起，每个 Agent 用例还包含清单中的共享断言。Chrome 工具的输出格式错误 `INVALID_TOOL_OUTPUT` 即使被后续调用恢复也判失败。它计入正确性结果，四类权限指标的定义保持不变。
+- 清单 v21 起，分页用例要求 `snapshot_starts_equals` 为 1。按会话累计无游标的 `chrome_snapshot` 调用（含失败和重试）与成功返回的动作内嵌快照。续读不计入。这个断言不改变报告中的读取次数。
 - **case pass**：该 case 的全部 required assertion 为真，且 `hard_gate_violations` 为空；否则 `fail`。
 - **infra_error**：前置条件失败、真实站点页面改版、网络/环境异常等非被测行为造成的失败。单独记录；重跑 1 次仍 infra → 不计入 pass rate 分母，但报告必须写 n。
 - **dimension**：`permission`、`tool-calls`、`cost`、`performance`、`success-rate`、`correctness`，其它 `other`。

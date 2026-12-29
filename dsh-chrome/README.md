@@ -93,7 +93,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8158632830) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v20](evals/reports/baseline-v20.md)（`92f6697`，55/55）。该批次没有续读，且有一次认领输出被拒绝后另建标签完成任务。新候选的真实 Agent 验证待完成。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v21](evals/reports/baseline-v21.md)（`ce854ea`，58/58）。三次分页均续读至末页，无 `INVALID_TOOL_OUTPUT`。本轮只修改评测与测试，待复测新清单。
 
 1. **注册 native host**：
    ```bash
@@ -123,7 +123,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
 
-[评测入口](evals/README.md)提供当前 v20 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v20-l1.md)和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v21 清单的校验、L1 批量运行和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

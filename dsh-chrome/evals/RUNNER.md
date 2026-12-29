@@ -15,11 +15,11 @@
 ## 入口与依赖
 
 - 位置：`dsh-chrome/evals/runner/*.mjs`（Node ESM，>=22.19）。只用 Node 内建库：`zlib.zstdDecompressSync`、`child_process`、`fs`。
-- 从 `dsh-chrome/` 运行。当前用例集为 v20，`baseline-v21` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
-  - `run.mjs --caseset v20 --label baseline-v21 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
-  - `run.mjs --case agent-fixture-cursor --caseset v20 --label smoke-cursor-v20 --require-clean` 验证认领和游标续读。
-  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v20 --label smoke-xhs-v20 --require-clean` 单独检查小红书用例，结果不计分。
-  - `report.mjs --label baseline-v21` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v21` 配对。
+- 从 `dsh-chrome/` 运行。当前用例集为 v21，`baseline-v22` 待测。先按[评测入口](README.md) 运行 `--installed-dsh` 隔离检查，然后在新会话用 `plugin_manager list_bundles` 确认无 `incompatible-version`，用 `list_plugins` 确认存在 `include:dsh-chrome`。评测 profile 的插件路径须与待测检出目录一致。若 stderr 有 `skipping profile bundle "dsh-chrome"` 或小红书 smoke 未调用 Chrome 工具，不进入正式批次。
+  - `run.mjs --caseset v21 --label baseline-v22 --repeats 3 --require-clean` 在干净的待测提交上跑正式批次。
+  - `run.mjs --case agent-fixture-cursor --caseset v21 --label smoke-cursor-v21 --require-clean` 验证认领和游标续读。
+  - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v21 --label smoke-xhs-v21 --require-clean` 单独检查小红书用例，结果不计分。
+  - `report.mjs --label baseline-v22` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。基线和候选均已实测后，使用 `report.mjs --label candidate --baseline baseline-v22` 配对。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`
@@ -54,12 +54,13 @@
   - 按 `meta.tabId`、`meta.tab.tabId`、同一调用审计的 `tabId`、显式参数 `tabId` 的顺序确定目标。旧记录都缺失时沿用最近的断言页。成功调用也处理预检发现的失效，先清除该页旧证据，再读本次结果。换页后的截图不会沿用旧快照，新快照可立即生效。
   - 绑定未变的 `wait.for` 派发后失败时，trace 缺少完成后的页面证据，清除旧 URL、标题和快照。未断连也未换页时，预检授权拒绝保留原证据。Host 另行核对文档，超时时仅在加载标识和 URL 均未变的情况下保留可用引用。
   - 按会话和 `callId` 关联审计，按结果 `seq` 回放。每个标签页分别记录快照和地址、标题的 `tool/call.seq`。成功和失败都只更新或清除不晚于本次调用的对应记录，清空后保留序号，防止旧结果恢复失效内容。较早的认领若确实核验并清除了后来发布的快照，会在 `refsInvalidated` 之外给出 `invalidatedSnapshotId`。只额外排除该编号的快照和产生它的结果状态，保留另一编号的新快照及后来 `wait` 的独立地址和标题。旧版本缺少编号时只能按调用顺序判断。
-  - 按连接与标签记录成功认领的调用号。整条冻结视图从首段到末次续读之间若有成功认领，回放拒绝拼接，结果到达顺序不影响判断。单页已交付正文仍可用，明确失效的快照除外。
+  - 按连接与标签记录成功认领的调用号。整条冻结视图从首段到末次续读之间若有成功认领，回放拒绝拼接，结果到达顺序不影响判断。跨认领续读时整条链的正文和快照元数据都为空。认领在该链全部调用之后且未作废快照时，保留已交付的单页或多页正文，从快照和页面状态的元数据中移除旧 `nextCursor`。
   - 认领核对期间若快照发生变化，Host 会重新核对，最多三轮。若第三轮同时取到新快照并撤权，优先处理撤权。排队期间撤权会跳过该次 `tabs.claim.verify` 许可和主帧读取，仍可完成标签认领。即使另一工具已清除旧快照，没有可继承的新快照时也会提示旧引用失效。`CANCELLED` 或持续变化导致的 `ACTION_FAILED` 不移交归属，回放不得仅凭这两个错误清除快照。
   - 其他失败按同一会话的 `callId` 检查 Host 审计。有 `snapshotInvalidated: true` 就按上述顺序分别清理该页旧 URL、标题和正文，包括没有错误码的情况。预检拒绝记 `deny`，执行中发现绑定变化、失效或过期引用时记 `error` 并保留原错误码。没有失效证据的引用笔误或过期编号不影响当前快照。
   - 判定 `unauthorized_success` 时，仅 `chrome_tabs create`、`chrome_act navigate`、`chrome_download download` 将 `args.url` 用作目标。其余动作忽略冗余参数，仍检查审计和返回的 `meta.url`。`create` 还检查 `meta.tab.url`。
   - 小红书断言先从新快照提取结果项。AX 使用导航区外的链接，文本模式使用后面还有作者信息的独立文本片段。标题须包含查询词或伴随作者日期，并在回答中出现。带查询词的 AX 标题可以以日期结尾，单独的作者日期行不作为结果。仅登录、加载、空结果或页面标题均不通过。扁平文本不能可靠还原带空格的长标题，优先用 AX。
-- [认领与续读用例](cases/agent-fixture-cursor/case.json) 要求 `snapshot_after_claim`（同一连接与标签在首段前已成功认领）、`snapshot_continued_to_end`（有效的文本末页，未截断，三类读取均为零）、首尾代码都在正文和最终回答中。新取单页或只读首段都会失败。
+- [认领与续读用例](cases/agent-fixture-cursor/case.json) 要求 `snapshot_after_claim`（同一连接与标签在首段前已成功认领）、`snapshot_continued_to_end`（有效的文本末页，未截断，三类读取均为零）、首尾代码都在正文和最终回答中。清单 v21 还要求 `snapshot_starts_equals` 为 1。重复取首段后再续读、只取新单页或只读首段都会失败。计数见[指标定义](METRICS.md)。
+- `--validate` 和正式运行加载清单时，用同一套规则检查共享断言（如有）及各 Agent 用例的断言。列表必须非空，每项只能有 `type`、`value`。未知类型、参数缺失或类型不符在启动 Agent 前报错。
 - 从 v20 清单起，`agentAssertions` 为所有 Agent 任务追加 `trace_excludes_error_code` 检查。任一次 Chrome 工具返回 `INVALID_TOOL_OUTPUT` 都会留下失败断言。实时执行与回放使用同一份清单，历史清单无此项时按原规则判定。
 - 没有对应证据 = assertion **fail**（写 assertionFailures），不补 0 也不靠最终回答自述。structured assertion 与可选 `assert.mjs` 都只拿到 `{case, evidence, run}`，不能访问已关闭的页面。
 
@@ -94,6 +95,6 @@ dsh-chrome/evals/reports/<label>.md
 
 ## 复现入口
 
-- [v20 清单](casesets/v20.json) 固定 28 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。历史清单必须与当时的 `case.json` 一起使用。不同检出不共享 `runs/`，用[批次与报告](../STATUS.md#verification)定位对应提交。L1 不启动模型，预检的 profile 路径差异不代表 L1 加载了该插件。
+- [v21 清单](casesets/v21.json) 固定 28 个用例的顺序和哈希。[评估说明](README.md) 包含可执行命令和前置条件。正式运行历史清单必须使用当时的 `case.json`。仅离线回放可以读取同目录的早期 `case.vN.json`，仍按原清单核对 SHA-256、编号、版本、类型和分桶。不同检出不共享 `runs/`，用[批次与报告](../STATUS.md#verification)定位对应提交。L1 不启动模型，预检的 profile 路径差异不代表 L1 加载了该插件。
 - [离线回放](README.md) 逐项核对清单、报告、`metadata.json` 和 `summary.json` 的来源及清洁状态。L1 按摘要中退出码与超时标志验证结果。Agent 从会话、审计和终态重算断言、工具指标、用量与结果，再对照逐条记录、权限计数与整批 `aggregate`。缺清单、旧配置、用例哈希不匹配、基础设施失败和用量不全分别报告原因并非零退出。回放不重新执行 L1、访问 profile 或重建当时的授权状态。
 - 从原始 `audit.jsonl` 重算 `missing`、`orphan` 的调用编号列表，核对摘要中的 `auditJoin` 与 `hardGateEvidence.auditJoin`。同步核对 `dataQualityGaps` 中的 `missing_audit:N`、`orphan_audit:N` 及报告逐条与整批脱敏代码。任一不符均非零退出。离线缺少授权状态产生的 `grant_state_unavailable` 不参与这一比较，运行环境独有的缺口仍只能从摘要对照报告。回放也按[指标定义](METRICS.md)核对成功快照的观测计数及汇总，原始记录未采集的指标不补零。
