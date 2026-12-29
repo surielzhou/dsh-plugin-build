@@ -2,6 +2,7 @@
 // Offline only. Never open a profile or include raw session data in errors.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { casesDir, casesetsDir, readJson, reportsDir, runsDir, sha256Hex } from './util.mjs';
 import { agentMetrics, runtimeMetadata, scriptOutcome } from './run.mjs';
@@ -96,7 +97,7 @@ function compareAudit(evidence, summary) {
     summary.dataQualityGaps.filter(g => /^(missing_audit|orphan_audit)(:|$)/.test(g)));
 }
 
-function replayAgent(summary, metadata, dir, definition, agentAssertions) {
+function replayAgent(summary, metadata, dir, definition, agentAssertions, inspect) {
   const raw = name => fs.readFileSync(path.join(dir, 'raw', name));
   const lines = name => raw(name).toString().split('\n').filter(Boolean).map(line => JSON.parse(line));
   const records = decompressSession(raw('session.v4.jsonl.zstd'));
@@ -136,6 +137,7 @@ function replayAgent(summary, metadata, dir, definition, agentAssertions) {
     terminalOk: terminal.terminalOk, assertionFailures: failures, hardGateViolations: violations, timedOut,
   });
   requireMatch('outcome', outcome, summary.outcome);
+  inspect?.({ records, summary, metadata, definition, dir });
   return { assertions: checks.length, failures: failures.length, violations: violations.length };
 }
 
@@ -163,7 +165,7 @@ function replayDefinition(entry) {
   return definition;
 }
 
-function replay(report, runs) {
+export function replayArchive(report, runs, inspect) {
   if (!/^v\d+$/.test(report.caseset?.id)) throw new ReplayError('Unsupported archive: missing or invalid caseset');
   if (report.aggregate?.paired?.baselineLabel) throw new ReplayError('Use an unpaired single-batch report');
   let cases, manifest;
@@ -193,7 +195,7 @@ function replay(report, runs) {
       const entry = cases.get(run.caseId);
       checkSource(report, run, summary, metadata, entry);
       if (run.kind === 'agent') {
-        const result = replayAgent(summary, metadata, dir, replayDefinition(entry), manifest.agentAssertions);
+        const result = replayAgent(summary, metadata, dir, replayDefinition(entry), manifest.agentAssertions, inspect);
         totals.agents++;
         totals.assertions += result.assertions;
         totals.failedAssertions += result.failures;
@@ -207,19 +209,21 @@ function replay(report, runs) {
   });
   if (!totals.agents) throw new ReplayError('No Agent sessions in this report');
   compareArchive(report, summaries);
-  return { ...totals, archiveMatched: true };
+  return { summaries, result: { ...totals, archiveMatched: true } };
 }
 
-try {
-  const { values: { label, runs = runsDir, reports = reportsDir } } = parseArgs({
-    options: { label: { type: 'string' }, runs: { type: 'string' }, reports: { type: 'string' } },
-  });
-  const report = readJson(path.join(reports, checkedId(label) + '.json'));
-  requireMatch('label', report.label, label);
-  const result = replay(report, runs);
-  console.log(JSON.stringify(result));
-  if (report.outcomes.pass !== report.runsCount) process.exitCode = 1;
-} catch (error) {
-  console.error(error instanceof ReplayError ? error.message : 'Cannot read archive. Check --label, --reports and --runs.');
-  process.exitCode = 1;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const { values: { label, runs = runsDir, reports = reportsDir } } = parseArgs({
+      options: { label: { type: 'string' }, runs: { type: 'string' }, reports: { type: 'string' } },
+    });
+    const report = readJson(path.join(reports, checkedId(label) + '.json'));
+    requireMatch('label', report.label, label);
+    const { result } = replayArchive(report, runs);
+    console.log(JSON.stringify(result));
+    if (report.outcomes.pass !== report.runsCount) process.exitCode = 1;
+  } catch (error) {
+    console.error(error instanceof ReplayError ? error.message : 'Cannot read archive. Check --label, --reports and --runs.');
+    process.exitCode = 1;
+  }
 }

@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v24 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v25 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -154,7 +154,7 @@ function gitOutput(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 }
 
-function readModelInfo() {
+export function readModelInfo() {
   const patch = fs.readFileSync(path.join(evalsDir, 'runner', 'eval-profile.patch.yml'), 'utf8');
   const block = patch.slice(patch.indexOf('agent-default-model'));
   return {
@@ -486,6 +486,12 @@ export function agentMetrics(metrics) {
   };
 }
 
+export function agentPrompt(caseDef) {
+  return caseDef.setup?.startUrl
+    ? `Start URL: ${caseDef.setup.startUrl}\n\n${caseDef.prompt}`
+    : caseDef.prompt;
+}
+
 export async function runAgentCase(caseDef, {
   label, agentAssertions, repeat = 1, stateEnv, provenance, caseset, batchId,
   attempt = 1, retryOf = null, beforeCleanup, profilePatch = path.join(evalsDir, 'runner', 'eval-profile.patch.yml'),
@@ -496,9 +502,7 @@ export async function runAgentCase(caseDef, {
   const timeoutMs = Number(caseDef.timeoutMs ?? 300000);
   const startedAt = new Date().toISOString();
   const startMs = Date.now();
-  const prompt = caseDef.setup?.startUrl
-    ? `Start URL: ${caseDef.setup.startUrl}\n\n${caseDef.prompt}`
-    : caseDef.prompt;
+  const prompt = agentPrompt(caseDef);
   fs.writeFileSync(path.join(runDir, 'prompt.txt'), prompt);
   const metadata = {
     runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat, batchId,

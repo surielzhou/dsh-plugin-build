@@ -11,7 +11,7 @@
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 继续使用 `fix/dsh-chrome-wave-5-followup`。[dsh 第十六轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 在 `ce854ea` 通过 [baseline-v21](evals/reports/baseline-v21.md) 58/58，已关闭 #92–#94。
 - [#95](https://github.com/surielzhou/dsh-plugin-build/issues/95) 处于 `Testing`。待测提交为 `345eebd`，使用 [v21 清单](evals/casesets/v21.json)，待 dsh 以 `baseline-v22` 复测和 Gemini 独立评审。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98)（`feat/dsh-chrome-form-benchmark`）进入 `Testing`，依赖 #42 的表单接口，未更改待测分支。[#97 专项](evals/FORM-BENCHMARK.md)与 #96 工具选择已接入。`experimentalBatch` 双勾选仅用于隔离试验，默认不开放。
-- [开发计划](docs/research/batch-execution-plan.md)的 P4 以真实双勾选对照为前提。当前混合页只测单步。P5 维持关闭策略，待正式复测及独立评审。
+- [开发计划](docs/research/batch-execution-plan.md)的 P4 以真实双勾选对照为前提。当前混合页只测单步。P5 已接入[正式配对检查](evals/README.md#正式配对检查)，仍保持入口关闭，待正式复测及独立评审。
 
 ## 历史进展
 
@@ -32,6 +32,7 @@
 
 ## Done
 
+- [x] 新增只读正式配对检查。清单 v24 增加 1 条 L1，正式评测每边 63 次。保留原有 15 个 Agent 用例与 168 条断言，独立核对两批来源、指标和适用范围。
 - [x] 票 10 隔离双勾选接入 Host，逐项核记进度与最终状态。清单 v23 共 32 条，增加双勾选 L1，更新 Host、动作助手和专项回放用例。保留历史定义。
 - [x] #96 明确单框、原生下拉、关联列表、确认回车和同表单填写的适用条件。保留部分完成回执，区分未派发和写后状态未知。
 - [x] 建立决策、独立事件、专项调度与回放测试。保留旧清单，补充[历史逐动作统计](evals/decisions-baseline-v21.json)。
@@ -126,7 +127,7 @@
 ## Next
 
 1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)核对 #95。确认加载提交，跑小红书、认领与续读单例、全量 smoke，再采集清单 v21 的 baseline-v22。Gemini 独立复核认领时序、断言校验与旧版回放。
-2. dsh 用同一专项驱动对比 `345eebd` 的 A、B 和当前候选的 C、D，按 #96 另复测 controls、hello、站内搜索各三次。按[新清单](evals/casesets/v23.json)跑 smoke 后采集 baseline-v24（17 条 L1 和 45 次 Agent，共 62 次）。Gemini 独立评审核对权限、逐项进度、判定与两组定义差异。
+2. dsh 用同一专项驱动对比 `345eebd` 的 A、B 和当前候选的 C、D，按 #96 另复测 controls、hello、站内搜索各三次。按[新清单](evals/casesets/v24.json)跑 smoke 后采集 baseline-v25（18 条 L1 和 45 次 Agent，共 63 次）。后续同口径候选按[正式配对检查](evals/README.md#正式配对检查)复核。Gemini 独立评审核对权限、逐项进度、判定与两组定义差异。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -136,13 +137,18 @@
 
 ## Blockers / Decisions needed
 
-- 票 10 的试验边界已记录。#97 尚缺真实 Agent 对照，无法决定混合字段扩展和是否开放批量。当前实际加载目录未指向候选。
+- 票 10 的试验边界已记录。#97 尚缺真实 Agent 对照，无法决定混合字段扩展和是否开放批量。当前实际加载目录未指向候选，尚无清单 v24 同口径的正式双批原件。
 - #95 待 dsh 复测和 Gemini 独立评审。正式批次须通过 58/58，168 条 Agent 断言均通过，分页任务三次均只取一次首段，且无 Chrome 工具输出格式错误、权限违规、基础设施错误或数据缺口。已有批次的清单和工具参数不同，不能配对归因。真实模型长表单、生产页面、截图降幅、人工授权和无明确 ARIA 关联的虚拟列表仍未验证。
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 正式配对检查（2026-12-29）
+
+- `node evals/runner/run.mjs --validate --caseset v24` 校验 33 个用例。开发树 `--only-bucket l1_script --label smoke-form-v24-dev` 通过 18/18。`node test/release-check.test.mjs` 用压缩会话验证等于 0.80 的边界、成本或 E2E 降幅不足、p95 和成功调用回退、拒绝后误报成功、额外人工交互、缺轮、改提示、替换脚本、缺授权比较、会话复用与违规重试。合成样本仅验证判定逻辑。
+- `node test/replay.mjs` 校验 31 份 schema 1 报告，拒绝两份旧格式。历史 baseline-v21 的 45 份原始会话、165 条断言回放一致，另核对每份原始任务和实际审批策略。旧清单与 v24 不可配对。未替 dsh 执行真实 Agent 或人工授权。
 
 ### 同组双勾选与专项回放（2026-12-29）
 
