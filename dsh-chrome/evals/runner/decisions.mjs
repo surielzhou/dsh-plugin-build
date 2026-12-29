@@ -1,0 +1,263 @@
+// Supplementary benchmark v1. Keep old formal runs and their replay format intact.
+// Input is one root session. Return counts only, never model text, page content,
+// raw tool arguments, identifiers, error messages, or arbitrary event labels.
+const TOOLS = new Set(['chrome_tabs', 'chrome_snapshot', 'chrome_screenshot', 'chrome_act',
+  'chrome_upload', 'chrome_history', 'chrome_download', 'chrome_eval', 'chrome_cdp']);
+const ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select',
+  'choose', 'fill', 'batch', 'scroll', 'key', 'wait']);
+const STATUSES = new Set(['verified', 'skipped', 'unknown', 'failed', 'unattempted']);
+const isChrome = name => typeof name === 'string' && name.startsWith('chrome_');
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
+const isId = value => typeof value === 'string' && value.length > 0;
+const increment = (bucket, key) => { bucket[key] = (bucket[key] ?? 0) + 1; };
+const formCounts = () => ({ attempts: 0, rejected: 0, succeeded: 0, refetches: 0, invalidArgs: 0, invalidAction: 0 });
+
+function parseArgs(raw) {
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+  } catch { /* Malformed arguments count as a call, but can't identify the action. */ }
+  return null;
+}
+
+// Durations within a category are wall time, not a sum of concurrent calls.
+// Different categories can overlap and should never be added to derive E2E.
+function elapsed(intervals) {
+  let ms = 0;
+  let end = 0;
+  for (const [from, to] of intervals.sort((a, b) => a[0] - b[0])) {
+    ms += Math.max(0, to - Math.max(end, from));
+    end = Math.max(end, to);
+  }
+  return ms;
+}
+
+function addObservation(stats, kind, obs, message, gaps) {
+  // Missing projection fields on an older run must not look like a free read.
+  const body = (Array.isArray(message?.content) ? message.content : [])
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text).join('\n');
+  const n = obs?.characters;
+  const counters = ['full', 'partial', 'text'];
+  if (!isCount(n) || n > body.length || (kind === 'explicit' && n !== body.length)
+      || (n < body.length && body.at(-n - 1) !== '\n')
+      || counters.some(key => !isCount(obs?.reads?.[key]))) {
+    gaps.add('invalid_observation');
+    return;
+  }
+  stats[kind]++;
+  stats[kind + 'Chars'] += n;
+  for (const key of counters) stats[key] += obs.reads[key];
+  if (obs.continued) stats.continued++;
+  if (obs.truncated) stats.truncated++;
+  if (obs.continued && obs.truncated) stats.retruncated++;
+}
+
+function addBatch(stats, targets, items, failed, gaps) {
+  stats.calls++;
+  const planned = Array.isArray(targets) ? targets.length : 0;
+  stats.planned += planned;
+  if (!planned || !Array.isArray(items) || items.length !== planned) {
+    gaps.add('incomplete_batch_receipt');
+    return failed;
+  }
+  // A later write can undo a prior verified item. Only unattempted items
+  // must be a suffix. Other statuses describe the final read, not chronology.
+  let stopped = false;
+  let unattempted = false;
+  for (const item of items) {
+    const status = item?.status;
+    if (!STATUSES.has(status) || typeof item.dispatched !== 'boolean'
+        || (status === 'verified' && !item.dispatched)
+        || (['skipped', 'unattempted'].includes(status) && item.dispatched)
+        || (unattempted && status !== 'unattempted')) {
+      gaps.add('invalid_batch_receipt');
+      return failed;
+    }
+    if (status !== 'verified' && status !== 'skipped') stopped = true;
+    if (status === 'unattempted') unattempted = true;
+  }
+  for (const item of items) {
+    stats[item.status]++;
+    if (item.dispatched) stats.dispatched++;
+  }
+  if (stopped && !failed) gaps.add('inconsistent_batch_success');
+  return failed || stopped;
+}
+
+export function summarizeDecisions(events, { audit = [], screenshotPurposes = {} } = {}) {
+  const gaps = new Set();
+  const summary = {
+    version: 1, assistantMessages: 0, firstInputTokens: null,
+    chromeDecisions: 0, multiCallDecisions: 0, chromeCalls: 0, chromeErrors: 0,
+    tools: {}, actions: {}, observe: { none: 0, diff: 0, full: 0, other: 0 },
+    form: { attempts: 0, rejected: 0, recoveryDecisions: 0,
+      byAction: { fill: formCounts(), choose: formCounts(), pressEnter: formCounts() } },
+    screenshots: { total: 0, fullPage: 0, viewport: 0, ms: 0, state: 0, layout: 0, other: 0, unclassified: 0 },
+    waits: { explicit: 0, embedded: 0, explicitMs: 0, embeddedMs: 0 },
+    observations: { explicit: 0, embedded: 0, explicitChars: 0, embeddedChars: 0,
+      continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, text: 0 },
+    batch: { calls: 0, planned: 0, dispatched: 0, verified: 0, skipped: 0, failed: 0,
+      unknown: 0, unattempted: 0, interrupted: 0, replanned: 0 },
+  };
+  const { form, screenshots, waits, batch } = summary;
+  const times = { chrome: [], model: [], screenshots: [], explicit: [], embedded: [] };
+  const stepStarts = new Map();
+  const messages = new Map();
+  const planned = new Map();
+  const calls = new Map();
+  const results = new Map();
+  const decisions = [];
+  const chrome = [];
+  const rows = Array.isArray(events) ? events : [];
+  const session = rows.find(e => e?.type === 'session')?.id;
+  const receipts = new Map();
+  for (const entry of audit) {
+    if (session && entry?.sessionId && entry.sessionId !== session) continue;
+    if (entry?.batch?.items && isId(entry.callId)) receipts.set(entry.callId, entry.batch.items);
+  }
+  function index(map, id, value, label) {
+    if (!isId(id)) gaps.add('missing_' + label + '_id');
+    else if (map.has(id)) gaps.add('duplicate_' + label + '_id');
+    else map.set(id, value);
+  }
+
+  // Index first so result delivery order never decides which tool it belongs to.
+  for (const event of rows.filter(e => e && e.type !== 'session').toSorted((a, b) => a.seq - b.seq)) {
+    const { data, type, seq, time } = event;
+    const message = data?.message;
+    const step = [data?.turn, data?.step].join('/');
+    if (type === 'step/start') stepStarts.set(step, time);
+    if (type === 'assistant/message') {
+      const key = isId(message?.id) ? 'id:' + message.id : 'seq:' + seq;
+      if (!isCount(seq)) gaps.add('missing_message_seq');
+      const blocks = (Array.isArray(message?.content) ? message.content : [])
+        .filter(b => b?.type === 'tool-call' && isChrome(b.name));
+      const signature = JSON.stringify(blocks.map(b => [b.id, b.name]));
+      if (messages.has(key)) {
+        if (messages.get(key) !== signature) gaps.add('conflicting_message');
+        continue;
+      }
+      messages.set(key, signature);
+      if (summary.assistantMessages++ === 0 && isCount(data?.usage?.inputTokens)) {
+        const { inputTokens, cacheReadTokens = 0, cacheWriteTokens = 0 } = data.usage;
+        // DSH reports cache hits separately. Uncached input alone varies with the warm cache.
+        if (isCount(cacheReadTokens) && isCount(cacheWriteTokens)) {
+          summary.firstInputTokens = inputTokens + cacheReadTokens + cacheWriteTokens;
+        }
+      }
+      const start = stepStarts.get(step);
+      if (isCount(start) && isCount(time) && start <= time) times.model.push([start, time]);
+      if (blocks.length) decisions.push(seq);
+      if (blocks.length > 1) summary.multiCallDecisions++;
+      for (const block of blocks) index(planned, block.id, { name: block.name, seq }, 'block');
+    } else if (type === 'tool/call') {
+      index(calls, data?.callId, event, 'call');
+      if (isChrome(data?.name)) chrome.push(event);
+    } else if (type === 'tool/result') {
+      const id = message?.toolCallId ?? message?.source?.callId;
+      if (message?.source?.callId && message.source.callId !== id) gaps.add('conflicting_result_id');
+      index(results, id, event, 'result');
+    }
+  }
+  summary.chromeDecisions = decisions.length;
+  summary.chromeCalls = chrome.length;
+  if (!messages.size) gaps.add('missing_messages');
+  if (rows.some(e => e?.type === 'session' && e.id !== session)) gaps.add('mixed_sessions');
+  for (const [id, block] of planned) {
+    const call = calls.get(id);
+    if (!call) gaps.add('missing_call');
+    else if (call.data.name !== block.name) gaps.add('mismatched_tool');
+    else if (call.seq <= block.seq) gaps.add('invalid_call_order');
+  }
+  for (const id of results.keys()) if (!calls.has(id)) gaps.add('orphan_result');
+
+  // A subsequent decision after the error (not another call from its own
+  // message) is observable. No inference about intent or recovery success.
+  const refetches = new Set();
+  const recovered = new Set();
+  const replanned = new Set();
+  for (const call of chrome) {
+    const { callId, name } = call.data;
+    if (!planned.has(callId)) gaps.add('missing_block');
+    const result = results.get(callId);
+    if (!result) gaps.add('missing_result');
+    else if (!isCount(call.seq) || !isCount(result.seq) || result.seq <= call.seq) gaps.add('invalid_result_order');
+    const { meta, message, error } = result?.data ?? {};
+    const failed = message?.isError === true;
+    if (result && typeof message?.isError !== 'boolean') gaps.add('missing_outcome');
+    if (failed) summary.chromeErrors++;
+    increment(summary.tools, TOOLS.has(name) ? name : 'other');
+    const args = parseArgs(call.data.arguments);
+    if (!args) gaps.add('invalid_arguments');
+    const timed = isCount(call.time) && isCount(result?.time) && call.time <= result.time;
+    const interval = [call.time, result?.time];
+    if (timed) times.chrome.push(interval);
+    else if (result) gaps.add('invalid_tool_timing');
+
+    if (name === 'chrome_screenshot') {
+      screenshots.total++;
+      screenshots[args?.fullPage === true ? 'fullPage' : 'viewport']++;
+      const purpose = screenshotPurposes[call.seq];
+      screenshots[['state', 'layout', 'other'].includes(purpose) ? purpose : 'unclassified']++;
+      if (timed) times.screenshots.push(interval);
+    }
+    if (name === 'chrome_snapshot' && !failed && result) {
+      addObservation(summary.observations, 'explicit', meta, message, gaps);
+    }
+    if (name !== 'chrome_act') continue;
+    const action = args?.action;
+    increment(summary.actions, ACTIONS.has(action) ? action : 'other');
+    const mode = args?.observe ?? 'none';
+    summary.observe[['diff', 'full', 'none'].includes(mode) ? mode : 'other']++;
+    if (!failed && result) {
+      if (Boolean(meta?.observation) !== ['diff', 'full'].includes(mode)) gaps.add('mismatched_observation');
+      if (meta?.observation) addObservation(summary.observations, 'embedded', meta.observation, message, gaps);
+    }
+    const wait = action === 'wait' ? 'explicit' : args?.waitFor ? 'embedded' : null;
+    if (wait) {
+      waits[wait]++;
+      if (timed) times[wait].push(interval);
+    }
+    const kind = action === 'type' && args.pressEnter === true ? 'pressEnter'
+      : ['fill', 'choose'].includes(action) ? action : null;
+    const code = error?.code ?? error?.info?.code;
+    if (kind) {
+      const counts = form.byAction[kind];
+      form.attempts++;
+      counts.attempts++;
+      if (message?.isError === false) counts.succeeded++;
+      if (failed && ['INVALID_ARGS', 'INVALID_ACTION'].includes(code)) {
+        counts[code === 'INVALID_ARGS' ? 'invalidArgs' : 'invalidAction']++;
+        counts.rejected++;
+        // Count an immediate follow-up read once, even if the previous reply
+        // contained multiple failures. Another tool may have decided to read.
+        const follow = chrome.find(c => c.seq > result.seq);
+        if (follow?.data.name === 'chrome_snapshot' && !refetches.has(follow.seq)) {
+          counts.refetches++;
+          refetches.add(follow.seq);
+        }
+        form.rejected++;
+        const next = decisions.find(seq => seq > result.seq);
+        if (next !== undefined) recovered.add(next);
+      }
+    }
+    if (action === 'batch') {
+      const items = meta?.batch?.items ?? error?.batch?.items ?? error?.info?.batch?.items ?? receipts.get(callId);
+      if (addBatch(batch, args.targets, items, failed, gaps)) {
+        batch.interrupted++;
+        const next = decisions.find(seq => seq > result?.seq);
+        if (next !== undefined) replanned.add(next);
+      }
+    }
+  }
+  form.recoveryDecisions = recovered.size;
+  batch.replanned = replanned.size;
+  screenshots.ms = elapsed(times.screenshots);
+  waits.explicitMs = elapsed(times.explicit);
+  waits.embeddedMs = elapsed(times.embedded);
+  summary.chromeMs = elapsed(times.chrome);
+  summary.stepToReplyMs = messages.size && times.model.length === messages.size ? elapsed(times.model) : null;
+  summary.gaps = [...gaps].sort();
+  return summary;
+}

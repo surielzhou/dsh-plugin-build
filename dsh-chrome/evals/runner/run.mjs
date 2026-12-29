@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v22 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v23 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -85,10 +85,11 @@ function runProcess(command, args, { cwd, env, input, timeoutMs }) {
   });
 }
 
-function makeFixtureServer() {
+function makeFixtureServer(handle) {
   const fixtureRoot = path.join(pluginRoot, 'test', 'fixtures');
   const mime = { '.html': 'text/html; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
   const server = http.createServer((req, res) => {
+    if (handle?.(req, res)) return;
     const url = new URL(req.url ?? '/', FIXTURE_ORIGIN);
     let rel = decodeURIComponent(url.pathname);
     if (rel === '/') rel = '/index.html';
@@ -210,7 +211,7 @@ export function runtimeMetadata(records) {
   return observed ?? missing;
 }
 
-function collectProvenance() {
+export function collectProvenance() {
   let runnerCommit = null;
   let gitClean = null;
   try {
@@ -485,9 +486,9 @@ export function agentMetrics(metrics) {
   };
 }
 
-async function runAgentCase(caseDef, {
-  label, agentAssertions, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId,
-  attempt = 1, retryOf = null,
+export async function runAgentCase(caseDef, {
+  label, agentAssertions, repeat = 1, stateEnv, provenance, caseset, batchId,
+  attempt = 1, retryOf = null, beforeCleanup, profilePatch = path.join(evalsDir, 'runner', 'eval-profile.patch.yml'),
 }) {
   const runId = makeRunId(label, caseDef.id, repeat);
   const runDir = path.join(runsDir, runId);
@@ -520,7 +521,7 @@ async function runAgentCase(caseDef, {
 
   const args = [
     dshCliBin(), '--profile', process.env.DSH_CHROME_EVAL_PROFILE ?? 'dsh-chrome-eval',
-    '--patch', path.join(evalsDir, 'runner', 'eval-profile.patch.yml'),
+    '--patch', profilePatch,
     '--json', '--approval-policy', 'never', '-',
   ];
   const result = await runProcess(process.execPath, args, {
@@ -529,6 +530,8 @@ async function runAgentCase(caseDef, {
     input: prompt,
     timeoutMs,
   });
+  const ended = Date.now();
+  await beforeCleanup?.();
   fs.writeFileSync(path.join(runDir, 'raw', 'stdout.ndjson'), result.stdout);
   fs.writeFileSync(path.join(runDir, 'raw', 'stderr.log'), result.stderr);
   const { events, bad } = parseNdjson(result.stdout);
@@ -537,8 +540,8 @@ async function runAgentCase(caseDef, {
   const errorEvent = [...events].reverse().find((e) => e.type === 'error');
   const sessionId = sessionEvent?.sessionId ?? finalEvent?.sessionId ?? null;
   metadata.sessionId = sessionId;
-  metadata.endedAt = new Date().toISOString();
-  metadata.durationMs = Date.now() - startMs;
+  metadata.endedAt = new Date(ended).toISOString();
+  metadata.durationMs = ended - startMs;
   metadata.exitCode = result.code;
   metadata.signal = result.signal;
   metadata.timedOut = result.timedOut;
@@ -699,7 +702,21 @@ export async function main(argv = process.argv.slice(2)) {
   const cases = ids.map(loadCase);
   const selected = args['only-bucket'] ? cases.filter((c) => c.bucket === args['only-bucket']) : cases;
   const hasAgent = selected.some((c) => c.kind === 'agent');
+  return withRunner({ hasAgent }, async stateEnv => {
+    const { all, stoppedForCleanupLeak } = await runBatch(selected, repeats, (c, attempt) => {
+      const options = { label, provenance, caseset: casesetInfo, batchId, ...attempt };
+      return c.kind === 'script'
+        ? runScriptCase(c, options)
+        : runAgentCase(c, { ...options, agentAssertions: manifest.agentAssertions, stateEnv });
+    }, markSuperseded);
+    const counts = all.reduce((acc, r) => { acc[r.outcome] = (acc[r.outcome] ?? 0) + 1; return acc; }, {});
+    console.log(JSON.stringify({ runs: all.length, counts, ...(stoppedForCleanupLeak ? { stoppedForCleanupLeak } : {}) }));
+    return !stoppedForCleanupLeak && all.every((r) => r.outcome === 'pass') ? 0 : 1;
+  });
+}
 
+// Both suites share the lock, bridge preflight, test-state restoration and HTTP lifecycle.
+export async function withRunner({ hasAgent, handle }, run) {
   fs.mkdirSync(runsDir, { recursive: true });
   const lock = path.join(runsDir, '.runner.lock');
   let lockFd = null;
@@ -720,18 +737,10 @@ export async function main(argv = process.argv.slice(2)) {
       stateEnv = preflightAgent();
       stateExisted = fs.existsSync(stateEnv.file);
       originalRaw = stateExisted ? fs.readFileSync(stateEnv.file) : null;
-      fixture = await makeFixtureServer();
+      fixture = await makeFixtureServer(handle);
       console.log(`fixture server listening at ${FIXTURE_ORIGIN}`);
     }
-    const { all, stoppedForCleanupLeak } = await runBatch(selected, repeats, (c, attempt) => {
-      const options = { label, provenance, caseset: casesetInfo, batchId, ...attempt };
-      return c.kind === 'script'
-        ? runScriptCase(c, options)
-        : runAgentCase(c, { ...options, agentAssertions: manifest.agentAssertions, stateEnv, originalState: originalRaw, stateExisted });
-    }, markSuperseded);
-    const counts = all.reduce((acc, r) => { acc[r.outcome] = (acc[r.outcome] ?? 0) + 1; return acc; }, {});
-    console.log(JSON.stringify({ runs: all.length, counts, ...(stoppedForCleanupLeak ? { stoppedForCleanupLeak } : {}) }));
-    return !stoppedForCleanupLeak && all.every((r) => r.outcome === 'pass') ? 0 : 1;
+    return await run(stateEnv);
   } finally {
     if (fixture) {
       const closed = new Promise((resolve) => fixture.close(() => resolve()));

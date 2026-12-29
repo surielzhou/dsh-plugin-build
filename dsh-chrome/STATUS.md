@@ -10,6 +10,7 @@
 
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 继续使用 `fix/dsh-chrome-wave-5-followup`。[dsh 第十六轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 在 `ce854ea` 通过 [baseline-v21](evals/reports/baseline-v21.md) 58/58，已关闭 #92–#94。
 - [#95](https://github.com/surielzhou/dsh-plugin-build/issues/95) 处于 `Testing`。待测提交为 `345eebd`，使用 [v21 清单](evals/casesets/v21.json)，待 dsh 以 `baseline-v22` 复测和 Gemini 独立评审。
+- `feat/dsh-chrome-form-benchmark` 已提供 [#97 专项驱动](evals/FORM-BENCHMARK.md)、独立判定和回放。清单 v22 增加 3 项 L1，等待 dsh 的实际模型对照。
 - [下一批长任务开发计划](docs/research/batch-execution-plan.md)位于独立文档分支 `docs/dsh-chrome-batch-plan`。先准备 [#97](https://github.com/surielzhou/dsh-plugin-build/issues/97) 真实 Agent 专项和 [#96](https://github.com/surielzhou/dsh-plugin-build/issues/96) 的误用对照。批量操作仍在 `Research`，不改变 #42 的接口和待测提交。
 
 ## 历史进展
@@ -31,6 +32,7 @@
 
 ## Done
 
+- [x] 建立决策、独立事件、专项调度与回放测试。保留旧清单，补充[历史逐动作统计](evals/decisions-baseline-v21.json)。
 - [x] 编排长表单专项、动作选择、同组双勾选原型及混合字段评审顺序，登记[设计票 10](.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md)。
 - [x] #95 回放保留认领前已交付的有效正文，移除旧游标。共享和用例断言在运行前校验。分页用例限制首段只取一次，旧定义按原清单回放。
 - [x] #92 回放按同标签和连接的认领调用号核对整条续读链，结果乱序不会跨认领续读。
@@ -122,12 +124,12 @@
 ## Next
 
 1. dsh 按[复测清单](evals/REVIEW-WAVE-5.md)核对 #95。确认加载提交，跑小红书、认领与续读单例、全量 smoke，再采集清单 v21 的 baseline-v22。Gemini 独立复核认领时序、断言校验与旧版回放。
-2. Codex 准备四步向导的独立验真和模型决策轮次统计。dsh 先采集自然操作与指导组，#96 改动后以同一任务复测。批量原型先由票 10 明确范围，再用双勾选检验两轮目标。
+2. dsh 在固定基点采集专项 A、B。Codex 改进 #96 提示，按设计票 10 实现隔离双勾选。以同一候选开关做 C、D 对照。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
    - 人工授权验收与真实下载记录一致性仍未实测（见 MANUAL-ACCEPTANCE.md）
-4. 改代码后运行全部 13 个 `test/*.test.mjs`，用 `--validate --caseset v21` 检查清单覆盖。
+4. 改代码后运行全部 `test/*.test.mjs`，用 `node evals/runner/run.mjs --validate` 检查当前清单覆盖。
 5. 在可复位的业务环境比较相同字段与保存结果，记录确认状态的截图、真实模型往返和耗时。
 
 ## Blockers / Decisions needed
@@ -139,6 +141,11 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 表单专项 form-v1（2026-12-29）
+
+- `node evals/runner/run.mjs --validate --caseset v22` 校验 31 条。开发工作树的 `--only-bucket l1_script` 通过 16/16。`form-report.mjs --history` 按 21 个正向会话重算 146 轮 Chrome 决策与 14 次误用拒绝，逐会话工具名称、次数和错误数匹配。
+- 隔离 Chrome 159.0.8154.113 使用内存探针复用 `test/form-e2e.mjs`。7 个场景通过，向导一次本地保存、零提交。错误保存和重复保存均检出。没有运行真实 Agent 或安装插件。实际评测 profile 指向另一检出的 `a35c1e3`，不能作为这个分支的候选证据。
 
 ### 长任务开发计划（2026-12-29）
 

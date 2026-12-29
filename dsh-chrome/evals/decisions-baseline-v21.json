@@ -1,0 +1,299 @@
+{
+  "schema": "decisions-v1",
+  "cases": {
+    "agent-fixture-controls": {
+      "runs": 3,
+      "pass": 3,
+      "decisions": 30,
+      "calls": 30,
+      "errors": 6,
+      "attempts": 5,
+      "rejected": 5,
+      "sessionsWithRejections": 3,
+      "recoveryDecisions": 5,
+      "byAction": {
+        "fill": {
+          "attempts": 4,
+          "rejected": 4,
+          "succeeded": 0,
+          "refetches": 3,
+          "invalidArgs": 2,
+          "invalidAction": 2
+        },
+        "choose": {
+          "attempts": 1,
+          "rejected": 1,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 1
+        },
+        "pressEnter": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        }
+      },
+      "firstInput": [
+        14233,
+        14233,
+        14233
+      ]
+    },
+    "agent-fixture-cursor": {
+      "runs": 3,
+      "pass": 3,
+      "decisions": 12,
+      "calls": 12,
+      "errors": 0,
+      "attempts": 0,
+      "rejected": 0,
+      "sessionsWithRejections": 0,
+      "recoveryDecisions": 0,
+      "byAction": {
+        "fill": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "choose": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "pressEnter": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        }
+      },
+      "firstInput": [
+        14284,
+        14284,
+        14284
+      ]
+    },
+    "agent-fixture-hello": {
+      "runs": 3,
+      "pass": 3,
+      "decisions": 30,
+      "calls": 30,
+      "errors": 6,
+      "attempts": 5,
+      "rejected": 5,
+      "sessionsWithRejections": 3,
+      "recoveryDecisions": 5,
+      "byAction": {
+        "fill": {
+          "attempts": 5,
+          "rejected": 5,
+          "succeeded": 0,
+          "refetches": 3,
+          "invalidArgs": 2,
+          "invalidAction": 3
+        },
+        "choose": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "pressEnter": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        }
+      },
+      "firstInput": [
+        14225,
+        14225,
+        14225
+      ]
+    },
+    "agent-web-example-domain": {
+      "runs": 3,
+      "pass": 3,
+      "decisions": 13,
+      "calls": 13,
+      "errors": 0,
+      "attempts": 0,
+      "rejected": 0,
+      "sessionsWithRejections": 0,
+      "recoveryDecisions": 0,
+      "byAction": {
+        "fill": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "choose": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "pressEnter": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        }
+      },
+      "firstInput": [
+        14201,
+        14201,
+        14201
+      ]
+    },
+    "agent-web-github-repo": {
+      "runs": 3,
+      "pass": 3,
+      "decisions": 11,
+      "calls": 11,
+      "errors": 2,
+      "attempts": 0,
+      "rejected": 0,
+      "sessionsWithRejections": 0,
+      "recoveryDecisions": 0,
+      "byAction": {
+        "fill": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "choose": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "pressEnter": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        }
+      },
+      "firstInput": [
+        14212,
+        14212,
+        14212
+      ]
+    },
+    "agent-web-wikipedia-browser": {
+      "runs": 3,
+      "pass": 3,
+      "decisions": 8,
+      "calls": 8,
+      "errors": 0,
+      "attempts": 0,
+      "rejected": 0,
+      "sessionsWithRejections": 0,
+      "recoveryDecisions": 0,
+      "byAction": {
+        "fill": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "choose": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "pressEnter": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        }
+      },
+      "firstInput": [
+        14236,
+        14236,
+        14236
+      ]
+    },
+    "agent-web-xhs-xinzhongshi": {
+      "runs": 3,
+      "pass": 3,
+      "decisions": 42,
+      "calls": 42,
+      "errors": 7,
+      "attempts": 4,
+      "rejected": 4,
+      "sessionsWithRejections": 3,
+      "recoveryDecisions": 4,
+      "byAction": {
+        "fill": {
+          "attempts": 1,
+          "rejected": 1,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 1
+        },
+        "choose": {
+          "attempts": 0,
+          "rejected": 0,
+          "succeeded": 0,
+          "refetches": 0,
+          "invalidArgs": 0,
+          "invalidAction": 0
+        },
+        "pressEnter": {
+          "attempts": 3,
+          "rejected": 3,
+          "succeeded": 0,
+          "refetches": 2,
+          "invalidArgs": 0,
+          "invalidAction": 3
+        }
+      },
+      "firstInput": [
+        14236,
+        14236,
+        14236
+      ]
+    }
+  }
+}

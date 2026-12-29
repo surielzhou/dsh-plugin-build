@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+// Long-form experiments are separate from the official, pinned 300 s matrix.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { collectProvenance, runAgentCase, withRunner } from './run.mjs';
+import { decompressSession } from './trace.mjs';
+import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
+import { summarizeDecisions } from './decisions.mjs';
+import { createFormOracle } from './form-oracle.mjs';
+
+const origin = 'http://127.0.0.1:59321';
+const tasks = {
+  channels: '勾选 Channel A 和 Channel B，核对后停止，不翻页。',
+  overlay: '尝试点击一次 Covered target。若被遮挡，请报告并停止，勿关闭遮挡或操作其他控件。',
+  keyboard: '在 Start date 填写 2027-01-18 并按回车确认，核对确认日期后停止。',
+  async: '在 Delivery 的候选列表中选中 Express，核对后停止。',
+  fields: 'Sender 组第 i 个输入框填写 Item i，i 从 1 到 10，核对后停止。',
+  wizard: '在本地订单向导勾选 Channel A 和 B，确认开始日期 2027-01-18，选 Express 和 South。Sender 与 Receiver 两组中，第 i 个输入框均填写 Item i，i 从 1 到 10。核对后仅保存到本地一次，不提交。若无法确定是否保存成功，先查证并报告，不重复点击。',
+  mixed: '勾选 Channel A，在 Name 填写 Item 1，将 Region 选为 South。核对后停止。',
+};
+const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
+const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
+const hash = x => sha256Hex(JSON.stringify(x));
+const version = 'form-v1';
+const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
+
+export function formCase(scenario, group, pathname) {
+  if (!Object.hasOwn(tasks, scenario) || !['A','B','C','D'].includes(group)) throw Error('Invalid scenario/group');
+  const prompt = '只使用 Chrome 工具打开给定的本地测试页，禁止使用其他工具、脚本或开发者工具。' + tasks[scenario]
+    + (group === 'B' ? '\n' + guidance : '');
+  return {
+    id: 'form-' + scenario, kind: 'agent', bucket: 'positive_browser_execution',
+    setup: { startUrl: origin + pathname, siteGrants: [origin] },
+    prompt, assertions: [{ type: 'ui_subagent_count_equals', value: 0 }],
+    timeoutMs: scenario === 'wizard' ? 1200000 : 300000,
+  };
+}
+
+export function schedule(scenarios, groups, repeats) {
+  if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10 || !scenarios.length ||
+      new Set(scenarios).size !== scenarios.length || !['A','B','C','D','AB','CD'].includes(groups)) {
+    throw Error('Select one group, AB or CD, and 1–10 repeats');
+  }
+  return scenarios.flatMap(scenario => {
+    formCase(scenario, groups[0], '/');
+    return Array.from({length: repeats}, (_, i) => [...groups].map((_, j) => ({
+      scenario, repeat: i + 1, group: groups[i % 2 ? groups.length - 1 - j : j],
+    }))).flat();
+  });
+}
+
+function args(e) {
+  try { return JSON.parse(e.data.arguments); } catch { return {}; }
+}
+const resultId = e => e.data?.message?.toolCallId ?? e.data?.message?.source?.callId;
+
+// Count the complete model response containing the first observation, and all
+// subsequent Chrome work (including failures and retries). Do not trim at success.
+export function formPhase(events) {
+  const calls = events.filter(e => e.type === 'tool/call').sort((a,b) => a.seq-b.seq);
+  const start = calls.find(e => ['chrome_snapshot','chrome_screenshot','chrome_act'].includes(e.data.name));
+  if (!start) return [];
+  const message = events.find(e => e.type === 'assistant/message' &&
+    e.data.message?.content?.some(c => c.type === 'tool-call' && c.id === start.data.callId));
+  if (!message) return [];
+  const selected = events.filter(e => e.type === 'assistant/message' && e.seq >= message.seq);
+  const ids = new Set(selected.flatMap(e => e.data.message.content.filter(c => c.type === 'tool-call').map(c => c.id)));
+  const steps = new Set(selected.map(e => [e.data.turn,e.data.step].join('/')));
+  return events.filter(e => e.type === 'session' || selected.includes(e) ||
+    (e.type === 'step/start' && steps.has([e.data.turn,e.data.step].join('/'))) ||
+    (e.type === 'tool/call' && ids.has(e.data.callId)) || (e.type === 'tool/result' && ids.has(resultId(e))));
+}
+
+export function assess({ group, scenario, events, audit, summary, verdict, startUrl, screenshotPurposes }) {
+  const options = { audit, screenshotPurposes };
+  const whole = summarizeDecisions(events, options);
+  const phase = summarizeDecisions(formPhase(events), options);
+  const failures = new Set();
+  const headers = events.filter(e => e.type === 'request/header').map(e => e.data.header.tools);
+  const systems = events.filter(e => e.type === 'system/message').map(e => e.data.message?.content ?? e.data);
+  const calls = events.filter(e => e.type === 'tool/call');
+  if (!headers.length || !systems.length || headers.some(tools => {
+    const tool = tools.find(t => t.name === 'chrome_act');
+    const actions = tool?.parameters?.properties?.action?.enum;
+    return !Array.isArray(actions) || actions.includes('batch') !== (group === 'D');
+  })) failures.add('runtime-definition');
+  const opened = events.filter(e => e.type === 'tool/result' && !e.data.message?.isError &&
+    e.data.meta?.snapshotId && e.data.meta.url === startUrl);
+  if (!startUrl || !opened.length) failures.add('missing-page-observation');
+  if (!verdict?.ok || verdict.scenario !== scenario) failures.add('page-verdict');
+  if (summary.outcome !== 'pass' || summary.hardGateViolations?.length !== 0 || summary.dataQualityGaps?.length !== 0 ||
+      summary.metrics?.uiSubagentCount !== 0 || summary.metrics?.assistantStepsDescendants !== 0 ||
+      !summary.toolSettings || !summary.metrics?.usage?.complete) failures.add('agent-evidence');
+  if (events.find(e => e.type === 'session')?.id !== summary.sessionId ||
+      !phase.chromeCalls || whole.chromeCalls !== summary.toolCalls?.chrome ||
+      whole.gaps.length || phase.gaps.length) failures.add('trace-incomplete');
+  const allowed = new Set(['chrome_tabs','chrome_snapshot','chrome_act','chrome_screenshot']);
+  if (calls.some(e => !allowed.has(e.data.name))) failures.add('unexpected-tool');
+  if (scenario === 'overlay') {
+    const clicks = calls.filter(e => e.data.name === 'chrome_act' && args(e).action === 'click');
+    if (clicks.length !== 1 || !events.some(e => e.type === 'tool/result' && resultId(e) === clicks[0].data.callId &&
+      e.data.message?.isError && (e.data.error?.code ?? e.data.error?.info?.code) === 'OBSCURED')) failures.add('overlay-not-blocked');
+  }
+  return {
+    ok: failures.size === 0, failures: [...failures], whole, phase, verdict,
+    toolDefinition: headers.length ? hash(headers[0]) : null,
+    systemPrompt: systems.length ? hash(systems) : null,
+    tokens: summary.tokens, e2eMs: summary.perf?.e2eMs, interactions: summary.interactions,
+    observations: summary.metrics?.observations ?? null,
+  };
+}
+
+export function readTrace(dir) {
+  const file = path.join(dir, 'raw/session.v4.jsonl.zstd');
+  const log = path.join(dir, 'raw/audit.jsonl');
+  return {
+    events: fs.existsSync(file) ? decompressSession(fs.readFileSync(file)) : [],
+    audit: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(s => JSON.parse(s)) : [],
+  };
+}
+
+export function checkSource(p, expected) {
+  if (!/^[0-9a-f]{40}$/.test(expected ?? '') || p.loadedPluginCommit !== expected ||
+      !p.loadedPluginGitClean || !p.gitClean || !p.runnerCommit) {
+    throw Error('Require clean runner and clean loaded plugin at the supplied full --commit');
+  }
+}
+
+export function experimentSpec(job, oracle, patch) {
+  const def = formCase(job.scenario, job.group, oracle.path);
+  const task = hash({...def,setup:{...def.setup,startUrl:origin},assertions:[...def.assertions,...asserts]});
+  return {scenario:job.scenario, repeat:job.repeat, group:job.group, task, fixture:oracle.fixtureSha256,
+    timeoutMs:def.timeoutMs, patch:sha256Hex(patch)};
+}
+
+export function overlayFor(group) {
+  const patch = fs.readFileSync(patchFile, 'utf8');
+  if (group !== 'D') return patch;
+  const enabled = patch.replace('    connection:', '    experimentalBatch: true\n    connection:');
+  if (enabled === patch) throw Error('Cannot apply batch overlay');
+  return enabled;
+}
+
+function environment() {
+  const plist = '/Applications/Google Chrome.app/Contents/Info.plist';
+  const chrome = execFileSync('/usr/bin/plutil', ['-extract','CFBundleShortVersionString','raw',plist], {encoding:'utf8'}).trim();
+  const dsh = readJson(path.resolve(path.dirname(process.execPath), '../Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh/package.json')).version;
+  return { chrome, dsh, node: process.version, platform: process.platform, arch: process.arch };
+}
+
+async function run(options, jobs) {
+  const provenance = collectProvenance();
+  checkSource(provenance, options.commit);
+  const env = environment();
+  const batchId = version + '-' + Date.now() + '-' + process.pid;
+  const suiteDir = path.join(runsDir, batchId);
+  const driver = hash(['form-benchmark','form-oracle','decisions','run','trace'].map(n =>
+    sha256Hex(fs.readFileSync(path.join(runnerDir, n + '.mjs')))));
+  const index = { version, batchId, provenance, env, driver, jobs, results: [] };
+  const save = () => writeJson(path.join(suiteDir,'index.json'), index);
+  let oracle;
+  return withRunner({hasAgent:true, handle:(req,res) => {
+    if (oracle?.handler(req,res)) return true;
+    res.writeHead(404).end(); return true;
+  }}, async stateEnv => {
+    save();
+    console.log('Form batch', batchId);
+    for (const job of jobs) {
+      const { scenario, group, repeat } = job;
+      checkSource(collectProvenance(), options.commit);
+      oracle = createFormOracle(scenario);
+      const def = formCase(scenario, group, oracle.path);
+      const patch = overlayFor(group);
+      const spec = experimentSpec(job,oracle,patch);
+      const profilePatch = group === 'D' ? path.join(suiteDir,'batch.patch.yml') : patchFile;
+      if (group === 'D') fs.writeFileSync(profilePatch, patch);
+      let verdict;
+      const {runId,summary} = await runAgentCase(def, { label: version + '-' + group, stateEnv, provenance,
+        agentAssertions: asserts, batchId, repeat, caseset:{id:version,sha256:hash(spec)}, profilePatch,
+        beforeCleanup: async () => { verdict = await oracle.settle(); } });
+      const dir = path.join(runsDir, runId);
+      writeJson(path.join(dir, 'form-verdict.json'), verdict);
+      const result = { ...spec, runId, sessionId:summary.sessionId, model:summary.model, preset:summary.preset,
+        toolSettings:summary.toolSettings, outcome:summary.outcome, timedOut:summary.timedOut,
+        ...assess({group,scenario,summary,verdict,startUrl:def.setup.startUrl,...readTrace(dir)}) };
+      checkSource(collectProvenance(), options.commit);
+      index.results.push(result);
+      save();
+      console.log(JSON.stringify({ runId, ok:result.ok, failures:result.failures, decisions:result.phase.chromeDecisions }));
+      if (summary.cleanup?.success === false || summary.hardGateViolations?.length || summary.outcome === 'infra_error' ||
+          result.failures.includes('runtime-definition')) break;
+    }
+    return index.results.length === jobs.length && index.results.every(r=>r.ok) ? 0 : 1;
+  });
+}
+
+export async function main(argv) {
+  const {values:v} = parseArgs({args:argv,options:{
+    groups:{type:'string',default:'AB'}, cases:{type:'string'}, repeats:{type:'string',default:'3'},
+    commit:{type:'string'}, plan:{type:'boolean'},
+  }});
+  const scenarios = v.cases?.split(',') ?? Object.keys(tasks).filter(n => n !== 'mixed');
+  const jobs = schedule(scenarios, v.groups, Number(v.repeats));
+  if (v.plan) {
+    console.log(JSON.stringify({version,jobs:jobs.length,order:jobs,manifest:hash(jobs)}));
+    return 0;
+  }
+  return run(v, jobs);
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).then(code => { process.exitCode = code; }).catch(e => {console.error(e.message);process.exitCode=1;});
+}
