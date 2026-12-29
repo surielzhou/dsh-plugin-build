@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { readJson, runsDir, sha256Hex } from './util.mjs';
+import { agentPrompt } from './run.mjs';
 import { summarizeDecisions } from './decisions.mjs';
 import { createFormOracle } from './form-oracle.mjs';
-import { readTrace, checkSource, driverDigest, assess, formCase, experimentSpec, overlayFor } from './form-benchmark.mjs';
+import { readTrace, checkSource, driverDigest, assess, formCase, experimentSpec, overlayFor, schedule } from './form-benchmark.mjs';
 
 const same = (items, fn) => items.length > 0 && items.every(r => isDeepStrictEqual(fn(r),fn(items[0])));
 const row = (r, fields) => Object.fromEntries(fields.map(k => [k, r[k]]));
@@ -51,6 +52,22 @@ export function historical(report, root) {
   return {schema:'decisions-v1', cases};
 }
 
+// The index is written by the scheduler. Compare it to all run directories
+// for the same batch so dropping a failed pair cannot manufacture a pass.
+function checkMembership(index, root) {
+  const expected = new Set(index.results.map(r => r.runId));
+  for (const entry of fs.readdirSync(root, {withFileTypes:true})) {
+    if (!entry.isDirectory() || !/^form-v1-[ABCD]__/.test(entry.name)) continue;
+    const dir = path.join(root, entry.name);
+    const belongs = ['metadata.json','summary.json'].some(name => {
+      const file = path.join(dir,name);
+      return fs.existsSync(file) && readJson(file).batchId === index.batchId;
+    });
+    if (belongs && !expected.delete(entry.name)) throw Error('Form batch membership mismatch');
+  }
+  if (expected.size) throw Error('Incomplete form batch membership');
+}
+
 // Recompute all per-run evidence used by the comparison. A missing result is
 // a gap, never an invitation to discard a timeout or cherry-pick a retry.
 export function verifyIndex(index, root, annotations={}) {
@@ -58,6 +75,16 @@ export function verifyIndex(index, root, annotations={}) {
       new Set(index.results.map(r=>r.runId)).size !== index.results.length) throw Error('Incomplete or duplicate experiment');
   checkSource(index.provenance, index.provenance?.loadedPluginCommit);
   if (index.driver !== driverDigest()) throw Error('Replay with the runner used to collect these events');
+  if (!['chrome','dsh','node','platform','arch'].every(k=>typeof index.env?.[k] === 'string' && index.env[k].trim())) {
+    throw Error('Missing form environment');
+  }
+  const scenarios = [...new Set(index.jobs.map(j=>j.scenario))];
+  const groups = [...new Set(index.jobs.map(j=>j.group))].join('');
+  const repeats = index.jobs.length / (scenarios.length * groups.length);
+  if (!isDeepStrictEqual(schedule(scenarios,groups,repeats),index.jobs)) throw Error('Invalid form schedule');
+  checkMembership(index,root);
+  const addresses = new Set(), sessions = new Set();
+  let lastEnd = -Infinity;
   const results = index.results.map((r,i) => {
     const {scenario,group,repeat,runId} = r;
     const dir = localRun(root,runId);
@@ -68,7 +95,19 @@ export function verifyIndex(index, root, annotations={}) {
     const startUrl = prompt.split('\n')[0].slice('Start URL: '.length);
     const spec = experimentSpec(index.jobs[i],createFormOracle(scenario),overlayFor(group));
     const hash = sha256Hex(JSON.stringify(spec));
-    const fields = ['sessionId','runId','label','batchId','caseId','caseset','provenance','repeat','timedOut'];
+    const fields = ['sessionId','runId','label','batchId','caseId','caseset','provenance','repeat','timedOut',
+      'startedAt','endedAt','durationMs','attempt','retryOf','exitCode','model'];
+    if (summary.outcome === 'pass') fields.push('preset','toolSettings');
+    const start = Date.parse(metadata.startedAt), end = Date.parse(metadata.endedAt);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < lastEnd || end < start ||
+        !Number.isSafeInteger(metadata.durationMs) || metadata.durationMs < 0 ||
+        metadata.attempt !== 1 || metadata.retryOf !== null || metadata.supersededBy || summary.supersededBy ||
+        addresses.has(startUrl) || (summary.sessionId && sessions.has(summary.sessionId))) {
+      throw Error('Invalid form order or repeated run: '+runId);
+    }
+    lastEnd = end;
+    addresses.add(startUrl);
+    sessions.add(summary.sessionId);
     if (!isDeepStrictEqual(row(metadata,fields),row(summary,fields)) || metadata.promptSha256 !== sha256Hex(prompt) ||
         metadata.timeoutMs !== spec.timeoutMs || !startUrl.startsWith('http://127.0.0.1:59321/form-') ||
         !isDeepStrictEqual(row(r,Object.keys(spec)),spec) || !isDeepStrictEqual(index.jobs[i], {scenario,group,repeat}) ||
@@ -77,7 +116,7 @@ export function verifyIndex(index, root, annotations={}) {
         summary.caseId !== 'form-'+scenario || summary.repeat !== repeat || summary.label !== 'form-v1-'+group ||
         !isDeepStrictEqual(row(r,['model','toolSettings','preset','outcome','timedOut']),
           row(summary,['model','toolSettings','preset','outcome','timedOut'])) ||
-        prompt !== 'Start URL: '+startUrl+'\n\n'+formCase(scenario,group,new URL(startUrl).pathname).prompt) {
+        prompt !== agentPrompt(formCase(scenario,group,new URL(startUrl).pathname))) {
       throw Error('Form metadata mismatch: '+runId);
     }
     const inputs = {group,scenario,summary,verdict,startUrl,...readTrace(dir)};

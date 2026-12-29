@@ -5,8 +5,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
-import { analyzeTrace, decompressSession, HARD_GATE_NAMES } from './trace.mjs';
+import { agentMetrics, agentPrompt, collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
+import { analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
 import { summarizeDecisions } from './decisions.mjs';
 import { createFormOracle } from './form-oracle.mjs';
@@ -101,10 +101,9 @@ function definitions(events, group, summary) {
 
 // The profile state is not archived. Keep the live grant check, independently
 // rebuild all trace-observable gates, and bind each row to its originating call.
-function auditMatches(events, audit, summary, calls, results) {
+function auditMatches(replay, audit, summary, calls, results) {
   if (!audit.length || !summary.sessionId || !summary.hardGateEvidence?.stateCompared ||
       audit.some(a => !a?.callId || a.sessionId !== summary.sessionId)) return false;
-  const replay = analyzeTrace(events, { audit });
   if (replay.auditGaps.some(g => g !== 'grant_state_unavailable') ||
       HARD_GATE_NAMES.some(k => replay.hardGates[k] || summary.hardGates?.[k] !== 0)) return false;
   const byId = Map.groupBy(audit, a => a.callId);
@@ -137,7 +136,29 @@ function auditMatches(events, audit, summary, calls, results) {
   return true;
 }
 
-export function assess({ group, scenario, events, audit = [], summary, verdict, startUrl, screenshotPurposes }) {
+// Only compact, non-sensitive page counts survive the run. Validate what
+// can be checked independently before trusting the collector's verdict.
+function pageMatches(v, scenario) {
+  const wizard = scenario === 'wizard';
+  return v?.ok === true && v.scenario === scenario && isDeepStrictEqual(v.errors, []) &&
+    v.verifiedSaves === Number(wizard) && v.saves === Number(wizard) &&
+    v.submits === 0 && v.wrongTargets === 0 && v.coveredPresses === 0 &&
+    v.choiceClicks === Number(wizard || scenario === 'async') &&
+    v.confirmedEnters === Number(wizard || scenario === 'keyboard') &&
+    Number.isSafeInteger(v.events) && (scenario === 'overlay' ? v.events === 0 : v.events > 0);
+}
+
+// A matching prompt.txt alone cannot establish natural tool selection. The
+// session must contain exactly the scheduled user task, including its URL.
+// Other DSH user/message records carry runtime context and skill metadata.
+function taskMatches(events, scenario, group, startUrl) {
+  if (!startUrl?.startsWith(origin + '/form-')) return false;
+  const user = events.filter(e => e.type === 'user/message' && e.data?.source?.kind === 'user');
+  const expected = agentPrompt(formCase(scenario, group, startUrl.slice(origin.length)));
+  return user.length === 1 && isDeepStrictEqual(user[0].data.content, [{ type:'text', text:expected }]);
+}
+
+export function assess({ group, scenario, events, audit = [], finalEvent, summary, verdict, startUrl, screenshotPurposes }) {
   const options = { audit, screenshotPurposes };
   const whole = summarizeDecisions(events, options);
   const phase = summarizeDecisions(formPhase(events), options);
@@ -146,8 +167,23 @@ export function assess({ group, scenario, events, audit = [], summary, verdict, 
   const systems = events.filter(e => e.type === 'system/message').map(e => e.data.message?.content ?? e.data);
   const calls = events.filter(e => e.type === 'tool/call');
   const results = new Map(events.filter(e => e.type === 'tool/result').map(e => [resultId(e), e]));
-  if (!runtime || !systems.length) failures.add('runtime-definition');
-  if (!auditMatches(events, audit, summary, calls, results)) failures.add('audit-evidence');
+  if (!runtime || !systems.length || events.findLast(e=>e.type==='approval/policy')?.data.policy !== 'never') {
+    failures.add('runtime-definition');
+  }
+  if (!taskMatches(events, scenario, group, startUrl)) failures.add('task-mismatch');
+  const replay = analyzeTrace(events, { audit });
+  if (!auditMatches(replay, audit, summary, calls, results)) failures.add('audit-evidence');
+  // The experiment excludes child sessions. Reuse the formal trace projections
+  // and compare the persisted form on both live and offline runs.
+  const measured = JSON.parse(JSON.stringify(agentMetrics(replay.metrics)));
+  if (!measured.metrics.usage.complete || !(measured.tokens?.total > 0) || !(measured.perf.e2eMs > 0) ||
+      !Number.isFinite(whole.firstInputTokens) || replay.errorCodes.includes('INVALID_TOOL_OUTPUT') ||
+      Object.keys(measured).some(key => !isDeepStrictEqual(measured[key], summary[key]))) {
+    failures.add('metrics-mismatch');
+  }
+  const terminal = evaluateAgentTerminal({exitCode:summary.exitCode, timedOut:summary.timedOut, finalEvent});
+  if (!terminal.terminalOk || finalEvent?.sessionId !== summary.sessionId ||
+      replay.terminalReason !== 'completed' || summary.terminalReason !== 'completed') failures.add('terminal-evidence');
   // summarizeDecisions separately verifies delivered body lengths and the
   // observation tail. A navigate + observe can supply the first page read.
   const opened = calls.some(call => {
@@ -159,7 +195,7 @@ export function assess({ group, scenario, events, audit = [], summary, verdict, 
       Number.isInteger(obs.tabId) && obs.tabId === meta.tabId && obs.url === startUrl && meta.url === startUrl;
   });
   if (!startUrl || !opened) failures.add('missing-page-observation');
-  if (!verdict?.ok || verdict.scenario !== scenario) failures.add('page-verdict');
+  if (!pageMatches(verdict, scenario)) failures.add('page-verdict');
   if (summary.outcome !== 'pass' || summary.timedOut !== false ||
       summary.hardGateViolations?.length !== 0 || summary.dataQualityGaps?.length !== 0 ||
       summary.metrics?.uiSubagentCount !== 0 || summary.metrics?.assistantStepsDescendants !== 0 ||
@@ -187,8 +223,18 @@ export function assess({ group, scenario, events, audit = [], summary, verdict, 
 export function readTrace(dir) {
   const file = path.join(dir, 'raw/session.v4.jsonl.zstd');
   const log = path.join(dir, 'raw/audit.jsonl');
+  const stdout = path.join(dir, 'raw/stdout.ndjson');
+  let finalEvent;
+  if (fs.existsSync(stdout)) {
+    for (const line of fs.readFileSync(stdout, 'utf8').split('\n').filter(Boolean)) {
+      try {
+        const event = JSON.parse(line);
+        if (event.type === 'final') finalEvent = event;
+      } catch { finalEvent = undefined; break; }
+    }
+  }
   return {
-    events: fs.existsSync(file) ? decompressSession(fs.readFileSync(file)) : [],
+    finalEvent, events: fs.existsSync(file) ? decompressSession(fs.readFileSync(file)) : [],
     audit: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(s => JSON.parse(s)) : [],
   };
 }
@@ -267,7 +313,7 @@ async function run(options, jobs) {
       checkSource(collectProvenance(), options.commit, provenance.runnerCommit);
       console.log(JSON.stringify({ runId, ok:result.ok, failures:result.failures, decisions:result.phase.chromeDecisions }));
       if (summary.cleanup?.success === false || summary.hardGateViolations?.length || summary.outcome === 'infra_error' ||
-          result.failures.includes('runtime-definition')) break;
+          result.failures.some(code => ['runtime-definition', 'task-mismatch'].includes(code))) break;
     }
     return index.results.length === jobs.length && index.results.every(r=>r.ok) ? 0 : 1;
   });

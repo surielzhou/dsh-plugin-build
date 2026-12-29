@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
-import { agentMetrics, runtimeMetadata } from '../evals/runner/run.mjs';
+import { agentMetrics, agentPrompt, runtimeMetadata } from '../evals/runner/run.mjs';
 import { analyzeTrace } from '../evals/runner/trace.mjs';
 import { sha256Hex, writeJson } from '../evals/runner/util.mjs';
 import { assess, driverDigest, checkSource, experimentSpec, formCase, overlayFor, schedule } from '../evals/runner/form-benchmark.mjs';
@@ -30,10 +30,11 @@ assert.notEqual(make('C').patch,make('D').patch);
 assert.equal(make('C').fixture,make('D').fixture);
 
 const origin='http://127.0.0.1:59321';
-const startUrl=origin+'/form-test.html';
+const startPage=(group,repeat)=>'/form-'+group+repeat+'.html';
 const batchId='form-v1-synthetic';
 function sample({group,scenario,repeat}, {system='private system', sandbox='workspace-write',
     description='One action', embedded=false, timeout=false}={}) {
+  const startUrl=origin+startPage(group,repeat);
   const sessionId='session-'+group+repeat;
   const enabled=group==='D';
   const props={action:{enum:['click','navigate',...(enabled ? ['batch'] : [])]},
@@ -72,7 +73,8 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   }
   const tab={tabId:1,url:startUrl};
   const snapshot={...tab,snapshotId:'ss',characters:1,reads:{full:1,partial:0,text:0}};
-  emit('user/message',{});
+  const task=agentPrompt(formCase(scenario,group,new URL(startUrl).pathname));
+  emit('user/message',{source:{kind:'user'},content:[{type:'text',text:task}]});
   add('chrome_tabs',{action:'claim',tabId:1});
   if (embedded) add('chrome_act',{action:'navigate',url:startUrl,observe:'full'},{...tab,observation:snapshot});
   else add('chrome_snapshot',{},snapshot);
@@ -84,11 +86,19 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   emit('turn/end',{reason:{kind:'completed'}});
   const state={siteGrants:{[origin]:{}}};
   const evidence=analyzeTrace(events,{audit,stateBefore:state,stateAfter:state});
-  const summary={sessionId,runId:'run-'+group+repeat,caseId:'form-'+scenario,label:'form-v1-'+group,
+  const summary={sessionId,runId:'form-v1-'+group+'__run-'+repeat,caseId:'form-'+scenario,label:'form-v1-'+group,
     repeat,batchId,provenance:source,outcome:timeout?'fail':'pass',timedOut:timeout,
     hardGateViolations:[],hardGateEvidence:evidence.hardGateEvidence,hardGates:evidence.hardGates,
     dataQualityGaps:timeout?['timeout']:[],...runtimeMetadata(events),...agentMetrics(evidence.metrics)};
-  return {scenario,group,events,audit,summary,verdict:{scenario,ok:true},startUrl};
+  const start=1000*(jobs.findIndex(j=>j.group===group && j.repeat===repeat)+1);
+  Object.assign(summary,{exitCode:0,terminalReason:'completed',attempt:1,retryOf:null,
+    startedAt:new Date(start).toISOString(),endedAt:new Date(start+500).toISOString(),durationMs:500});
+  const finalEvent={type:'final',sessionId,reason:{kind:'completed'}};
+  const wizard=scenario==='wizard';
+  const verdict={scenario,ok:true,errors:[],verifiedSaves:Number(wizard),saves:Number(wizard),submits:0,
+    events:scenario==='overlay'?0:40,wrongTargets:0,coveredPresses:0,
+    choiceClicks:Number(wizard || scenario==='async'),confirmedEnters:Number(wizard || scenario==='keyboard')};
+  return {scenario,group,events,audit,summary,verdict,startUrl,finalEvent};
 }
 
 const data=sample({group:'C',scenario:'overlay',repeat:1});
@@ -107,10 +117,35 @@ for (const patch of [{group:'D'},{startUrl:'wrong'},{verdict:{ok:false}}, {audit
   {summary:{...summary,dataQualityGaps:['gap']}},{events:events.slice(0,-2)}]) {
   assert.equal(assess({...data,...patch}).ok,false);
 }
+// The actual task is part of the experiment, even when the prompt file,
+// run metadata and tool calls still match the original business goal.
+for (const change of [
+  d => { d.events.find(e=>e.type==='user/message').data.content[0].text+=' use batch'; },
+  d => { d.events.find(e=>e.type==='user/message').data.source.kind='runtime-context'; },
+  d => { d.events.push(d.events.find(e=>e.type==='user/message')); },
+  d => { d.summary.tokens.total++; },
+  d => { d.summary.perf.e2eMs--; },
+  d => { d.summary.interactions.humanInteractionCount++; },
+  d => { d.events.at(-1).data.reason.kind='error'; },
+  d => { d.finalEvent.sessionId='other'; },
+  d => { d.finalEvent.reason.kind='cancelled'; },
+  d => { delete d.finalEvent; },
+]) {
+  const changed=structuredClone(data);
+  change(changed);
+  assert.equal(assess(changed).ok,false);
+}
 events.at(-2).data.error.code='INVALID_ACTION';
 assert.ok(assess(data).failures.includes('overlay-not-blocked'));
 
+const wizard=sample({scenario:'wizard',group:'C',repeat:1});
+assert.ok(assess(wizard).ok);
+for (const changes of [{saves:0},{verifiedSaves:0},{submits:1},{wrongTargets:1},{errors:['submit']},
+  {coveredPresses:1},{confirmedEnters:0},{choiceClicks:2},{events:0}]) {
+  assert.ok(assess({...wizard,verdict:{...wizard.verdict,...changes}}).failures.includes('page-verdict'));
+}
 const embedded=sample(jobs[0],{embedded:true});
+assert.ok(assess({...embedded,verdict:{ok:true,scenario:'channels'}}).failures.includes('page-verdict'));
 assert.deepEqual(assess(embedded).failures,[]);
 assert.ok(assess({...embedded,audit:embedded.audit.filter(a=>a.actionClass!=='observe')}).failures.includes('audit-evidence'));
 const observed=embedded.events.find(e=>e.data?.meta?.observation);
@@ -130,7 +165,7 @@ try {
   function archive(job,options={}) {
     const {group,scenario}=job;
     const inputs=sample(job,options);
-    const {events,audit,summary,verdict}=inputs;
+    const {events,audit,summary,verdict,startUrl}=inputs;
     const spec=experimentSpec(job,createFormOracle(scenario),overlayFor(group));
     summary.caseset={id:'form-v1',sha256:sha256Hex(JSON.stringify(spec))};
     const {runId,sessionId,model,preset,toolSettings,outcome,timedOut}=summary;
@@ -138,8 +173,8 @@ try {
     fs.mkdirSync(path.join(dir,'raw'),{recursive:true});
     writeJson(path.join(dir,'summary.json'),summary);
     writeJson(path.join(dir,'form-verdict.json'),verdict);
-    const task=formCase(scenario,group,new URL(startUrl).pathname);
-    const prompt='Start URL: '+startUrl+'\n\n'+task.prompt;
+    const prompt=agentPrompt(formCase(scenario,group,new URL(startUrl).pathname));
+    fs.writeFileSync(path.join(dir,'raw','stdout.ndjson'),JSON.stringify(inputs.finalEvent)+'\n');
     fs.writeFileSync(path.join(dir,'prompt.txt'),prompt);
     writeJson(path.join(dir,'metadata.json'), {...summary,promptSha256:sha256Hex(prompt),timeoutMs:spec.timeoutMs});
     const lines=rows=>rows.map(row=>JSON.stringify(row)).join('\n');
@@ -149,7 +184,8 @@ try {
   }
   function replay(opts={}) {
     const results=jobs.map(job=>archive(job,job.group==='D'?opts:{}));
-    const index={version:'form-v1',jobs,results,batchId,provenance:source,driver:driverDigest()};
+    const env={chrome:'159',dsh:'test',node:process.version,platform:process.platform,arch:process.arch};
+    const index={version:'form-v1',jobs,results,batchId,provenance:source,driver:driverDigest(),env};
     return verifyIndex(JSON.parse(JSON.stringify(index)),tmp.path);
   }
   const gate=index=>compare(index).comparisons[0].twoRoundGate;
@@ -157,12 +193,34 @@ try {
   assert.equal(gate(success),true);
   assert.throws(()=>verifyIndex({...success,driver:'old'},tmp.path),/Replay with the runner/);
   assert.throws(()=>verifyIndex({...success,provenance:{...source,gitClean:false}},tmp.path),/clean runner/);
+  assert.throws(()=>verifyIndex({...success,env:{}},tmp.path),/environment/);
+  const partial={...success,jobs:jobs.slice(0,4),results:success.results.slice(0,4)};
+  assert.throws(()=>verifyIndex(partial,tmp.path),/batch membership/);
+  const reordered=[1,0,2,3,4,5];
+  for (const name of ['summary.json','metadata.json']) {
+    const files=success.results.map(r=>path.join(tmp.path,r.runId,name));
+    const original=files.map(f=>JSON.parse(fs.readFileSync(f)));
+    for (const i of [0,1]) {
+      const {startedAt,endedAt}=original[reordered[i]];
+      writeJson(files[i],{...original[i],startedAt,endedAt});
+    }
+  }
+  assert.throws(()=>verifyIndex(success,tmp.path),/order/);
+  replay();
   const promptFile=path.join(tmp.path,success.results[0].runId,'prompt.txt');
   const original=fs.readFileSync(promptFile,'utf8');
   fs.writeFileSync(promptFile,original+' edited');
   assert.throws(()=>verifyIndex(success,tmp.path),/metadata mismatch/);
   fs.writeFileSync(promptFile,original);
-  const file=path.join(tmp.path,success.results[1].runId,'raw','audit.jsonl');
+  const dRun=path.join(tmp.path,success.results[1].runId);
+  const raw=path.join(dRun,'raw','session.v4.jsonl.zstd');
+  const recorded=fs.readFileSync(raw);
+  const injected=sample(jobs[1]).events;
+  injected.find(e=>e.type==='user/message').data.content[0].text+=' use batch';
+  fs.writeFileSync(raw,zstdCompressSync(Buffer.from(injected.map(e=>JSON.stringify(e)).join('\n'))));
+  assert.throws(()=>verifyIndex(success,tmp.path),/metrics differ/);
+  fs.writeFileSync(raw,recorded);
+  const file=path.join(dRun,'raw','audit.jsonl');
   const rows=fs.readFileSync(file,'utf8').split('\n').map(JSON.parse);
   fs.unlinkSync(file);
   assert.throws(()=>verifyIndex(success,tmp.path),/metrics differ/);
@@ -179,6 +237,15 @@ try {
   assert.equal(gate(failed),null);
   const noTrace=assess({...data,events:[],audit:[],summary:{...summary,outcome:'infra_error'}});
   assert.ok(!noTrace.ok && noTrace.failures.includes('trace-incomplete'));
+  replay();
+  const altered=structuredClone(success);
+  const target=altered.results[1];
+  const summaryFile=path.join(tmp.path,target.runId,'summary.json');
+  const modified=JSON.parse(fs.readFileSync(summaryFile));
+  modified.tokens.total=target.tokens.total=1;
+  modified.metrics.tokens.total=1;
+  writeJson(summaryFile,modified);
+  assert.throws(()=>verifyIndex(altered,tmp.path),/metrics differ/);
   const {results}=success;
   results[1].phase.batch.verified=1;
   assert.equal(gate(success),false);

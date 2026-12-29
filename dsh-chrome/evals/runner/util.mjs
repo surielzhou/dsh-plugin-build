@@ -12,7 +12,7 @@ export const casesDir = path.join(evalsDir, 'cases');
 export const casesetsDir = path.join(evalsDir, 'casesets');
 export const runsDir = path.join(evalsDir, 'runs');
 export const reportsDir = path.join(evalsDir, 'reports');
-export const CURRENT_CASESET = 'v24';
+export const CURRENT_CASESET = 'v25';
 
 export function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));

@@ -9,7 +9,7 @@
 - [dsh 第十四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 在 `c2b07a6` 上以清单 v18 完成 [baseline-v19](reports/baseline-v19.md)（[JSON](reports/baseline-v19.json)）。53/55，未接受。GitHub 仓库页 r1、r3 以游标续读结束，旧评测器丢弃了正文。#90 修复后离线重算仅这两条断言改变。此后已在 v20 复测。
 - [dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 在 `6e3e5ae` 上使用 DSH 0.4.0-rc.1 和 caseset v17 通过 55/55 次运行。正向任务 18/18，合计 2,480,396 tokens，每次成功平均 7.06 次 Chrome 调用，共 22 次报错，均恢复。无基础设施错误、数据缺口或权限违规。见 [Markdown](reports/baseline-v18.md) 和 [JSON](reports/baseline-v18.json)。
 - 实测有五种 `toolSettings`。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 改为 `a60e9f81…`，v19 至 v21 均为 `89bc835c…`，各有 32 个工具。跨批次的 token 差异不能归因于插件优化。
-- 当前清单为 [v24](casesets/v24.json)，SHA-256 e97275ea52e15dd1d4d06a772a8346b429c425e292d4313e449fdd5379d90d52。正式批次 baseline-v25 需 63/63 通过，含 168 条 Agent 断言。本次新增[正式配对检查](README.md#正式配对检查)的 L1 回归。[表单专项](FORM-BENCHMARK.md)单独验收。#95 的清单 v21 和 baseline-v22 单独在 345eebd 复测。baseline-v17 编号保留给 e586e60 与清单 v16，未归档实测。
+- 当前清单为 [v25](casesets/v25.json)，SHA-256 a7323de1ebc8d328ba29ae54a55b39c0cef0dbb6760fb2818fc862e5ce756bf8。正式批次 baseline-v26 需 63/63 通过，含 168 条 Agent 断言。[表单专项](FORM-BENCHMARK.md)补充实际输入、会话终态、耗时、成本与批次完整性回归。沿用[正式配对检查](README.md#正式配对检查)。#95 的清单 v21 和 baseline-v22 单独在 345eebd 复测。baseline-v17 编号保留给 e586e60 与清单 v16，未归档实测。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 
