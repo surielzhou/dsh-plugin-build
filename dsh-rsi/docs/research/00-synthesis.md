@@ -5,7 +5,7 @@
 > 运行版本基线：DSH **0.3.0-rc.5**（desktop profile）
 > 状态：**提案（proposal），不是已接受规格，也没有可安装实现。** 本文件回答「要怎么做」，供用户决定 `07`–`10` 号票后，再进入 `Spec`。
 >
-> 证据底稿：[01 DSH 机制](01-dsh-mechanisms.md) · [02 RSI 先例](02-rsi-prior-art.md) · [03 评测与生命周期](03-eval-lifecycle.md) · [04 安全与治理](04-safety-governance.md) · [05 其它 harness 对照](05-harness-comparison.md) · [06 现有 DSH 生态](06-existing-dsh-ecosystem.md)
+> 证据底稿：[01 DSH 机制](01-dsh-mechanisms.md) · [02 RSI 先例](02-rsi-prior-art.md) · [03 评测与生命周期](03-eval-lifecycle.md) · [04 安全与治理](04-safety-governance.md) · [05 其它 harness 对照](05-harness-comparison.md) · [06 现有 DSH 生态](06-existing-dsh-ecosystem.md) · [10 外部参考总索引](10-rsi-reference-index.md)（2026-12-30 补充：16 工程 / 15 文章 / 18+1 论文）
 
 ## 1. 结论摘要
 

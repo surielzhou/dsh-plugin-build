@@ -26,6 +26,14 @@
 
 详细论证、路线与风险见 [综合建议](docs/research/00-synthesis.md)；尚未决定的事项见 [07 定位与自治](.scratch/dsh-rsi-research/issues/07-positioning-and-autonomy.md)、[08 事实源与隐私](.scratch/dsh-rsi-research/issues/08-truth-and-storage.md)、[09 MVP 与验收](.scratch/dsh-rsi-research/issues/09-mvp-and-acceptance.md)、[10 评测引擎复用 vs 自研](.scratch/dsh-rsi-research/issues/10-eval-engine-build-vs-adopt.md)。
 
+## 外部参考清单（2026-12-30 补充，不进入实现）
+
+按用户要求先补充业界参考材料，**当前仍不写实现**：
+
+- **[RSI 参考总索引](docs/research/10-rsi-reference-index.md)**：16 个高星开源工程（全部 ≥1,000 GitHub stars）、15 篇高关注工程文章（13 篇 HN ≥100 分 + 2 篇官方权威补充）、18 篇权威论文 + 1 篇独立重评估；含 8 篇快速入门顺序与对 `dsh-rsi` 的 8 条共同启示。
+- 详细核验证据：[07 高星开源工程](docs/research/07-rsi-open-source-projects.md) · [08 高关注工程文章](docs/research/08-rsi-engineering-articles.md) · [09 权威论文](docs/research/09-rsi-authoritative-papers.md)。
+- 数据快照：GitHub 元数据 2026-12-29T16:14Z；HN 2026-12-30 00:11–00:15（Asia/Shanghai）；OpenAlex 引用量 2026-12-30。所有第三方效果均为作者/README 声明，未安装、未复现。
+
 ## 当前材料
 
 - **综合判断与架构建议（提案，非已接受规格）**：[00-synthesis.md](docs/research/00-synthesis.md)
@@ -35,6 +43,7 @@
 - 自修改系统的安全与治理：[04-safety-governance.md](docs/research/04-safety-governance.md)
 - 其它 Agent harness 对照：[05-harness-comparison.md](docs/research/05-harness-comparison.md)
 - 现有 DSH 自改进 / 评测生态：[06-existing-dsh-ecosystem.md](docs/research/06-existing-dsh-ecosystem.md)
+- 外部参考总索引（2026-12-30）：[10-rsi-reference-index.md](docs/research/10-rsi-reference-index.md)（明细见 07–09）
 - 研究地图与决策票：[dsh-rsi-research/map.md](.scratch/dsh-rsi-research/map.md)
 
 ## 规划中的功能（尚未实现）

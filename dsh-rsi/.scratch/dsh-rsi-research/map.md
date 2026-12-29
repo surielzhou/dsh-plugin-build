@@ -12,6 +12,7 @@
 - 运行版事实以本机 Desktop profile 的 DSH `0.3.0-rc.5` 为准：随安装版 docs、源码与 `cordis_inspect`。不修改用户 profile。
 - 调研日期：2026-12-26；外部资料以可访问的一手页面为准，固定版本/访问日期，区分论文主张、工程实践与推断。
 - 六条调研线并行：DSH 机制基线、RSI 先例与证据、评测与生命周期、安全治理、其它 Agent harness 对照、现有 DSH 自改进/评测生态；由 lead 汇总架构建议。
+- 2026-12-30 追加外部参考清单（用户要求先不实现）：高星开源工程 16 个、高关注工程文章 15 篇（13 篇 HN 强证据 + 2 篇官方补充）、权威论文 18+1 篇；见 [10 参考总索引](../../docs/research/10-rsi-reference-index.md)。
 - 硬约束：遵守工作区 [AGENTS.md](../../../AGENTS.md)（session log 是唯一事实来源、不新增 Session 事件类型、敏感信息不入库、写操作需确认、版本评测与 review issue 闭环）。这些约束用于评估候选架构，尚未进入实现。
 
 ## Decisions so far
@@ -22,6 +23,7 @@
 - [安全与治理](issues/04-safety-governance.md)：11 条威胁模型 + DSH 承载控制；MVP 只到 L2，L3 仅预授权低风险白名单且默认关闭，L4 永不自动/生产默认禁止；评测器/策略/审计在 worker 写域外；需四类红队与 16 项安全验收。
 - [其它 Agent harness 对照](issues/05-harness-comparison.md)：Claude Code/Codex/OpenHands/LangGraph 均有记忆/技能/hooks/子 Agent/分发原语，Claude Code 的 `plugin eval` 最接近隔离 A/B 门禁；四者都没有自动改→自动验证→自动发布的免人工闭环；DSH 有原语但缺评测/晋级/回滚控制面，Host 代码/钩子不受工具沙箱保护。
 - [现有 DSH 生态](issues/06-dsh-ecosystem.md)：rc.5 的 `dsh-tool-cordis` 只读（npm latest 0.0.1-rc.1 带 mount 已漂移）；无统一 RSI 基座；`dsh-eval@0.5.41` 是首选评测 adapter 候选，`dsh-eval`/`@dsh-agent-rsi` 等需钉版本审计后 PoC；运行时拉取数据和自动注入是红旗。
+- [RSI 参考清单](issues/11-rsi-reading-list.md)：16 个 ≥1k stars 工程（无完整治理底座）、15 篇高关注文章（13 篇 HN ≥100 + 2 篇官方补充）、18+1 篇论文（含 Tomar 独立重评估）；共同指向受治理离线闭环、冻结评测器/留出、重复测量/强基线、人工发布与元改进默认关闭。详见 [10 参考总索引](../../docs/research/10-rsi-reference-index.md)。
 
 ## Not yet specified
 
