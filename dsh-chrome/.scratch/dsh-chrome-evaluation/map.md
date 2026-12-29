@@ -40,7 +40,7 @@
 
 ## Not yet specified
 
-- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。[开发计划](../../docs/research/batch-execution-plan.md)先比较自然操作和指导组，再评估动作选择与批量执行的独立收益。现行票 09 仍有效。
+- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。[隔离双勾选](../../evals/FORM-BENCHMARK.md)已完成脚本验证。默认关闭，沿用九工具，等待 dsh 真实对照和独立评审。票 09 对通用动作数组的限制保持有效。
 - 是否调整观察默认值，取决于同一设置下的成对正式评测。
 
 - baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。

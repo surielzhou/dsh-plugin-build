@@ -9,6 +9,7 @@ import { BridgeServer } from './lib/bridge.js';
 import { SiteStore } from './lib/store.js';
 import { ChromeBridgeError, errorMessage } from './lib/errors.js';
 import { classifyNavigationTarget, parseCommandOrigin, postActionOriginDecision, siteOriginOf } from './lib/sites.js';
+import { batchFailure, validateTargets } from './lib/check-targets.js';
 import { fillFailure } from './lib/form-actions.js';
 import { observePage, validateSnapshot } from './lib/observation.js';
 import { validateFormArgs, runChromeAct, actionInvalidatesRefs, historyEntry, inspectClickDestination, uploadToRef } from './lib/act.js';
@@ -30,6 +31,7 @@ export const inject = ['tools', 'agents', 'systemPrompt'];
 
 /** Loader Config schema (section 6 of the spec); all defaults live here. */
 export const Config = z.object({
+  experimentalBatch: z.boolean().default(false),
   snapshot: z.object({
     maxChars: z.number().step(1).min(500).max(50000).default(12000),
     maxNodes: z.number().step(1).min(1).max(5000).default(400),
@@ -103,6 +105,7 @@ function resolveSettings(config) {
   const audit = readConfigField(c.audit, {}) ?? {};
   const connection = readConfigField(c.connection, {}) ?? {};
   return {
+    experimentalBatch: readConfigField(c.experimentalBatch, false) === true,
     snapshotMaxChars: readConfigField(snapshot.maxChars, DEFAULT_SETTINGS.snapshotMaxChars),
     snapshotMaxNodes: readConfigField(snapshot.maxNodes, DEFAULT_SETTINGS.snapshotMaxNodes),
     toolTimeoutMs: readConfigField(timeouts.toolDefaultMs, DEFAULT_SETTINGS.toolTimeoutMs),
@@ -294,8 +297,17 @@ export function apply(ctx, config) {
     // also requires the same binding, even if the snapshot changed.
     const sendBound = (method, params, options) =>
       request(method, params, { ...options, waitForConnectionMs: 0 }, check);
+    // Bound each transport call by the remaining batch budget, including
+    // document probes. Input releases retain their independent cleanup budget.
+    function batchOptions(options) {
+      const deadline = policyContext.get(exec)?.batchDeadline;
+      if (!deadline) return options;
+      const left = deadline - Date.now();
+      if (left <= 0) throw new ChromeBridgeError('TIMEOUT', 'Batch deadline expired.');
+      return { ...options, timeoutMs: Math.min(options?.timeoutMs ?? DEFAULTS.toolTimeoutMs, left) };
+    }
     async function readExposedTab() {
-      const listed = await sendBound('tabs.list', {}, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+      const listed = await sendBound('tabs.list', {}, batchOptions({ timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal }));
       check();
       if (!Array.isArray(listed?.tabs)) throw new ChromeBridgeError('INTERNAL', 'Invalid tab list.');
       const tab = listed.tabs.find(item => item.tabId === tabId);
@@ -308,6 +320,15 @@ export function apply(ctx, config) {
     }
     async function send(method, params, options, guard = method === 'cdp' ? checkVersion : check) {
       try {
+        const policy = policyContext.get(exec);
+        if (policy?.batchDeadline && (method === 'debugger.attach' || guard !== check)) {
+          options = batchOptions(options);
+          return await request(method, params, { ...options, waitForConnectionMs: 0 }, check, () => {
+            guard();
+            batchOptions(options);
+            checkOrigin(exec, entry, entry.url, policy.pageOrigin);
+          });
+        }
         return await request(method, params, { ...options, waitForConnectionMs: 0 }, check, guard);
       } catch (error) {
         // tabs.get, debugger.attach and sendCommand can all race a close.
@@ -720,6 +741,7 @@ export function apply(ctx, config) {
       connectionLost: binding?.connectionLost || undefined,
       claimChanged: binding?.claimChanged || undefined,
       snapshotInvalidated: binding?.shouldReportInvalidation || undefined,
+      batch: fields.batch,
     });
   }
 
@@ -741,12 +763,14 @@ export function apply(ctx, config) {
         } catch (error) {
           const context = policyContext.get(exec);
           const binding = context?.binding;
-          if (context?.writeAttempted || context?.executionDenied || (binding && !binding.current()) || binding?.shouldReportInvalidation || error?.code === 'STALE_REF') {
+          const batch = context?.batch;
+          if (batch || context?.writeAttempted || context?.executionDenied || (binding && !binding.current()) || binding?.shouldReportInvalidation || error?.code === 'STALE_REF') {
             await audit(exec, {
               origin: context?.origin, actionClass: context?.actionClass ?? auditFieldsFor(exec).actionClass,
-              decision: 'error', reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
+              decision: 'error', batch, reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
             });
           }
+          if (batch && !error?.batch) throw batchFailure(error, batch);
           if (context?.completedFields && !error?.fields) throw fillFailure(error, context.completedFields);
           if (context?.writeAttempted && error instanceof Error) {
             error.message += ' A write may have occurred. Re-observe the page, do not repeat the write.';
@@ -959,12 +983,23 @@ export function apply(ctx, config) {
       return policyDeny('Chrome tools are not available to subagents.', 'POLICY_BLOCKED');
     }
 
-    const args = exec.arguments && typeof exec.arguments === 'object' ? exec.arguments : {};
+    let args = exec.arguments && typeof exec.arguments === 'object' ? exec.arguments : {};
     const actionClass = auditFieldsFor(exec).actionClass;
 
     try {
       if (exec.name === 'chrome_snapshot') validateSnapshot(args);
       if (exec.name === 'chrome_act') {
+        if (args.action === 'batch') {
+          if (!DEFAULTS.experimentalBatch) throw new ChromeBridgeError('INVALID_ARGS', 'Batch is disabled. Use individual actions.');
+          if (Object.keys(args).some(k => !['action', 'targets', 'tabId', 'observe'].includes(k))) {
+            throw new ChromeBridgeError('INVALID_ARGS', 'Batch accepts only targets, tabId and observe.');
+          }
+          validateTargets(args.targets);
+          // Bind the requested states before any tab lookup or policy I/O.
+          args = { ...args, targets: args.targets.map(({ ref, checked }) => ({ ref, checked })) };
+        } else if (args.targets !== undefined) {
+          throw new ChromeBridgeError('INVALID_ARGS', 'Only batch accepts targets.');
+        }
         validateFormArgs(args);
         if (args.observe !== undefined && !['none', 'full', 'diff'].includes(args.observe)) {
           throw new ChromeBridgeError('INVALID_ARGS', 'Unsupported observation mode.');
@@ -1105,7 +1140,7 @@ export function apply(ctx, config) {
     const entry = state.tabs.get(tabId);
     const binding = bindTabRequests(exec, tabId, entry);
     const usesRef = exec.name === 'chrome_upload' || (exec.name === 'chrome_act'
-      && (['click', 'type', 'select', 'choose', 'fill'].includes(args.action)
+      && (['click', 'type', 'select', 'choose', 'fill', 'batch'].includes(args.action)
         || (args.action === 'scroll' && args.ref !== undefined)));
     const context = { actionClass, tabId, binding, usesRef };
     policyContext.set(exec, context);
@@ -1125,8 +1160,9 @@ export function apply(ctx, config) {
     entry.title = tab.title;
     let origin = siteOriginOf(tab.url);
     context.pageOrigin = origin;
-    const refIds = exec.name === 'chrome_act' && args.action === 'fill'
-      ? args.fields.map(field => field.ref) : [args.ref];
+    const batch = exec.name === 'chrome_act' && args.action === 'batch';
+    const refIds = batch ? args.targets.map(t => t.ref)
+      : exec.name === 'chrome_act' && args.action === 'fill' ? args.fields.map(field => field.ref) : [args.ref];
     const denyMissingRef = async () => {
       await auditDeny(exec, origin, actionClass, 'STALE_REF');
       return policyDeny('A ref is not in the current snapshot. Run chrome_snapshot again and use the new refs.', 'STALE_REF');
@@ -1242,7 +1278,26 @@ export function apply(ctx, config) {
     } : null;
     const origins = historyAction && context.pageOrigin ? [context.pageOrigin] : [];
     Object.assign(context, { origin: origin ?? undefined, origins, pageChanged, checkRef, targetRef: refIds[0] });
-    if (!historyAction || origin !== context.pageOrigin) {
+    if (batch) {
+      await store.ready;
+      // Never request an interactive or one-shot approval for a group of writes.
+      const allowed = () => origin && accessFor(entry.url).allowed && siteOriginOf(entry.url) === origin;
+      if (!allowed()) {
+        const reasonCode = origin && store.blockedSync(origin) ? 'POLICY_BLOCKED' : 'SITE_NOT_AUTHORIZED';
+        await audit(exec, { origin, actionClass, decision: 'deny', reasonCode, autoDenied: true });
+        return policyDeny('No writes sent. Batch needs an existing site grant. Use individual actions.', reasonCode);
+      }
+      context.batch = { items: refIds.map(() => ({status: 'unattempted', dispatched: false})) };
+      context.batchArgs = args;
+      origins.push(origin);
+      await store.touchGrant(origin).catch(() => {});
+      const recorded = await audit(exec, { origin, actionClass, decision: 'allow',
+        shouldRecord: () => binding.current() && binding.ownsVersion() && allowed() });
+      if (!recorded) {
+        await auditDeny(exec, origin, actionClass, 'ACTION_FAILED');
+        return policyDeny('Batch authorization could not be recorded. No writes sent.', 'ACTION_FAILED');
+      }
+    } else if (!historyAction || origin !== context.pageOrigin) {
       if (origin) origins.push(origin);
       const denied = await authorizeOrigin(exec, origin, actionClass);
       if (denied) return denied;
@@ -1424,12 +1479,19 @@ export function apply(ctx, config) {
     parameters: {
       action: {
         type: 'string', required: true,
-        enum: ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key', 'wait'],
+        enum: ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key', 'wait', ...(DEFAULTS.experimentalBatch ? ['batch'] : [])],
         description: 'One input: type. Multiple plain inputs in one confirmed form: fill. Native dropdown: select. Linked ARIA combobox or listbox: choose. If unsure, inspect first.',
       },
       observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Optional post-action snapshot. Default none.' },
       waitFor: { type: 'object', additionalProperties: false, description: 'After interaction wait for one condition. quiet and timeoutMs are milliseconds.',
         properties: { text: { type: 'string' }, selector: { type: 'string' }, quiet: { type: 'integer' }, timeoutMs: { type: 'integer' } } },
+      ...(DEFAULTS.experimentalBatch && {
+        targets: { type: 'array',
+          description: 'batch: set two native checkboxes in one group to known states. Requires existing site access. Stops on change. Check partial results before acting.',
+          items: { type: 'object', additionalProperties: false, properties: {
+            ref: { type: 'string', required: true }, checked: { type: 'boolean', required: true },
+          } } },
+      }),
       option: { type: 'string', description: 'choose: unique visible option label.' },
       pressEnter: { type: 'boolean', description: 'type: omit unless confirmation is requested on a known standalone text/search input without form or options. Handlers may submit.' },
       fields: { type: 'array', description: 'fill: 1–10 fields of the same form. Use fields[].ref only, no top-level ref. Replaces unless clear:false. Stops on failure. Handlers may submit.',
@@ -1462,6 +1524,7 @@ export function apply(ctx, config) {
         if (value?.typed !== undefined) lines.push(`typed characters: ${value.typed}`);
         if (value?.button) lines.push(`button: ${value.button} × ${value.clickCount ?? 1}`);
         if (value?.pressedEnter) lines.push('Enter dispatched.');
+        if (value?.batch) lines.push(value.batch.items.map((item, i) => (i + 1) + ' ' + item.status).join(', '));
         if (value?.fields) lines.push(value.fields.map(f => f.ref + ' ' + f.status).join(', '));
         if (value?.settled) lines.push('Wait condition met.');
         if (value?.observation) {
@@ -1484,6 +1547,13 @@ export function apply(ctx, config) {
       const { state, tabId, entry, binding } = tabForExecution(exec, args);
       const beforeUrl = entry.url;
       const action = String(args.action);
+      const batchLoaderId = action === 'batch' && entry.loaderId;
+      if (action === 'batch' || policy?.batchArgs) {
+        if (action !== 'batch' || !DEFAULTS.experimentalBatch || !policy?.batchArgs || !policy.checkRef) {
+          throw new ChromeBridgeError('INVALID_ARGS', 'Batch needs a validated target pair.');
+        }
+        args = policy.batchArgs;
+      }
       const mutating = actionInvalidatesRefs(action);
       const actionClass = policy?.actionClass ?? `act.${action}`;
       const allowedOrigins = policy?.origins ?? [];
@@ -1503,7 +1573,15 @@ export function apply(ctx, config) {
             };
           }
           try {
+            if (action === 'batch') policy.batchDeadline = Date.now() + Math.min(10000, DEFAULTS.actionTimeoutMs);
             return await runChromeAct({
+              batchDeadline: policy.batchDeadline,
+              onBatchProgress: async batch => {
+                policy.batch = batch;
+                if (!await audit(exec, { origin: policy.pageOrigin, actionClass, decision: 'progress', batch })) {
+                  throw new ChromeBridgeError('ACTION_FAILED', 'Batch progress could not be recorded.');
+                }
+              },
               onDispatch: binding.onWriteSent,
               request: binding.send,
               releaseInput: binding.releaseInput,
@@ -1542,12 +1620,20 @@ export function apply(ctx, config) {
         refresh: async result => {
           // Preserve completed writes even if the following observation fails.
           if (result.fields) policy.completedFields = result.fields;
+          if (result.batch) policy.batch = result.batch;
           const tab = await binding.readExposedTab();
           binding.checkVersion();
 
           // Clear refs before any grant/audit I/O. Also detect same-origin
           // navigation and reloads that take place during wait or scroll.
           const after = decide(tab.url);
+          if (result.batch) {
+            checkOrigin(exec, entry, tab.url, policy.pageOrigin);
+            const frame = await mainFrame(binding.send, tabId, exec.signal);
+            binding.checkVersion();
+            if (frame?.loaderId !== batchLoaderId || tab.url !== beforeUrl ||
+                frame?.url + (frame?.urlFragment ?? '') !== beforeUrl) stopDispatch(exec, entry, 'STALE_REF');
+          }
           let stale = mutating || policy?.pageChanged === true || beforeUrl !== tab.url || entry.url !== tab.url || !after.allowed;
           if (!stale && entry.snapshotId) {
             try {
@@ -1584,7 +1670,12 @@ export function apply(ctx, config) {
               state, entry, binding, args: { observe: args.observe }, baseline,
               signal: exec.signal, settings: DEFAULTS,
               retire: () => invalidateSnapshot(entry, exec),
-              verify: frame => verifyPage(exec, entry, binding, frame, origin),
+              verify: async frame => {
+                const page = await verifyPage(exec, entry, binding, frame, origin);
+                if (result.batch && (page.frame?.loaderId !== batchLoaderId ||
+                  page.frame?.url + (page.frame?.urlFragment ?? '') !== beforeUrl)) stopDispatch(exec, entry, 'STALE_REF');
+                return page;
+              },
             });
             return { url: observation.url, title: observation.title, refsInvalidated: true, observation };
           }

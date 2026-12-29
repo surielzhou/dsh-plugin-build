@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { ChromeBridgeError } from './errors.js';
+import { checkTargets, batchFailure } from './check-targets.js';
 import { chooseOption, fillFailure, fillFields, hitTest, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
 
 export { validateFormArgs };
@@ -56,7 +57,7 @@ const PUNCTUATION = Object.freeze({
 
 const FATAL_PROBE_ERRORS = new Set(['CANCELLED', 'CONNECTION_LOST', 'NOT_CONNECTED', 'STALE_STATE', 'STALE_REF', 'TAB_NOT_FOUND']);
 
-const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key', 'choose', 'fill']);
+const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key', 'choose', 'fill', 'batch']);
 
 export function actionInvalidatesRefs(action) {
   return MUTATING_ACTIONS.has(action);
@@ -265,7 +266,7 @@ async function inputPair(call, release, method, down, up, onDispatch) {
   } catch (error) {
     // Abort may race the acknowledgement. Never release on a pre-dispatch
     // denial or retry a press. A lost binding also prevents cleanup.
-    if (sent && error?.code === 'CANCELLED') await release(method, up).catch(() => {});
+    if (sent && (error?.code === 'CANCELLED' || error?.code === 'TIMEOUT')) await release(method, up).catch(() => {});
     throw error;
   }
   await release(method, up);
@@ -515,16 +516,23 @@ export async function runChromeAct(options) {
     return { ok: true, action, button, clickCount, url: state?.url, title: state?.title };
   }
 
-  if (action === 'choose' || action === 'fill') {
+  if (action === 'choose' || action === 'fill' || action === 'batch') {
     const before = await currentPage();
     const objectGroup = 'form-' + randomUUID();
     const grouped = (method, params, timeout, onSent) => refCall(method,
       method === 'DOM.resolveNode' || method === 'Runtime.callFunctionOn' ? { ...params, objectGroup } : params, timeout, onSent);
     await refCall('DOM.enable', {});
-    const resolve = ref => resolveRefObject(grouped, refs, ref, false);
+    const resolve = (ref, bound = grouped) => resolveRefObject(bound, refs, ref, false);
     let result;
     try {
-      if (action === 'fill') {
+      if (action === 'batch') {
+        result = await checkTargets({
+          call: grouped, resolve, targets: args.targets, signal, deadline: options.batchDeadline,
+          onDispatch, onProgress: options.onBatchProgress,
+          click: (target, verify, onPress, boundedCall) =>
+            clickElement({ ...pointer, refCall: boundedCall, onDispatch: onPress }, target, { verify }),
+        });
+      } else if (action === 'fill') {
         result = await fillFields({ call: grouped, resolve, fields: args.fields, signal,
           deadline: Date.now() + timeouts.navigationMs, onDispatch });
       } else {
@@ -540,6 +548,7 @@ export async function runChromeAct(options) {
       return await finish(result, before);
     } catch (error) {
       if (result.fields) throw fillFailure(error, result.fields);
+      if (result.batch) throw batchFailure(error, result.batch);
       throw error;
     }
   }

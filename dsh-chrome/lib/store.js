@@ -230,6 +230,7 @@ export class SiteStore {
       reasonCode: entry.reasonCode,
       autoDenied: entry.autoDenied,
       snapshotInvalidated: entry.snapshotInvalidated,
+      ...(entry.batch && { batch: { items: entry.batch.items.map(({ status, dispatched }) => ({ status, dispatched })) } }),
     };
     for (const key of Object.keys(clean)) {
       if (clean[key] === undefined) delete clean[key];

@@ -43,6 +43,7 @@ export function actPresentationMeta(_args, value) {
     action: value?.action ?? null,
     ...(value?.observation && { observation: snapshotPresentationMeta(null, value.observation) }),
     ...(value?.settled && { settled: true }),
+    ...(value?.batch && { batch: value.batch }),
     url: value?.url ?? null,
     title: value?.title ?? null,
     refsInvalidated: Boolean(value?.refsInvalidated),

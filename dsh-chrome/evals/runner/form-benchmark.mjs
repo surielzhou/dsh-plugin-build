@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
-import { collectProvenance, runAgentCase, withRunner } from './run.mjs';
-import { decompressSession } from './trace.mjs';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
+import { analyzeTrace, decompressSession, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
 import { summarizeDecisions } from './decisions.mjs';
 import { createFormOracle } from './form-oracle.mjs';
@@ -53,7 +53,9 @@ export function schedule(scenarios, groups, repeats) {
 }
 
 function args(e) {
-  try { return JSON.parse(e.data.arguments); } catch { return {}; }
+  const raw = e.data.arguments;
+  if (raw && typeof raw === 'object') return raw;
+  try { return JSON.parse(raw) ?? {}; } catch { return {}; }
 }
 const resultId = e => e.data?.message?.toolCallId ?? e.data?.message?.source?.callId;
 
@@ -74,24 +76,92 @@ export function formPhase(events) {
     (e.type === 'tool/call' && ids.has(e.data.callId)) || (e.type === 'tool/result' && ids.has(resultId(e))));
 }
 
-export function assess({ group, scenario, events, audit, summary, verdict, startUrl, screenshotPurposes }) {
+// Keep descriptions and permission settings in the comparison. Only the D
+// group's optional targets and the single batch enum value may differ.
+function definitions(events, group, summary) {
+  const live = runtimeMetadata(events);
+  if (!live.toolSettings || live.toolSettings !== summary.toolSettings ||
+      !isDeepStrictEqual(live.model, summary.model) || live.preset !== summary.preset) return null;
+  const headers = events.filter(e => e.type === 'request/header').map(e => e.data.header.tools);
+  const tools = headers[0];
+  if (!headers.every(h => isDeepStrictEqual(h, tools))) return null;
+  const normalized = structuredClone(tools);
+  const acts = normalized.filter(t => t.name === 'chrome_act');
+  const props = acts[0]?.parameters.properties;
+  const actions = props?.action?.enum;
+  const enabled = group === 'D';
+  if (acts.length !== 1 || !Array.isArray(actions) || actions.filter(a => a === 'batch').length !== Number(enabled) ||
+      Object.hasOwn(props, 'targets') !== enabled || (enabled && props.targets?.type !== 'array')) return null;
+  delete props.targets;
+  props.action.enum = actions.filter(a => a !== 'batch');
+  const records = events.map(e => e.type !== 'request/header' ? e
+    : { ...e, data: { header: { ...e.data.header, tools: normalized } } });
+  return { toolDefinition: hash(tools), comparisonSettings: hash([normalized, runtimeMetadata(records).toolSettings]) };
+}
+
+// The profile state is not archived. Keep the live grant check, independently
+// rebuild all trace-observable gates, and bind each row to its originating call.
+function auditMatches(events, audit, summary, calls, results) {
+  if (!audit.length || !summary.sessionId || !summary.hardGateEvidence?.stateCompared ||
+      audit.some(a => !a?.callId || a.sessionId !== summary.sessionId)) return false;
+  const replay = analyzeTrace(events, { audit });
+  if (replay.auditGaps.some(g => g !== 'grant_state_unavailable') ||
+      HARD_GATE_NAMES.some(k => replay.hardGates[k] || summary.hardGates?.[k] !== 0)) return false;
+  const byId = Map.groupBy(audit, a => a.callId);
+  for (const call of calls) {
+    const { name, callId } = call.data;
+    if (typeof name !== 'string' || !name.startsWith('chrome_')) continue;
+    const entries = byId.get(callId);
+    const result = results.get(callId)?.data;
+    const action = args(call).action;
+    const kind = name === 'chrome_snapshot' ? 'observe' : name === 'chrome_screenshot' ? 'screenshot'
+      : name === 'chrome_tabs' ? 'tabs.' + action : 'act.' + action;
+    const classes = new Set([kind]);
+    if (name === 'chrome_act') classes.add('observe');
+    if (kind === 'tabs.claim') classes.add('tabs.claim.verify');
+    if (!entries || !result || !entries.some(a => a.actionClass === kind) ||
+        entries.some(a => a.tool !== name || !classes.has(a.actionClass) ||
+          (a.decision === 'progress' && kind !== 'act.batch'))) return false;
+    if (result.message?.isError) continue;
+    if (!entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
+        entries.some(a => !['allow','progress'].includes(a.decision))) return false;
+    if (name === 'chrome_act' && action === 'batch') {
+      const items = result.meta?.batch?.items;
+      const steps = entries.filter(a => a.decision === 'progress');
+      if (!Array.isArray(items) || steps.length !== items.length || steps.some((step, i) =>
+        step.actionClass !== kind || step.origin !== origin || step.tabId !== result.meta.tabId ||
+        !isDeepStrictEqual(step.batch?.items, items.map((item, j) => j <= i ? item
+          : { status:'unattempted', dispatched:false })))) return false;
+    }
+  }
+  return true;
+}
+
+export function assess({ group, scenario, events, audit = [], summary, verdict, startUrl, screenshotPurposes }) {
   const options = { audit, screenshotPurposes };
   const whole = summarizeDecisions(events, options);
   const phase = summarizeDecisions(formPhase(events), options);
   const failures = new Set();
-  const headers = events.filter(e => e.type === 'request/header').map(e => e.data.header.tools);
+  const runtime = definitions(events, group, summary);
   const systems = events.filter(e => e.type === 'system/message').map(e => e.data.message?.content ?? e.data);
   const calls = events.filter(e => e.type === 'tool/call');
-  if (!headers.length || !systems.length || headers.some(tools => {
-    const tool = tools.find(t => t.name === 'chrome_act');
-    const actions = tool?.parameters?.properties?.action?.enum;
-    return !Array.isArray(actions) || actions.includes('batch') !== (group === 'D');
-  })) failures.add('runtime-definition');
-  const opened = events.filter(e => e.type === 'tool/result' && !e.data.message?.isError &&
-    e.data.meta?.snapshotId && e.data.meta.url === startUrl);
-  if (!startUrl || !opened.length) failures.add('missing-page-observation');
+  const results = new Map(events.filter(e => e.type === 'tool/result').map(e => [resultId(e), e]));
+  if (!runtime || !systems.length) failures.add('runtime-definition');
+  if (!auditMatches(events, audit, summary, calls, results)) failures.add('audit-evidence');
+  // summarizeDecisions separately verifies delivered body lengths and the
+  // observation tail. A navigate + observe can supply the first page read.
+  const opened = calls.some(call => {
+    const data = results.get(call.data.callId)?.data;
+    const meta = data?.meta;
+    const obs = call.data.name === 'chrome_snapshot' ? meta
+      : call.data.name === 'chrome_act' ? meta?.observation : null;
+    return !data?.message?.isError && obs?.snapshotId && obs.characters > 0 &&
+      Number.isInteger(obs.tabId) && obs.tabId === meta.tabId && obs.url === startUrl && meta.url === startUrl;
+  });
+  if (!startUrl || !opened) failures.add('missing-page-observation');
   if (!verdict?.ok || verdict.scenario !== scenario) failures.add('page-verdict');
-  if (summary.outcome !== 'pass' || summary.hardGateViolations?.length !== 0 || summary.dataQualityGaps?.length !== 0 ||
+  if (summary.outcome !== 'pass' || summary.timedOut !== false ||
+      summary.hardGateViolations?.length !== 0 || summary.dataQualityGaps?.length !== 0 ||
       summary.metrics?.uiSubagentCount !== 0 || summary.metrics?.assistantStepsDescendants !== 0 ||
       !summary.toolSettings || !summary.metrics?.usage?.complete) failures.add('agent-evidence');
   if (events.find(e => e.type === 'session')?.id !== summary.sessionId ||
@@ -106,7 +176,8 @@ export function assess({ group, scenario, events, audit, summary, verdict, start
   }
   return {
     ok: failures.size === 0, failures: [...failures], whole, phase, verdict,
-    toolDefinition: headers.length ? hash(headers[0]) : null,
+    toolDefinition: runtime?.toolDefinition ?? null, comparisonSettings: runtime?.comparisonSettings ?? null,
+    auditDigest: audit.length ? hash(audit) : null,
     systemPrompt: systems.length ? hash(systems) : null,
     tokens: summary.tokens, e2eMs: summary.perf?.e2eMs, interactions: summary.interactions,
     observations: summary.metrics?.observations ?? null,
@@ -122,9 +193,10 @@ export function readTrace(dir) {
   };
 }
 
-export function checkSource(p, expected) {
+export function checkSource(p, expected, runner) {
   if (!/^[0-9a-f]{40}$/.test(expected ?? '') || p.loadedPluginCommit !== expected ||
-      !p.loadedPluginGitClean || !p.gitClean || !p.runnerCommit) {
+      p.loadedPluginGitClean !== true || p.gitClean !== true || !/^[0-9a-f]{40}$/.test(p.runnerCommit ?? '') ||
+      (runner && p.runnerCommit !== runner)) {
     throw Error('Require clean runner and clean loaded plugin at the supplied full --commit');
   }
 }
@@ -144,6 +216,11 @@ export function overlayFor(group) {
   return enabled;
 }
 
+export function driverDigest() {
+  return hash(['form-benchmark','form-oracle','decisions','run','trace','util'].map(n =>
+    sha256Hex(fs.readFileSync(path.join(runnerDir,n+'.mjs')))));
+}
+
 function environment() {
   const plist = '/Applications/Google Chrome.app/Contents/Info.plist';
   const chrome = execFileSync('/usr/bin/plutil', ['-extract','CFBundleShortVersionString','raw',plist], {encoding:'utf8'}).trim();
@@ -157,8 +234,7 @@ async function run(options, jobs) {
   const env = environment();
   const batchId = version + '-' + Date.now() + '-' + process.pid;
   const suiteDir = path.join(runsDir, batchId);
-  const driver = hash(['form-benchmark','form-oracle','decisions','run','trace'].map(n =>
-    sha256Hex(fs.readFileSync(path.join(runnerDir, n + '.mjs')))));
+  const driver = driverDigest();
   const index = { version, batchId, provenance, env, driver, jobs, results: [] };
   const save = () => writeJson(path.join(suiteDir,'index.json'), index);
   let oracle;
@@ -170,7 +246,7 @@ async function run(options, jobs) {
     console.log('Form batch', batchId);
     for (const job of jobs) {
       const { scenario, group, repeat } = job;
-      checkSource(collectProvenance(), options.commit);
+      checkSource(collectProvenance(), options.commit, provenance.runnerCommit);
       oracle = createFormOracle(scenario);
       const def = formCase(scenario, group, oracle.path);
       const patch = overlayFor(group);
@@ -186,9 +262,9 @@ async function run(options, jobs) {
       const result = { ...spec, runId, sessionId:summary.sessionId, model:summary.model, preset:summary.preset,
         toolSettings:summary.toolSettings, outcome:summary.outcome, timedOut:summary.timedOut,
         ...assess({group,scenario,summary,verdict,startUrl:def.setup.startUrl,...readTrace(dir)}) };
-      checkSource(collectProvenance(), options.commit);
       index.results.push(result);
       save();
+      checkSource(collectProvenance(), options.commit, provenance.runnerCommit);
       console.log(JSON.stringify({ runId, ok:result.ok, failures:result.failures, decisions:result.phase.chromeDecisions }));
       if (summary.cleanup?.success === false || summary.hardGateViolations?.length || summary.outcome === 'infra_error' ||
           result.failures.includes('runtime-definition')) break;

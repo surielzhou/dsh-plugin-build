@@ -94,6 +94,12 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
+## 表单专项（form-v1）
+
+[专项命令与判定](FORM-BENCHMARK.md)单独归档。决策按主会话含 Chrome 调用的助手消息计，失败与拒绝照计。一次回复调用三个 Chrome 工具计一轮、三次调用。一次批量动作设置两个控件计一轮、一次调用、两个目标。每项记录计划、实际派发、跳过、核实、失败、未知和未尝试。首轮输入计入缓存命中与写入，完整任务的 token 与 E2E 仍采用正式口径。
+
+`auditDigest` 用于核对原始审计。`comparisonSettings` 包含运行权限和完整工具定义，仅消去候选新增的 `targets` 与动作枚举 `batch`。同一场景各组须保持系统提示摘要一致，候选和对照另核对模型、预设、任务内容、夹具、超时和交替顺序。专项比较只判断候选动作的采用与效果，正式收益仍受同口径配对约束。
+
 ## 报告
 
 - **无加权综合分**。用 hard gates + 各维度指标并排；baseline 与 candidate 同 caseset 时给 `candidate - baseline` 的绝对差/相对差、n 和 case 级明细。

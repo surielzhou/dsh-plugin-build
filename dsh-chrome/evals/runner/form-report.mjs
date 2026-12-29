@@ -6,7 +6,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { readJson, runsDir, sha256Hex } from './util.mjs';
 import { summarizeDecisions } from './decisions.mjs';
 import { createFormOracle } from './form-oracle.mjs';
-import { readTrace, assess, formCase, experimentSpec, overlayFor } from './form-benchmark.mjs';
+import { readTrace, checkSource, driverDigest, assess, formCase, experimentSpec, overlayFor } from './form-benchmark.mjs';
 
 const same = (items, fn) => items.length > 0 && items.every(r => isDeepStrictEqual(fn(r),fn(items[0])));
 const row = (r, fields) => Object.fromEntries(fields.map(k => [k, r[k]]));
@@ -56,16 +56,22 @@ export function historical(report, root) {
 export function verifyIndex(index, root, annotations={}) {
   if (index.version !== 'form-v1' || !index.jobs?.length || index.jobs.length !== index.results.length ||
       new Set(index.results.map(r=>r.runId)).size !== index.results.length) throw Error('Incomplete or duplicate experiment');
+  checkSource(index.provenance, index.provenance?.loadedPluginCommit);
+  if (index.driver !== driverDigest()) throw Error('Replay with the runner used to collect these events');
   const results = index.results.map((r,i) => {
     const {scenario,group,repeat,runId} = r;
     const dir = localRun(root,runId);
     const summary = readJson(path.join(dir,'summary.json'));
+    const metadata = readJson(path.join(dir,'metadata.json'));
     const verdict = readJson(path.join(dir,'form-verdict.json'));
     const prompt = fs.readFileSync(path.join(dir,'prompt.txt'),'utf8');
     const startUrl = prompt.split('\n')[0].slice('Start URL: '.length);
     const spec = experimentSpec(index.jobs[i],createFormOracle(scenario),overlayFor(group));
     const hash = sha256Hex(JSON.stringify(spec));
-    if (!isDeepStrictEqual(row(r,Object.keys(spec)),spec) || !isDeepStrictEqual(index.jobs[i], {scenario,group,repeat}) ||
+    const fields = ['sessionId','runId','label','batchId','caseId','caseset','provenance','repeat','timedOut'];
+    if (!isDeepStrictEqual(row(metadata,fields),row(summary,fields)) || metadata.promptSha256 !== sha256Hex(prompt) ||
+        metadata.timeoutMs !== spec.timeoutMs || !startUrl.startsWith('http://127.0.0.1:59321/form-') ||
+        !isDeepStrictEqual(row(r,Object.keys(spec)),spec) || !isDeepStrictEqual(index.jobs[i], {scenario,group,repeat}) ||
         summary.caseset?.sha256 !== hash || !isDeepStrictEqual(index.provenance, summary.provenance) ||
         summary.batchId !== index.batchId || summary.runId !== runId || summary.sessionId !== r.sessionId ||
         summary.caseId !== 'form-'+scenario || summary.repeat !== repeat || summary.label !== 'form-v1-'+group ||
@@ -90,7 +96,9 @@ export function compare(index) {
     const groups = {};
     for (const group of new Set(sample.map(r=>r.group))) {
       const data = sample.filter(r=>r.group===group);
-      const clean = data.every(r => r.ok) && same(data,r=>[r.task,r.patch,r.toolDefinition,r.toolSettings]);
+      const clean = data.every(r => r.ok && r.outcome === 'pass' && r.timedOut === false &&
+        r.auditDigest && r.systemPrompt && r.toolDefinition && r.toolSettings && r.comparisonSettings) &&
+        same(data,r=>[r.task,r.patch,r.toolDefinition,r.toolSettings,r.systemPrompt,r.comparisonSettings]);
       groups[group] = {runs:data.length, pass:data.filter(r=>r.ok).length,clean,
         phaseDecisions:median(data.map(r=>r.phase.chromeDecisions)), decisions:median(data.map(r=>r.whole.chromeDecisions)),
         chromeCalls:median(data.map(r=>r.whole.chromeCalls)), firstInputTokens:median(data.map(r=>r.whole.firstInputTokens)),
@@ -98,7 +106,8 @@ export function compare(index) {
         formRejected:data.reduce((n,r)=>n+r.whole.form.rejected,0)};
     }
     const validCD = ['C','D'].every(g=>groups[g]?.clean && groups[g].runs>=3) &&
-      groups.C.runs===groups.D.runs && same(sample,r=>[r.task,r.fixture,r.model,r.preset,r.timeoutMs]) &&
+      groups.C.runs===groups.D.runs &&
+      same(sample,r=>[r.task,r.fixture,r.model,r.preset,r.timeoutMs,r.systemPrompt,r.comparisonSettings]) &&
       new Set(sample.map(r=>r.sessionId)).size === sample.length && sample.every(r=>r.sessionId) &&
       sample.every((r,i)=>r.repeat===Math.floor(i/2)+1 && r.group==='CDDC'[i%4]);
     const adopted = sample.filter(r=>r.group==='D').every(r=>r.phase.chromeDecisions<=2 &&
@@ -107,7 +116,7 @@ export function compare(index) {
       twoRoundGate:validCD ? adopted && groups.D.phaseDecisions<=groups.C.phaseDecisions-1 : null,
     })});
   }
-  return {experimentOnly:true, batchId:index.batchId, comparisons:output};
+  return {experimentOnly:true, ...row(index,['version','batchId','env','provenance','driver']), comparisons:output};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

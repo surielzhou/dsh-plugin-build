@@ -70,6 +70,16 @@
 
 [本地四步向导验证和复测清单](evals/FORM-E2E.md)区分隔离浏览器对照与正式 Agent 评测。
 
+### 试验开关与停用
+
+`experimentalBatch` 默认关闭。仅在候选评测配置显式开启时，`chrome_act` 才接受下例。必须已有持续站点授权，使用同一快照内、同一分组的两个不同原生复选框。仅有一次性许可时请继续单步操作。
+
+```json
+{"action":"batch","targets":[{"ref":"e12","checked":true},{"ref":"e13","checked":true}],"observe":"diff"}
+```
+
+目标表示期望状态。已满足的跳过。按顺序执行并复核，每次写入后旧引用按原规则失效。返回的 `batch.items` 按参数顺序列出状态与是否派发。异常时查看错误中的进度，先读回已写入或结果未知的控件，再决定下一步。页面脚本仍可能触发其他效果，不能整批重试。保持默认设置即可停用，无需迁移数据。
+
 ## 最终验收与已知限制
 
 - 最终验收清单：[docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。S1–S6 主路径通过；证据明细见 [STATUS.md](STATUS.md) 的 Verification。
@@ -123,11 +133,15 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/host-actions.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-scheduler.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/decisions.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/form-oracle.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/form-benchmark.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 ```
 
 [表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。专项尚未取得真实 Agent 成对结果。
 
-[评测入口](evals/README.md)提供当前 v22 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v21-l1.md)和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v23 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v21-l1.md)和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 
@@ -137,6 +151,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 
 | 配置 | 默认 |
 |---|---|
+| `experimentalBatch` | false（双勾选原型，仅在评测时启用） |
 | `snapshot.maxChars` / `snapshot.maxNodes` | 12000 / 400 |
 | `timeouts.toolDefaultMs` / `navigationMs` / `screenshotMs` / `attachMs` | 30000 / 60000 / 60000 / 10000 |
 | `approvalTimeoutMs` | 120000（超时拒绝） |
@@ -176,7 +191,7 @@ dsh-chrome/
 - [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)
-- [下一批开发计划](docs/research/batch-execution-plan.md)（规划中）涵盖真实 Agent 长任务、表单动作选择和同页批量执行。当前版本尚未提供批量勾选或混合字段操作。
+- [批量执行计划](docs/research/batch-execution-plan.md)和[专项评测](evals/FORM-BENCHMARK.md)。双勾选处于隔离测试阶段，混合字段尚未开放。
 - [调研文档](docs/research/)
   - [codex-chrome.md](docs/research/codex-chrome.md)
   - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md)

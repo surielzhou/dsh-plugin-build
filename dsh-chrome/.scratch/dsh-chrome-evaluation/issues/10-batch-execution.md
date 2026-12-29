@@ -27,4 +27,4 @@ Blocked by: —
 
 ## Answer
 
-待评审。现有工具和默认值不变。
+隔离原型已选择 `chrome_act` 下的目标对。初次双勾选为 `verified / verified`，混合态或禁用时为 `unattempted / unattempted`，A 触发 B 重绘时为 `verified / unattempted`，A 的派发回执丢失时为 `unknown / unattempted`。见[专项结果](../../../evals/FORM-BENCHMARK.md)。默认值不变。公开接口与混合字段范围待真实 C/D 数据和独立评审后决定。

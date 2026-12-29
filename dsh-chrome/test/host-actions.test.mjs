@@ -51,7 +51,7 @@ mock.method(BridgeServer.prototype, 'start', async function () { bridge = this; 
 mock.method(BridgeServer.prototype, 'stop', async () => {});
 
 async function setup({ grantA = true, grantB = false, all = false, blockB = false, upload = false, highRisk = false,
-  approve = async () => 'allowed-once', userQuestions, initialUrl = A + '/start' } = {}) {
+  approve = async () => 'allowed-once', userQuestions, initialUrl = A + '/start', experimentalBatch } = {}) {
   const tools = new Map();
   const handlers = new Map();
   const agent = { session: { id: 'synthetic' } };
@@ -87,7 +87,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     },
     systemPrompt: { section: () => noop },
     agents: { list: () => [] },
-  }, {});
+  }, experimentalBatch === undefined ? {} : { experimentalBatch });
   assert.deepEqual([...tools.keys()].sort(), [
     'chrome_act', 'chrome_cdp', 'chrome_download', 'chrome_eval', 'chrome_history',
     'chrome_screenshot', 'chrome_snapshot', 'chrome_tabs', 'chrome_upload',
@@ -207,7 +207,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
   await claim();
   const snapshot = await call('chrome_snapshot', {});
   assert.match(snapshot.text, /\[e1\]/);
-  return { act, call, claim, trace, db, page, tab, runSitesCommand };
+  return { act, actTool: tools.get('chrome_act'), call, claim, trace, db, page, tab, runSitesCommand };
 }
 
 // #93: opt in separately from L1's 60 s budget. Use one tab per mode so both
@@ -1715,8 +1715,6 @@ for (const reload of [true, false]) {
   assert.equal((await act({ action: 'scroll' })).ok, true);
 }
 
-// The observation and the action share one approval, but have separate
-// audit entries. Only refs that reached the caller are live.
 function controls(count = 2) {
   return [
     { nodeId: 'r', backendDOMNodeId: 40, role: { value: 'form' },
@@ -1727,6 +1725,198 @@ function controls(count = 2) {
     })),
   ];
 }
+
+// Use the Host approval, ref, pointer, audit and observation paths. Only
+// model the browser's remote objects and the native checkbox state here.
+async function batchHost(options) {
+  const host = await setup({ experimentalBatch: true, ...options });
+  const { page, call, actTool } = host;
+  page.nodes = controls();
+  const first = await call('chrome_snapshot', { interactiveOnly: true });
+  const targets = [...first.text.matchAll(/\[(e\d+)\] checkbox/g)].map(([, ref]) => ({ ref, checked: true }));
+  assert.equal(targets.length, 2);
+  page.requests.length = 0;
+  const presses = [];
+  let plan, pointed;
+  const request = bridge.request;
+  bridge.request = async (method, payload, opts) => {
+    const { method: step, params } = payload;
+    const node = id => page.nodes.find(n => String(n.backendDOMNodeId) === id);
+    if (step === 'Input.dispatchMouseEvent' && params.type === 'mousePressed') presses.push(pointed);
+    const response = await request(method, payload, opts);
+    if (step === 'DOM.resolveNode') return { result: { object: { objectId: String(params.backendNodeId) } } };
+    if (step === 'Runtime.callFunctionOn') {
+      if (params.functionDeclaration.includes('function prepareChecks')) {
+        plan = [params.objectId, params.arguments[0].objectId];
+        assert.deepEqual(plan, ['42', '43']);
+        return { result: { result: { objectId: 'pair' } } };
+      }
+      if (params.functionDeclaration.includes('function inspectChecks')) {
+        assert.equal(params.objectId, 'pair');
+        const value = plan.map(id => node(id) ? node(id).properties[0].value.value === 'true' : null);
+        return { result: { result: { value } } };
+      }
+      if (params.functionDeclaration.includes('elementFromPoint')) pointed = params.objectId;
+    }
+    if (step === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') {
+      const state = node(pointed).properties[0].value;
+      state.value = String(state.value !== 'true');
+    }
+    return response;
+  };
+  const parameters = installed ? actTool.parameters.properties : actTool.parameters;
+  return { ...host, parameters, presses, first, args: { action: 'batch', targets, observe: 'diff' } };
+}
+
+// Neither the schema nor a direct policy call may expose the experiment by default.
+{
+  const { parameters, act, args, page, actTool } = await batchHost({ experimentalBatch: undefined });
+  assert.ok(!parameters.action.enum.includes('batch'));
+  assert.ok(!Object.hasOwn(parameters, 'targets'));
+  assert.equal(await act(args), 'INVALID_ARGS');
+  assert.deepEqual(page.requests, []);
+  // The C/D benchmark permits precisely these two schema differences.
+  const candidate = structuredClone((await setup({ experimentalBatch: true })).actTool.parameters);
+  const schema = installed ? candidate.properties : candidate;
+  if (installed) assert.deepEqual(schema.targets.items.required, ['ref', 'checked']);
+  delete schema.targets;
+  schema.action.enum = schema.action.enum.filter(action => action !== 'batch');
+  assert.deepEqual(candidate, actTool.parameters);
+}
+
+// A one-time grant used to read a page cannot authorize a pair of writes.
+for (const policy of ['once', 'revoke', 'block', 'blank']) {
+  let prompts = 0;
+  const { runSitesCommand, act, args, db, page } = await batchHost({
+    grantA: policy !== 'once', initialUrl: policy === 'blank' ? 'about:blank' : A + '/start',
+    userQuestions: { async ask() {
+      prompts++;
+      return { answers: [{ id: 'chrome-site-access', selected: ['Allow once'] }] };
+    } },
+  });
+  if (policy === 'revoke' || policy === 'block') await runSitesCommand(policy + ' ' + A);
+  const before = prompts;
+  assert.equal(await act(args), policy === 'block' ? 'POLICY_BLOCKED' : 'SITE_NOT_AUTHORIZED', policy);
+  assert.equal(prompts, before);
+  assert.ok(page.requests.every(step => step === 'tabs.list'));
+  assert.equal(db.state.audit.at(-1).decision, 'deny');
+}
+{
+  const { act, args, page } = await batchHost();
+  const [a, b] = args.targets;
+  for (const extra of [{ targets: [a, a] }, { targets: [a] }, { targets: [a, { ...b, checked: 'true' }] },
+    { ref: a.ref }, { waitFor: { text: 'ok' } }, { action: 'click', ref: a.ref }]) {
+    assert.equal(await act({ ...args, ...extra }), 'INVALID_ARGS');
+  }
+  assert.equal(await act({ ...args, targets: [a, { ...b, ref: 'e1' }] }), 'STALE_REF');
+  assert.ok(page.requests.every(step => step === 'tabs.list'));
+}
+
+const batchVerified = { status: 'verified', dispatched: true };
+const batchSkipped = { status: 'skipped', dispatched: false };
+for (const all of [false, true]) {
+  const { act, actTool, args, parameters, page, first, presses, db, trace } = await batchHost({ all, grantA: !all });
+  assert.ok(parameters.action.enum.includes('batch'));
+  assert.equal(parameters.targets.type, 'array');
+  if (all) page.nodes[1].properties[0].value.value = 'true';
+  const result = await act(args);
+  checkJson(result, 'batch result');
+  if (installed) assert.deepEqual(validateJsonSchemaValue(actTool.output.schema, result), []);
+  assert.deepEqual(result.batch, { items: [all ? batchSkipped : batchVerified, batchVerified] });
+  assert.deepEqual(presses, all ? ['43'] : ['42', '43']);
+  assert.deepEqual(actTool.output.presentationMeta(args, result).batch, result.batch);
+  assert.match(actTool.output.render(args, result)[0].text, /verified/);
+  assert.equal(result.refsInvalidated, true);
+  assert.notEqual(result.observation.snapshotId, first.snapshotId);
+  assert.equal((result.observation.text.match(/\[checked\]/g) ?? []).length, 2);
+  assert.equal(trace().snapshotFresh, true);
+  assert.deepEqual(trace().auditGaps, []);
+  const audit = db.state.audit.filter(entry => entry.actionClass === 'act.batch');
+  assert.ok(audit.some(entry => entry.decision === 'allow'));
+  assert.deepEqual(audit.filter(entry => entry.decision === 'progress').map(entry => entry.batch), [
+    { items: [result.batch.items[0], { status: 'unattempted', dispatched: false }] }, result.batch,
+  ]);
+  assert.ok(audit.every(entry => entry.callId === audit[0].callId));
+  assert.ok(db.state.audit.some(entry => entry.actionClass === 'observe' && entry.callId === audit[0].callId));
+  assert.equal(await act(args), 'STALE_REF');
+}
+
+// Queue a second batch while the first is pressing A. A fresh observation
+// must supersede the queued refs without losing the new page or pressing twice.
+{
+  const { act, args, page, presses, trace } = await batchHost();
+  const gate = pauseRequest(page, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed');
+  const first = act(args);
+  await gate.entered;
+  const started = Promise.withResolvers();
+  page.beforeExecute = () => started.resolve();
+  const second = act(args).catch(error => error.code);
+  await Promise.race([started.promise, second]);
+  gate.resume();
+  const published = await first;
+  assert.equal(await second, 'STALE_REF');
+  assert.deepEqual(presses, ['42', '43']);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, published.observation.snapshotId);
+  assert.equal(trace().snapshotFresh, true);
+}
+
+// No dispatch before recording the grant or after losing the progress log.
+for (const decision of ['allow', 'progress']) {
+  const { act, args, presses } = await batchHost();
+  const record = SiteStore.prototype.recordAudit;
+  const hook = mock.method(SiteStore.prototype, 'recordAudit', function (entry) {
+    if (entry.actionClass === 'act.batch' && entry.decision === decision) return false;
+    return record.call(this, entry);
+  });
+  try {
+    if (decision === 'allow') assert.equal(await act(args), 'ACTION_FAILED');
+    else await assert.rejects(act(args), { code: 'ACTION_FAILED' });
+    assert.deepEqual(presses, decision === 'allow' ? [] : ['42']);
+  } finally {
+    hook.mock.restore();
+  }
+}
+
+// The saved receipt distinguishes a lost press acknowledgement, a changed
+// second target, and a read failure after both writes were verified.
+for (const [event, code] of [
+  ['lost', 'CONNECTION_LOST'], ['redraw', 'STALE_REF'], ['revoke', 'SITE_NOT_AUTHORIZED'],
+  ['cancel', 'CANCELLED'], ['press', 'TIMEOUT'], ['observe', 'TIMEOUT'],
+]) {
+  const { call, args, db, page, presses, runSitesCommand } = await batchHost();
+  const controller = new AbortController();
+  let releases = 0;
+  page.onStep = (step, params) => {
+    if (params?.type === 'mousePressed' && event === 'lost') bridge.onConnectionClosed();
+    if (params?.type === 'mousePressed' && event === 'press') throw Object.assign(Error('press timeout'), { code: 'TIMEOUT' });
+    if (params?.type === 'mouseReleased') {
+      releases++;
+      if (event === 'redraw') page.nodes[2].backendDOMNodeId++;
+      if (event === 'revoke') return runSitesCommand('revoke ' + A);
+      if (event === 'cancel') controller.abort();
+    }
+    if (event === 'observe' && step === 'Accessibility.getFullAXTree') {
+      throw Object.assign(Error('read timeout'), { code: 'TIMEOUT' });
+    }
+  };
+  const items = event === 'observe' ? [batchVerified, batchVerified] : [
+    event === 'redraw' ? batchVerified : { status: 'unknown', dispatched: true },
+    { status: 'unattempted', dispatched: false },
+  ];
+  await assert.rejects(call('chrome_act', { ...args, observe: 'full' }, controller.signal), error => {
+    assert.equal(error.code, code, event);
+    assert.deepEqual(error.batch, { items }, event);
+    return true;
+  }, event);
+  assert.deepEqual(presses, event === 'observe' ? ['42', '43'] : ['42'], event);
+  assert.equal(releases, event === 'lost' ? 0 : presses.length, event);
+  const failure = db.state.audit.findLast(entry => entry.actionClass === 'act.batch' && entry.decision === 'error');
+  assert.equal(failure?.reasonCode, code);
+  assert.deepEqual(failure.batch, { items }, event);
+}
+
+// The observation and the action share one approval, but have separate
+// audit entries. Only refs that reached the caller are live.
 {
   const { act, call, page, trace, db } = await setup();
   page.nodes = controls();

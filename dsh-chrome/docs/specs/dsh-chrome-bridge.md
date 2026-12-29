@@ -312,6 +312,14 @@ Host 通过 `defineTool` 注册九个 `chrome_*` 工具。一次调用只接受�
 
 `click/type/key/select/choose/fill` 完成后才计算 `waitFor` 的独立等待预算，默认 5 秒，最多 60 秒。文本、选择器与 DOM 静默条件三选一。`observe` 默认 `none`，`full` 和 `diff` 在原动作队列内重新核验文档与许可，按同一调用号单独审计读取。先使旧引用失效，再生成新快照。局部视图附带邻近控件的新引用，缺项不证明删除。新观察不能接管并发发布的版本。失败时用原错误码提示已尝试的写入，先读回结果。示例见[使用说明](../../README.md#长表单操作)。
 
+#### 隔离验证中的候选行为
+
+[设计票 10](../../.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md)保持开放。默认九工具的动作列表不含 `batch`。`Config.experimentalBatch=true` 为 `chrome_act` 增加一个动作，限 `targets` 中恰好两个不同的 `{ref,checked:boolean}`，另可传 `tabId` 和 `observe`。只在既有持续授权下运行，不为一组写操作申请一次性权限。禁用时移除动作和参数，直接调用也要拒绝。
+
+首写前核对两个原生复选框的原始节点、表单、分组、可见性、确定状态及可操作性。要求最近的 section 和显式分组一致，且位于同一个实际表单，或同属一个具名 section 并均无表单。保留引用表只供当前队列槽内检查。执行预算从进入槽位开始，最多 10 秒，独立的输入释放和清理另计。每项在悬停后及按下前复核。任一失败停止后续派发，完成后再核对两项目标。站点与文档不得在末次读取时改变。
+
+每项的 `status` 取 `verified`、`skipped`、`failed`、`unknown`、`unattempted`，另记 `dispatched`。用原 callId 写入 `act.batch` 的 `progress` 或 `error` 审计，`batch.items` 只保留按序两项的状态及派发标志。观察仍单独审计。成功时输出同构的结果元数据。保留失败前的已完成事实，无事务回滚承诺，不自动重试。
+
 ### 8.2 工具描述与提示词
 
 - 每个工具 description 的第一段写清用途/边界/权限；参数约束写在参数描述中（`dsh-doc` 的 tool-design）。

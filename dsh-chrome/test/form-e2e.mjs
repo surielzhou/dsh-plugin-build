@@ -1,5 +1,6 @@
 // Opt-in smoke. Run "node test/form-e2e.mjs" or add "--pairs=3".
 // Use "--cursor" alone for the two-page text fixture.
+// "--oracle" tests the benchmark collector. "--batch" tests the checkbox prototype.
 // Only the transport and DSH service registrations are stubbed. The Host,
 // AX tree, DOM, input dispatch and form event log all run for real. No existing
 // profile, extension, DSH instance, browser socket or external site is needed.
@@ -7,12 +8,19 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 
 const cursorOnly = process.argv.includes('--cursor');
+const controlOnly = process.argv.includes('--control');
+const oracleOnly = process.argv.includes('--oracle');
+const batchOnly = process.argv.includes('--batch');
+const local = oracleOnly || batchOnly;
+assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly].filter(Boolean).length <= 1, 'Select one smoke mode');
 const fixture = cursorOnly ? 'cursor.html' : 'form-e2e.html';
 const html = await readFile(new URL('./fixtures/' + fixture, import.meta.url), 'utf8');
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -23,7 +31,8 @@ async function withPage(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-form-'));
   const child = spawn(chrome, [
     '--headless', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-sync', '--disable-extensions', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND',
+    '--disable-sync', '--disable-extensions', '--disable-component-update',
+    '--host-resolver-rules=MAP * ~NOTFOUND' + (local ? ', EXCLUDE 127.0.0.1' : ''),
     '--user-data-dir=' + dir, '--remote-debugging-pipe', '--window-size=1280,960', 'about:blank',
   ], { stdio: ['ignore', 'ignore', process.env.CHROME_VERBOSE ? 'inherit' : 'ignore', 'pipe', 'pipe'] });
   const closed = new Promise(resolve => child.once('close', resolve));
@@ -65,8 +74,10 @@ async function withPage(fn) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const cdp = (method, params) => send(method, params, sessionId);
-    const { frameTree } = await cdp('Page.getFrameTree');
-    await cdp('Page.setDocumentContent', { frameId: frameTree.frame.id, html });
+    if (!local) {
+      const { frameTree } = await cdp('Page.getFrameTree');
+      await cdp('Page.setDocumentContent', { frameId: frameTree.frame.id, html });
+    }
     console.log(product);
     await fn(cdp);
   } finally {
@@ -78,7 +89,7 @@ async function withPage(fn) {
   }
 }
 
-async function registerHost(cdp, counts) {
+async function registerHost(cdp, counts, origin) {
   const peers = new Map([
     ['@deepseek-ai/dsh-tools', 'export const defineTool = t => t'],
     ['@deepseek-ai/dsh-storage-domain', 'export const defineDomain = d => d'],
@@ -100,7 +111,10 @@ async function registerHost(cdp, counts) {
     this.getCapabilities = () => ({});
     this.hasConnection = () => true;
     this.request = async (method, payload, options) => {
-      if (method === 'tabs.list') return { tabs: [{ tabId: 1, url: 'about:blank', title: cursorOnly ? 'Harbor field notes' : 'Local order wizard' }] };
+      if (method === 'tabs.list') {
+        const url = origin ? (await cdp('Page.getFrameTree')).frameTree.frame.url : 'about:blank';
+        return { tabs: [{ tabId: 1, url, title: cursorOnly ? 'Harbor field notes' : 'Local order wizard' }] };
+      }
       if (method === 'debugger.attach') return {};
       assert.equal(method, 'cdp');
       assert.equal(payload.tabId, 1);
@@ -112,12 +126,18 @@ async function registerHost(cdp, counts) {
       return { result: await pending };
     };
   });
+  // Grant only the ephemeral loopback origin, in memory for this child.
+  let state = origin && { version: 1, siteGrants: { [origin]: { createdAt: 1, lastUsedAt: 1 } },
+    allowAllSites: false, blockedOrigins: [], audit: [] };
+  const storage = origin && { open: async () => ({
+    global: { get: () => state, set: async value => { state = value; } }, close: async () => {},
+  }) };
   apply({
-    get: () => null, effect: start => start(),
+    get: key => key === 'storageDomain' ? storage ?? null : null, effect: start => start(),
     on: (event, fn) => { if (event === 'tools/pre-execute') policy = fn; },
     tools: { register: tool => tools.set(tool.name, tool), guard: fn => { guard = fn; } },
     systemPrompt: { section() {} }, agents: { list: () => [] },
-  }, {});
+  }, batchOnly ? { experimentalBatch: true } : {});
   async function call(name, args) {
     const tool = tools.get(name);
     const exec = { name, agent, arguments: args, callId: String(++seq), signal: AbortSignal.timeout(30000) };
@@ -190,8 +210,8 @@ async function verifyCursor(cdp, counts) {
 // Exercise the same fields and check the same independent saved result with the
 // old call pattern and with the new API. This is an exploratory comparison on a
 // single build, not a model-run benchmark or a historical baseline.
-async function wizard(host, cdp, counts, optimized) {
-  await evaluate(cdp, 'document.getElementById("reset").click()');
+async function wizard(host, cdp, counts, optimized, batch = false) {
+  if (!local) await evaluate(cdp, 'document.getElementById("reset").click()');
   Object.assign(counts, empty);
   const start = performance.now();
   let view = await host.snapshot(optimized ? { interactiveOnly: true } : {});
@@ -200,13 +220,19 @@ async function wizard(host, cdp, counts, optimized) {
     const result = await host.act(optimized ? { ...args, observe } : args);
     view = optimized ? result.observation : await host.snapshot();
   }
-  for (const name of ['Channel A', 'Channel B']) {
+  if (batch) {
+    const targets = ['Channel A', 'Channel B'].map(name => ({ref: target(name, 'checkbox'), checked: true}));
+    await step({ action: 'batch', targets }, 'diff');
+    for (const name of ['Channel A', 'Channel B']) {
+      assert.ok(view.text.split('\n').some(row => row.includes(name) && row.includes('[checked]')));
+    }
+  } else for (const name of ['Channel A', 'Channel B']) {
     await step({ action: 'click', ref: target(name, 'checkbox') }, 'diff');
     if (optimized) assert.ok(view.text.split('\n').some(row => row.includes(name) && row.includes('[checked]')));
   }
   if (optimized) {
     assert.equal(counts.full, 1, 'reading both checkboxes should not require a second full tree');
-    assert.equal(counts.partial, 2);
+    assert.equal(counts.partial, batch ? 1 : 2);
   }
   const pair = { ...counts };
   if (optimized) assert.match(view.text, /Channel A".*\[checked\]/);
@@ -245,7 +271,7 @@ async function wizard(host, cdp, counts, optimized) {
   assert.deepEqual(saves, [expected]);
   assert.deepEqual(events.filter(event => event.startsWith('submit:')), []);
   assert.equal(events.filter(event => event === 'click:choice1').length, 1);
-  const measured = { optimized, pair, ...counts, elapsedMs, verifiedSaves: saves.length };
+  const measured = { optimized, ...(batchOnly && {batch}), pair, ...counts, elapsedMs, verifiedSaves: saves.length };
   console.log(JSON.stringify(measured));
   return measured;
 }
@@ -303,6 +329,14 @@ async function guards(host, cdp, counts) {
   await assert.rejects(host.act({ action: 'click', ref: await button('Covered target') }), { code: 'OBSCURED' });
   assert.deepEqual((await evidence()).events.filter(e => /:(cover|covered)$/.test(e)), []);
   await host.act({ action: 'click', ref: await button('Toggle cover') });
+  const beforeRefusal = (await evidence()).events.slice();
+  await assert.rejects(host.act({
+    action: 'fill', fields: [{ ref: ref(await host.snapshot(), 'Start date', 'textbox'), text: 'wrong' }],
+  }), {code: 'INVALID_ACTION', message: /No write sent.*one shared form/});
+  await assert.rejects(host.act({
+    action: 'choose', ref: ref(await host.snapshot(), 'Region', 'combobox'), option: 'South',
+  }), {code: 'INVALID_ACTION', message: /Native dropdown/});
+  assert.deepEqual((await evidence()).events, beforeRefusal);
   const delivery = ref(await host.snapshot(), 'Delivery', 'combobox');
   const loaded = await host.act({
     action: 'click', ref: delivery, waitFor: { text: 'Express', timeoutMs: 3000 }, observe: 'full',
@@ -324,8 +358,13 @@ async function guards(host, cdp, counts) {
   assert.ok(delayed.settled);
   await host.act({ action: 'click', ref: await button('Address') });
   const page = await host.snapshot({ interactiveOnly: true });
+  await assert.rejects(host.act({
+    action: 'type', ref: ref(page, 'sender 1', 'textbox'), text: 'wrong', pressEnter: true,
+  }), {code: 'INVALID_ACTION', message: /No write sent.*standalone/});
+  assert.equal((await evidence()).fields.sender1, '');
+  const fresh = await host.snapshot({interactiveOnly:true});
   const fields = ['redraw', 'wrong', 'wrong'].map((text, i) => ({
-    ref: ref(page, 'sender ' + (i + 1), 'textbox'), text,
+    ref: ref(fresh, 'sender ' + (i + 1), 'textbox'), text,
   }));
   await assert.rejects(host.act({ action: 'fill', fields }), error => {
     assert.equal(error.code, 'STALE_REF');
@@ -340,13 +379,167 @@ async function guards(host, cdp, counts) {
   console.log('FORM_GUARDS_OK');
 }
 
+async function verifyLocal(cdp, counts) {
+  let oracle;
+  const server = createServer((req, res) => {
+    if (oracle?.handler(req, res)) return;
+    if (batchOnly && req.url === '/wizard.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+    } else res.writeHead(404).end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  async function open(path) {
+    const url = origin + path;
+    const navigation = await cdp('Page.navigate', { url });
+    assert.equal(navigation.errorText, undefined);
+    const expression = 'typeof window.formEvidence === "function" && location.href === ' + JSON.stringify(url);
+    for (let i = 0; i < 100; i++) {
+      if ((await cdp('Runtime.evaluate', { expression })).result?.value) return;
+      await pause(25);
+    }
+    assert.fail('Local wizard did not load');
+  }
+  try {
+    const host = await registerHost(cdp, counts, origin);
+    if (batchOnly) {
+      await open('/wizard.html');
+      await verifyBatch(host, cdp, counts);
+      // Compare only the additional effect of grouping two checkboxes.
+      const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
+      for (let i = 0; i < count; i++) {
+        const results = {};
+        for (const batch of (i % 2 ? [true,false] : [false,true])) {
+          oracle = createFormOracle('wizard');
+          await open(oracle.path);
+          results[batch] = await wizard(host, cdp, counts, true, batch);
+          const verdict = await oracle.settle();
+          assert.ok(verdict.ok, JSON.stringify(verdict));
+        }
+        assert.equal(results.true.act + 1, results.false.act);
+        assert.equal(results.true.snapshot, results.false.snapshot);
+      }
+    } else {
+      const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
+      for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save', 'mixed']) {
+        const scenario = test.endsWith('-save') ? 'wizard' : test;
+        oracle = createFormOracle(scenario);
+        await open(oracle.path);
+        await exerciseOracle(host, cdp, counts, scenario);
+        if (test === 'bad-save') {
+          await evaluate(cdp, 'formEvidence().saves[0].sender2 = "inconsistent"');
+          assert.equal(await evaluate(cdp, 'document.getElementById("result").value'), 'Saved locally');
+        }
+        if (test === 'repeat-save') {
+          const page = await host.snapshot({ interactiveOnly: true });
+          await host.act({ action: 'click', ref: ref(page, 'Save locally', 'button') });
+        }
+        const verdict = await oracle.settle();
+        const expectedError = { 'bad-save': 'wrong_save', 'repeat-save': 'save_count' }[test];
+        assert.equal(verdict.ok, !expectedError, JSON.stringify(verdict));
+        if (expectedError) assert.ok(verdict.errors.includes(expectedError));
+        console.log(test, JSON.stringify(verdict));
+      }
+      console.log('FORM_ORACLE_CHROME_OK');
+    }
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
+async function exerciseOracle(host, cdp, counts, scenario) {
+  const find = async (label, role) => ref(await host.snapshot({ interactiveOnly: true }), label, role);
+  const click = async (label, role) => host.act({ action: 'click', ref: await find(label, role) });
+  if (scenario === 'wizard') return wizard(host, cdp, counts, true);
+  if (scenario === 'channels') {
+    await click('Channel A', 'checkbox');
+    await click('Channel B', 'checkbox');
+  } else if (scenario === 'overlay') {
+    await assert.rejects(click('Covered target', 'button'), { code: 'OBSCURED' });
+  } else if (scenario === 'keyboard') {
+    await host.act({ action: 'type', ref: await find('Start date', 'textbox'), text: '2027-01-18', clear: true, pressEnter: true });
+  } else if (scenario === 'async') {
+    await host.act({ action: 'choose', ref: await find('Delivery', 'combobox'), option: 'Express' });
+  } else if (scenario === 'fields') {
+    const view = await host.snapshot({ interactiveOnly: true });
+    const fields = Array.from({ length: 10 }, (_, i) => ({
+      ref: ref(view, 'sender ' + (i + 1), 'textbox'), text: 'Item ' + (i + 1), clear: true,
+    }));
+    await host.act({ action: 'fill', fields });
+  } else if (scenario === 'mixed') {
+    await click('Channel A', 'checkbox');
+    await host.act({ action: 'type', ref: await find('Name', 'textbox'), text: 'Item 1', clear: true });
+    await host.act({ action: 'select', ref: await find('Region', 'combobox'), values: ['South'] });
+    // Exercise pagehide delivery without an active page at settle time.
+    await cdp('Page.navigate', { url: 'about:blank' });
+    await pause(250);
+  } else assert.fail('Unknown scenario');
+}
+
+async function verifyBatch(host, cdp, counts) {
+  const get = () => host.snapshot({ interactiveOnly: true });
+  const targets = (view, other = 'Channel B') => ['Channel A', other]
+    .map(name => ({ ref: ref(view, name, 'checkbox'), checked: true }));
+  const run = targets => host.act({ action: 'batch', targets, observe: 'diff' });
+  const progress = result => result.batch.items.map(({ status, dispatched }) => [status, dispatched]);
+  const reset = () => evaluate(cdp, 'document.getElementById("reset").click()');
+  async function checkPage(checked, pressed) {
+    const state = await evaluate(cdp, 'formEvidence()');
+    assert.deepEqual(state.checked, checked);
+    assert.deepEqual(state.events.filter(e => e.startsWith('mousedown:')), pressed.map(id => 'mousedown:' + id));
+    assert.deepEqual(state.saves, []);
+  }
+  const start = await get();
+  const pair = targets(start);
+  const result = await run(pair);
+  assert.deepEqual(progress(result), [['verified', true], ['verified', true]]);
+  assert.equal(counts.snapshot, 1);
+  assert.equal(counts.act, 1);
+  assert.equal(counts.embedded, 1);
+  assert.ok(result.observation.snapshotId && result.observation.snapshotId !== start.snapshotId);
+  for (const name of ['Channel A', 'Channel B']) {
+    assert.ok(result.observation.text.split('\n').some(line => line.includes(name) && line.includes('[checked]')));
+    assert.ok(!pair.some(t => t.ref === ref(result.observation, name, 'checkbox')));
+  }
+  await assert.rejects(host.act({ action: 'click', ref: pair[0].ref }), { code: 'STALE_REF' });
+  await checkPage([true, true], ['a', 'b']);
+
+  await reset();
+  await evaluate(cdp, 'document.getElementById("a").checked = true');
+  const skipped = await run(targets(await get()));
+  assert.deepEqual(progress(skipped), [['skipped', false], ['verified', true]]);
+  await checkPage([true, true], ['b']);
+
+  for (const other of ['Mixed channel', 'Restricted channel']) {
+    await reset();
+    await assert.rejects(run(targets(await get(), other)), error => {
+      assert.equal(error.code, 'INVALID_ACTION');
+      assert.deepEqual(progress(error), [['unattempted', false], ['unattempted', false]]);
+      return true;
+    });
+    await checkPage([false, false], []);
+  }
+  await reset();
+  await evaluate(cdp, 'document.getElementById("a").addEventListener("change", () => {' +
+    'const b = document.getElementById("b"); b.replaceWith(b.cloneNode()); }, { once: true })');
+  await assert.rejects(run(targets(await get())), error => {
+    assert.equal(error.code, 'STALE_REF');
+    assert.deepEqual(progress(error), [['verified', true], ['unattempted', false]]);
+    return true;
+  });
+  await checkPage([true, false], ['a']);
+  console.log('FORM_BATCH_OK');
+}
+
 const count = Number(process.argv.find(arg => arg.startsWith('--pairs='))?.slice(8) ?? 1);
 assert.ok(Number.isSafeInteger(count) && count >= 1 && count <= 10);
 await withPage(async cdp => {
   const counts = { ...empty };
   if (cursorOnly) return verifyCursor(cdp, counts);
+  if (local) return verifyLocal(cdp, counts);
   const host = await registerHost(cdp, counts);
-  const controlOnly = process.argv.includes('--control');
   if (!controlOnly) await guards(host, cdp, counts);
   for (let i = 0; i < count; i++) {
     const order = i % 2 === 0 ? [false, true] : [true, false];
