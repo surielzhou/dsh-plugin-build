@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 复测通过，待独立评审。[#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 已修订 #99–#104，待 [form-v2](dsh-chrome/evals/FORM-BENCHMARK.md) 复测，批量默认关闭 | 2026-12-30 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 复测通过，待独立评审。[#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 在 [`38d6af5`](https://github.com/surielzhou/dsh-plugin-build/commit/38d6af55024e4369f67b28c006773ba980c47710) 修订 #99–#104，[L1 18/18](dsh-chrome/evals/reports/smoke-form-v26-l1.md)，待 [form-v2](dsh-chrome/evals/FORM-BENCHMARK.md) 复测，批量默认关闭 | 2026-12-30 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -22,7 +22,7 @@
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
 - **当前进度**　#95、#96 已关闭。[#42 基线](dsh-chrome/evals/reports/baseline-v22.md) 58/58，[#98 首批基线](dsh-chrome/evals/reports/baseline-v26.md) 63/63。[真实表单专项](dsh-chrome/evals/experiments/form-v1/README.md)向导 0/12，D 组仅 1/3 自然采用批量，尚不扩展混合字段。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　#42 单独交 Gemini 复核。#98 由 dsh 在同一候选提交跑 [v26 清单](dsh-chrome/evals/casesets/v26.json)和 form-v2 C/D，Gemini 复核修复与证据。
+- **下一步**　#42 单独交 Gemini 复核。#98 由 dsh 在 `38d6af5` 统一跑 [v26 清单](dsh-chrome/evals/casesets/v26.json)和 form-v2 C/D，Gemini 复核修复与证据。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team
