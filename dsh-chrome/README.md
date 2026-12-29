@@ -172,6 +172,7 @@ dsh-chrome/
 - [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)
+- [下一批开发计划](docs/research/batch-execution-plan.md)（规划中）涵盖真实 Agent 长任务、表单动作选择和同页批量执行。当前版本尚未提供批量勾选或混合字段操作。
 - [调研文档](docs/research/)
   - [codex-chrome.md](docs/research/codex-chrome.md)
   - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md)

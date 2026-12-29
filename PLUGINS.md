@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 上轮 [58/58](dsh-chrome/evals/reports/baseline-v21.md)，#92–#94 已关闭。#95 通过 [L1 13/13](dsh-chrome/evals/reports/smoke-followup-v21-l1.md)，待 dsh 复测与 Gemini 评审 | 2026-12-29 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 待 #95 复测与评审。[下一批计划](dsh-chrome/docs/research/batch-execution-plan.md)覆盖 #97 长任务评测、#96 动作选择和同页批量原型 | 2026-12-29 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -20,9 +20,9 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
-- **当前进度**　[dsh 在 `ce854ea` 的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 确认三次分页均成功且无工具输出格式错误。本轮只改评测，清理认领后失效的游标，预检断言并限制分页任务只取一次首段。见[验证记录](dsh-chrome/STATUS.md#verification)。
+- **当前进度**　[dsh 在 `ce854ea` 的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过 [58/58](dsh-chrome/evals/reports/baseline-v21.md)。#95 已通过 [L1 13/13](dsh-chrome/evals/reports/smoke-followup-v21-l1.md)。同页批量的[设计票 10](dsh-chrome/.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md)待评审。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　dsh 按[核对表](dsh-chrome/evals/REVIEW-WAVE-5.md)复测 #95，用 [v21 清单](dsh-chrome/evals/casesets/v21.json)跑单例、全量 smoke 和 baseline-v22 共 58 次正式运行。Gemini 独立评审后再判断合入。
+- **下一步**　dsh 在 `345eebd` 上按[核对表](dsh-chrome/evals/REVIEW-WAVE-5.md)复测 #95，Gemini 独立评审。下一批先记录真实 Agent 决策轮次，再验证表单提示和双复选框原型。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team
