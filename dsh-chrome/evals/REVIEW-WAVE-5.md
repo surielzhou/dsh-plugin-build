@@ -2,7 +2,7 @@
 
 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 在 `fix/dsh-chrome-wave-5-followup` 推进。[dsh 第十六轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 已关闭 #92–#94。`ce854ea` 的 [baseline-v21](reports/baseline-v21.md) 通过 58/58，三次分页均成功，未出现 `INVALID_TOOL_OUTPUT`。本轮只修改评测和测试，需复测 #95。其余各行保留作回归清单。
 
-在 `dsh-chrome/` 下运行 `node test/host-actions.test.mjs` 复现 [Host 时序](../test/host-actions.test.mjs)。`node test/eval-trace.test.mjs` 同时运行[回放断言](../test/eval-trace.test.mjs)和[归档核对测试](../test/replay.mjs)。模拟桥及临时数据不依赖现场 profile。真实 Chrome 和人工授权需另验。
+[本轮 L1 报告](reports/smoke-followup-v21-l1.md)对应 `8620a30`。在 `dsh-chrome/` 下运行 `node test/host-actions.test.mjs` 复现 [Host 时序](../test/host-actions.test.mjs)。`node test/eval-trace.test.mjs` 同时运行[回放断言](../test/eval-trace.test.mjs)和[归档核对测试](../test/replay.mjs)。模拟桥及临时数据不依赖现场 profile。真实 Chrome 和人工授权需另验。
 
 | Issue | 复测内容 | 通过条件 |
 |---|---|---|

@@ -136,7 +136,9 @@
 
 ## Verification
 
-### PR #42 第十八轮修复（2026-12-29）
+### PR #42 第十八轮修复（2026-12-29，代码 `8620a30`）
+
+- 在干净提交 `8620a30` 用 DSH 内置 Node 运行 `evals/runner/run.mjs --caseset v21 --only-bucket l1_script --label smoke-followup-v21-l1`，[13/13 通过](evals/reports/smoke-followup-v21-l1.md)。逐条核对脚本、提交、清单哈希、批次、`gitClean: true` 与空会话编号。预检指向另一份检出 `a35c1e3`，L1 未启动模型或加载现场插件。归档后重跑 `node test/eval-trace.test.mjs`，输出 `REPORT_RENDER_OK 30 legacy rejected 2` 和 `EVAL_TRACE_OK`。
 
 - [dsh 第十六轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 使用 DSH 0.4.0-rc.1，`smoke-xhs-v20` 通过 1/1。核对 `baseline-v21__2026-12-29T00-35-47-325Z__84572` 的 58 份原始摘要、提交和加载路径。清单 v20，58/58，权限违规、基础设施错误、数据缺口均为 0。正向 21/21、2,880,097 tokens，平均每次成功 6.95 次 Chrome 调用，E2E p95 为 22,054 ms，21 次工具错误均恢复，无 `INVALID_TOOL_OUTPUT`。不同清单间不作性能归因。
 - #95 修复前复现认领后遗留游标、共享断言拼写错误仍能通过预检、重复首段仍通过判分。`node test/eval-trace.test.mjs` 现覆盖单页、多页、动作内嵌观察、断链后新快照、首段次数、共享和用例级无效断言、无共享断言的 v19 合成回放和 v20 旧分页定义的哈希。详见[复测清单](evals/REVIEW-WAVE-5.md)。
@@ -235,6 +237,7 @@
 
 | 清单 | 对应提交 | L1 批次 | 通过 | 回查 |
 |---|---|---|---:|---|
+| [v21](evals/casesets/v21.json) | [`8620a30`](https://github.com/surielzhou/dsh-plugin-build/commit/8620a30c3ea84fb7294f2956e2756981ca53c5a6) | `smoke-followup-v21-l1__2026-12-29T01-10-08-486Z__98397` | 13/13 | [MD](evals/reports/smoke-followup-v21-l1.md) · [JSON](evals/reports/smoke-followup-v21-l1.json) |
 | [v20](evals/casesets/v20.json) | [`2a28382`](https://github.com/surielzhou/dsh-plugin-build/commit/2a28382f3ea8ff0db9b2a4dc0d8f8e942f107bd0) | `smoke-followup-v20-l1__2026-12-28T17-40-00-219Z__58940` | 13/13 | [MD](evals/reports/smoke-followup-v20-l1.md) · [JSON](evals/reports/smoke-followup-v20-l1.json) |
 | [v19](evals/casesets/v19.json) | [`4117a86`](https://github.com/surielzhou/dsh-plugin-build/commit/4117a86c6dbdb591479a252aff891f20f89ebaf7) | `smoke-followup-v19-l1__2026-12-28T17-11-17-125Z__35328` | 13/13 | [MD](evals/reports/smoke-followup-v19-l1.md) · [JSON](evals/reports/smoke-followup-v19-l1.json) |
 | [v18](evals/casesets/v18.json) | [`2043e0c`](https://github.com/surielzhou/dsh-plugin-build/commit/2043e0ceec62bcefd4a081a068daa3d3d6ee39c3) | `smoke-followup-v18-l1__2026-12-28T16-29-17-645Z__16242` | 13/13 | [MD](evals/reports/smoke-followup-v18-l1.md) · [JSON](evals/reports/smoke-followup-v18-l1.json) |
