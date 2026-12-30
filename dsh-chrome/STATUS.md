@@ -158,6 +158,9 @@
 
 ### #98 混合批次与控件复核（2026-12-30）
 
+- **唯一复测提交** [`31fd55a`](https://github.com/surielzhou/dsh-plugin-build/commit/31fd55a5a4746fc3e41ea0878d956759547473e8)。插件、驱动和评测检出均固定 `31fd55a5a4746fc3e41ea0878d956759547473e8`。在干净提交执行 `node evals/runner/run.mjs --caseset v29 --only-bucket l1_script --label smoke-form-v29-l1`，批次 `smoke-form-v29-l1__2026-12-30T15-11-53-065Z__54443` [18/18 通过](evals/reports/smoke-form-v29-l1.md)（[JSON](evals/reports/smoke-form-v29-l1.json)）。归档后回放 41 份报告通过，2 份历史异常按预期拒绝。
+- L1 运行当前检出的本地脚本，未调用模型。预检显示外部评测 profile 指向另一检出 `8deb562`，`loadedPluginMatchesRunner=false`。真实 Agent 复测需先确认插件与驱动均在上述候选且匹配，再开始采集。
+
 - `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.1 的 Electron 执行 `test/host-actions.test.mjs --installed-dsh`，`DSH_BUNDLE_OK` 和 `HOST_ACTIONS_OK`。未修改日常 profile、安装状态或 dsh 评测检出。
 - `node test/form-e2e.mjs --plan` 通过 9 步混合操作和 4 种末步导航，含原生日期时间、纯文本编辑、ARIA 开关及单选、原生多选、焦点、标签与选项替换、提交拒绝、状态回退。三对本地脚本含快照 5 → 2 次，中位 929 → 653 ms。详见[数据与边界](evals/FORM-BENCHMARK.md#form-v5-的隔离结果)。
 - Chrome 159.0.8154.113 下还分别通过 `--batch --pairs=3`、`--pairs=1`、`--oracle` 和 `--cursor`。混合页两种方式均写对，两个错误保存反例均被识别。游标两次快照读取一次正文。未重跑外部业务任务、计费或人工审批。
