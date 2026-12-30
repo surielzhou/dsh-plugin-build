@@ -6,7 +6,7 @@
   "description": "Codex @Chrome-style browser bridge for DSH: a Host-only plugin with a native messaging host and Chrome MV3 extension.",
   "license": "MIT",
   "engines": {
-    "dsh": "^0.3.0-rc.5",
+    "dsh": "^0.3.0-rc.5 || ^0.4.0-rc.1",
     "node": ">=22.19.0"
   },
   "main": "./index.js",
@@ -35,10 +35,10 @@
   },
   "dependencies": {},
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.5",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.5",
-    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.5",
-    "@deepseek-ai/schemastery": "3.19.0"
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.5 || ^0.4.0-rc.1",
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.5 || ^0.4.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": "^0.3.0-rc.5 || ^0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "3.19.0 || 3.21.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-tools": { "optional": true },

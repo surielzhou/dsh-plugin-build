@@ -127,6 +127,6 @@
 
 - 每个插件都要有自己的评估方案（baseline + 指标 + case 集 + 报告口径）；至少覆盖**权限、工具调用、成本、性能、成功率**。
 - 每个待评审版本（`package.json` version + commit）都让其他 Agent 做版本评审；问题用 **GitHub Issue** 提反馈，label `review`，标题 `review(<plugin>@<version>): [<dimension>] <一句话问题>`。
-- reviewer 只提 issue，不改插件代码；插件主 dsh 会话负责 triage、复现、修复、验证、关闭。设计层面变更另开 Wayfinder 票。
+- reviewer 独立提 issue，默认由插件主 dsh 会话处理、验证和关闭。dsh-chrome 采用[分支修复、复测与独立评审分工](../dsh-chrome/AGENTS.md)。设计层面变更另开 Wayfinder 票。
 - 每个 issue 必须包含 plugin / version + commit / feature / dimension / 现象与期望 / 复现 / 证据 / severity；不得写入密钥或个人内容。
 - 完整规范、模板与关闭条件：[docs/review-issues.md](review-issues.md)。模板文件：`.github/ISSUE_TEMPLATE/plugin-review.md`。

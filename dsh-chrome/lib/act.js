@@ -1,6 +1,10 @@
 /** Host-side implementation of the single-action `chrome_act` tool. */
 
+import { randomUUID } from 'node:crypto';
 import { ChromeBridgeError } from './errors.js';
+import { chooseOption, fillFailure, fillFields, hitTest, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
+
+export { validateFormArgs };
 
 const MODIFIER_BITS = {
   alt: 1,
@@ -50,10 +54,18 @@ const PUNCTUATION = Object.freeze({
   '`': ['Backquote', 192],
 });
 
-const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key']);
+const FATAL_PROBE_ERRORS = new Set(['CANCELLED', 'CONNECTION_LOST', 'NOT_CONNECTED', 'STALE_STATE', 'STALE_REF', 'TAB_NOT_FOUND']);
+
+const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key', 'choose', 'fill']);
 
 export function actionInvalidatesRefs(action) {
   return MUTATING_ACTIONS.has(action);
+}
+
+export function historyEntry(history, action) {
+  const entries = Array.isArray(history?.entries) ? history.entries : [];
+  const index = Number.isInteger(history?.currentIndex) ? history.currentIndex : entries.length - 1;
+  return entries[index + (action === 'back' ? -1 : 1)];
 }
 
 /** Validate and normalize a modifiers array; returns canonical names. */
@@ -144,11 +156,6 @@ function delay(ms, signal) {
   });
 }
 
-async function cdp(request, tabId, method, params, timeoutMs, signal) {
-  const response = await request('cdp', { tabId, method, params: params || {} }, { timeoutMs, signal });
-  return response?.result;
-}
-
 async function documentState(call) {
   try {
     const payload = await call('Runtime.evaluate', {
@@ -158,7 +165,7 @@ async function documentState(call) {
     const value = payload?.result?.value;
     if (value && typeof value === 'object') return value;
   } catch (error) {
-    if (error?.code === 'CANCELLED' || error?.code === 'CONNECTION_LOST' || error?.code === 'NOT_CONNECTED') throw error;
+    if (FATAL_PROBE_ERRORS.has(error?.code)) throw error;
   }
   return null;
 }
@@ -167,7 +174,7 @@ async function rootFrame(call) {
   try {
     const payload = await call('Page.getFrameTree', {});
     const frame = payload?.frameTree?.frame;
-    if (frame) return { loaderId: frame.loaderId, url: frame.url };
+    if (frame) return { loaderId: frame.loaderId, url: frame.url, urlFragment: frame.urlFragment };
   } catch {
     // Frame info is advisory; the URL/readyState polling below remains the fallback.
   }
@@ -182,12 +189,19 @@ function normalizedUrl(raw) {
   }
 }
 
-async function waitForNavigation(call, before, expectedUrl, timeoutMs, signal) {
+async function waitForNavigation(call, before, expectedUrl, timeoutMs, signal, isUrlAuthorized) {
   const start = Date.now();
   await delay(120, signal);
   while (Date.now() - start < timeoutMs) {
     if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Chrome action was cancelled');
     const frame = await rootFrame(call);
+    // A redirect can leave the approved site. Let the Host refresh and
+    // redact the destination without evaluating JavaScript there.
+    if (isUrlAuthorized && !isUrlAuthorized(frame.url)) {
+      if (frame.url) return {};
+      await delay(150, signal);
+      continue;
+    }
     const state = await documentState(call);
     if (state && state.ready === 'complete') {
       const loaderChanged = Boolean(before.loaderId && frame.loaderId && frame.loaderId !== before.loaderId);
@@ -202,11 +216,12 @@ async function waitForNavigation(call, before, expectedUrl, timeoutMs, signal) {
 }
 
 /** After a click/key that may navigate, give the browser a moment and wait for a new document. */
-async function settleAfterAction(call, before, timeoutMs, signal) {
+async function settleAfterAction(call, before, timeoutMs, signal, isUrlAuthorized) {
   await delay(250, signal);
   const start = Date.now();
   while (Date.now() - start < Math.min(timeoutMs, 15000)) {
     const frame = await rootFrame(call);
+    if (isUrlAuthorized && !isUrlAuthorized(frame.url)) return null;
     const state = await documentState(call);
     const loaderChanged = Boolean(before.loaderId && frame.loaderId && frame.loaderId !== before.loaderId);
     if (!loaderChanged) return state || null;
@@ -216,7 +231,47 @@ async function settleAfterAction(call, before, timeoutMs, signal) {
   return null;
 }
 
-async function resolveRefObject(call, refs, ref) {
+// Check at each ref-dependent dispatch, including after asynchronous node
+// resolution. The frame probe itself uses the unguarded bridge to avoid recursion.
+async function attachPage({ request, releaseInput = request, tabId, timeouts, signal, checkRef }) {
+  await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
+  const call = async (method, params = {}, timeoutMs = timeouts.toolDefaultMs, onSent) => {
+    const response = await request('cdp', { tabId, method, params }, { timeoutMs, signal, onSent });
+    return response?.result;
+  };
+  async function refCall(...args) {
+    await checkRef();
+    return call(...args);
+  }
+  // Cleanup stays on the original claim and connection, with a short
+  // independent timeout even when the action itself has been cancelled.
+  const cleanup = (method, params) => releaseInput('cdp', { tabId, method, params }, { timeoutMs: 500 });
+  const releaseGroup = objectGroup => cleanup('Runtime.releaseObjectGroup', { objectGroup });
+  const release = async (method, params) => {
+    await cleanup(method, params);
+    if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Chrome action was cancelled.');
+  };
+  return { call, refCall: checkRef ? refCall : call, release, releaseGroup };
+}
+
+async function inputPair(call, release, method, down, up, onDispatch) {
+  let sent = false;
+  const onSent = () => {
+    sent = true;
+    onDispatch?.();
+  };
+  try {
+    await call(method, down, undefined, onSent);
+  } catch (error) {
+    // Abort may race the acknowledgement. Never release on a pre-dispatch
+    // denial or retry a press. A lost binding also prevents cleanup.
+    if (sent && error?.code === 'CANCELLED') await release(method, up).catch(() => {});
+    throw error;
+  }
+  await release(method, up);
+}
+
+async function resolveRefObject(call, refs, ref, enable = true) {
   if (typeof ref !== 'string' || !refs || !refs.has(ref)) {
     throw new ChromeBridgeError('STALE_REF', `Ref ${String(ref)} is not from the current snapshot. Run chrome_snapshot again and use the new refs.`);
   }
@@ -224,14 +279,14 @@ async function resolveRefObject(call, refs, ref) {
   if (typeof entry.backendDOMNodeId !== 'number') {
     throw new ChromeBridgeError('STALE_REF', `Ref ${ref} has no resolvable DOM node. Run chrome_snapshot again.`);
   }
+  if (enable) await call('DOM.enable', {});
   try {
-    await call('DOM.enable', {});
     const payload = await call('DOM.resolveNode', { backendNodeId: entry.backendDOMNodeId });
     const objectId = payload?.object?.objectId;
     if (!objectId) throw new Error('no objectId');
     return { objectId, entry };
   } catch (error) {
-    if (['CANCELLED', 'CONNECTION_LOST', 'NOT_CONNECTED', 'TIMEOUT', 'PAUSED'].includes(error?.code)) throw error;
+    if (FATAL_PROBE_ERRORS.has(error?.code) || ['TIMEOUT', 'PAUSED'].includes(error?.code)) throw error;
     throw new ChromeBridgeError('STALE_REF', `Ref ${ref} no longer resolves to a page element. Run chrome_snapshot again and use the new refs.`);
   }
 }
@@ -259,32 +314,148 @@ async function actionErrorFromFunction(call, objectId, functionDeclaration, ...a
   return result;
 }
 
-async function resolveActionRef(request, tabId, refs, ref, timeoutMs, signal) {
-  const call = (method, params) => cdp(request, tabId, method, params, timeoutMs, signal);
-  return resolveRefObject(call, refs, ref);
+export async function uploadToRef(options) {
+  const { refs, ref, files, timeouts } = options;
+  const { refCall } = await attachPage(options);
+  // Bind the write to the resolved object in the original execution context.
+  const { objectId } = await resolveRefObject(refCall, refs, ref);
+  await refCall('DOM.setFileInputFiles', { files, objectId }, timeouts.actionMs, options.onDispatch);
 }
 
 /** Read an anchor href for a click target (used for same-origin/cross-origin gating). */
-export async function inspectClickDestination({ request, tabId, ref, refs, timeouts, signal }) {
+export async function inspectClickDestination(options) {
+  const { ref, refs } = options;
   if (typeof ref !== 'string' || ref.length === 0) return null;
-  const call = (method, params) => cdp(request, tabId, method, params, timeouts.toolDefaultMs, signal);
-  await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
-  const { objectId } = await resolveRefObject(call, refs, ref);
+  const { refCall } = await attachPage(options);
+  const { objectId } = await resolveRefObject(refCall, refs, ref);
   const result = await callOn(
-    call,
+    refCall,
     objectId,
     'function () { const anchor = this && typeof this.closest === "function" ? this.closest("a[href]") : null; return anchor ? { href: anchor.href || null } : null; }',
   );
   return result && typeof result.href === 'string' && result.href.length > 0 ? result.href : null;
 }
 
+async function clickQuad(refCall, objectId) {
+  try {
+    const box = await refCall('DOM.getBoxModel', { objectId });
+    const quad = box?.model?.border || box?.model?.content;
+    if (Array.isArray(quad) && quad.length === 8 && quad.every(Number.isFinite)) return quad;
+  } catch (error) {
+    if (error?.code && error.code !== 'ACTION_FAILED' && error.code !== 'CDP_ERROR') throw error;
+  }
+  const rect = await callOn(refCall, objectId, 'function () { const r = this.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }');
+  if (!rect || !(rect.width > 0 && rect.height > 0)) throw new ChromeBridgeError('ACTION_FAILED', 'No visible box to click.');
+  const { x, y, width, height } = rect;
+  return [x, y, x + width, y, x + width, y + height, x, y + height];
+}
+
+async function stablePoint(refCall, objectId, signal) {
+  // Sample across frames without relying on requestAnimationFrame, which
+  // Chrome may suspend in a background tab. Never repeat the scroll.
+  let previous;
+  for (let sample = 0; sample < 12; sample++) {
+    await delay(40, signal);
+    const quad = await clickQuad(refCall, objectId);
+    if (previous && quad.every((coordinate, i) => Math.abs(coordinate - previous[i]) <= 1)) {
+      return {
+        x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4,
+        y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4,
+      };
+    }
+    previous = quad;
+  }
+  throw new ChromeBridgeError('OBSCURED', 'Target did not settle after scrolling. No press was sent.');
+}
+
+// A pointer event acts on a coordinate, not a ref. Revalidate the exact
+// target before moving there and again after hover and between clicks.
+async function clickElement({ refCall, release, signal, onDispatch }, objectId, {
+  button = 'left', clickCount = 1, mask = 0, verify,
+} = {}) {
+  await callOn(refCall, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); }');
+  const point = await stablePoint(refCall, objectId, signal);
+  let pressed = 0;
+  let bounds;
+  async function checkHit() {
+    await verify?.();
+    const result = await callOn(refCall, objectId, String(hitTest), point.x, point.y);
+    if (result?.stale) throw new ChromeBridgeError('STALE_REF', 'Target detached or in a different frame.');
+    if (result?.disabled) throw new ChromeBridgeError('INVALID_ACTION', 'Target is disabled.');
+    if (result?.ok !== true) {
+      const role = /^[a-z-]{1,24}$/.test(result?.role ?? '') ? result.role : 'another element';
+      throw new ChromeBridgeError('OBSCURED', `Target is covered by ${role}. Presses sent: ${pressed}. Inspect the page before acting.`);
+    }
+    if (bounds && bounds.some((value, i) => Math.abs(value - result.bounds[i]) > 1)) {
+      throw new ChromeBridgeError('OBSCURED', `Target moved after scrolling. Presses sent: ${pressed}. Check the current layout.`);
+    }
+    bounds = result.bounds;
+  }
+  const buttonsBit = button === 'left' ? 1 : button === 'right' ? 2 : 4;
+  await checkHit();
+  await refCall('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, modifiers: mask });
+  await delay(34, signal);
+  for (let count = 1; count <= clickCount; count += 1) {
+    await checkHit();
+    const base = { ...point, button, clickCount: count, modifiers: mask };
+    await inputPair(refCall, release, 'Input.dispatchMouseEvent',
+      { type: 'mousePressed', ...base, buttons: buttonsBit },
+      { type: 'mouseReleased', ...base, buttons: 0 }, onDispatch);
+    pressed++;
+  }
+}
+
+function canType(pressEnter, afterInput, text, clear) {
+  // Chrome's segmented native editors do not accept Input.insertText.
+  // Reject before focus or clear, even when no Enter was requested.
+  if (this.localName === 'input' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(this.type)) return false;
+  if (!pressEnter) return true;
+  if (window !== window.top || !this.isConnected || this.ownerDocument !== document || this.form
+    || this.localName !== 'input' || !['text', 'search'].includes(this.type)
+    || this.closest('[role=form],[role=combobox]') || this.matches(':disabled,[readonly],[aria-disabled=true],[aria-expanded=true],[aria-activedescendant],[list]')) return false;
+  return !afterInput || (document.activeElement === this && (clear ? this.value === text : this.value.endsWith(text)));
+}
+
+async function sendKey(call, release, descriptor, onDispatch) {
+  const base = {
+    modifiers: descriptor.mask,
+    key: descriptor.key,
+    code: descriptor.code,
+    windowsVirtualKeyCode: descriptor.vk,
+    nativeVirtualKeyCode: descriptor.vk,
+  };
+  const down = descriptor.text !== undefined
+    ? { type: 'keyDown', ...base, text: descriptor.text, unmodifiedText: descriptor.text }
+    : { type: 'rawKeyDown', ...base };
+  await inputPair(call, release, 'Input.dispatchKeyEvent', down, { type: 'keyUp', ...base }, onDispatch);
+}
+
 /**
- * Run one chrome_act action. `request` is the Host bridge request function;
- * `refs` is the latest snapshot's ref map for the tab.
+ * Run one chrome_act action. The Host binds options.request to the approved
+ * connection and tab. options.checkRef rechecks options.refs against the
+ * current document before each ref-dependent dispatch.
  */
-export async function runChromeAct({ request, tabId, action, args, refs, timeouts, signal, isUrlAuthorized = null }) {
-  const call = (method, params) => cdp(request, tabId, method, params, timeouts.toolDefaultMs, signal);
-  await request('debugger.attach', { tabId }, { timeoutMs: timeouts.attachMs, signal });
+export async function runChromeAct(options) {
+  const { action, args, refs, timeouts, signal, isUrlAuthorized, checkRef, checkPage, checkTarget } = options;
+  const { onDispatch } = options;
+  validateFormArgs({ ...args, action });
+  const { call, refCall, release, releaseGroup } = await attachPage(options);
+  const writeRef = (method, params, timeout) => refCall(method, params, timeout, onDispatch);
+  const currentPage = checkPage ?? (() => rootFrame(call));
+  if (args.waitFor?.selector) {
+    if (!checkRef) await checkPage?.();
+    await validateSelector(refCall, args.waitFor.selector);
+  }
+
+  const pointer = { refCall, release, signal, onDispatch };
+  const finish = async (result, before) => {
+    if (args.waitFor) {
+      const deadline = Date.now() + (args.waitFor.timeoutMs ?? 5000);
+      await waitForCondition({ call, currentPage, before, waitFor: args.waitFor, deadline, signal, isUrlAuthorized });
+      return { ok: true, action, ...result, settled: true };
+    }
+    return { ok: true, action, ...result };
+  };
 
   if (action === 'navigate') {
     const url = typeof args.url === 'string' ? args.url.trim() : '';
@@ -298,82 +469,90 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
       }
     }
     const before = await rootFrame(call);
-    const result = await call('Page.navigate', { url });
+    checkTarget?.(url);
+    const result = await call('Page.navigate', { url }, undefined, onDispatch);
     if (result?.errorText) throw new ChromeBridgeError('NAVIGATION_FAILED', `Navigation failed: ${result.errorText}`);
-    const after = await waitForNavigation(call, before, url, timeouts.navigationMs, signal);
+    const after = await waitForNavigation(call, before, url, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
 
   if (action === 'back' || action === 'forward') {
+    await checkPage?.();
     const history = await call('Page.getNavigationHistory', {});
-    const entries = Array.isArray(history?.entries) ? history.entries : [];
-    const index = Number.isInteger(history?.currentIndex) ? history.currentIndex : entries.length - 1;
-    const destination = entries[index + (action === 'back' ? -1 : 1)];
+    const destination = historyEntry(history, action);
     if (!destination) throw new ChromeBridgeError('INVALID_ACTION', `No ${action} history entry is available.`);
-    const before = await rootFrame(call);
-    await call('Page.navigateToHistoryEntry', { entryId: destination.id });
-    const after = await waitForNavigation(call, before, destination.url, timeouts.navigationMs, signal);
+    const before = await currentPage();
+    checkTarget?.(destination.url);
+    await call('Page.navigateToHistoryEntry', { entryId: destination.id }, undefined, onDispatch);
+    const after = await waitForNavigation(call, before, destination.url, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
 
   if (action === 'reload') {
-    const before = await rootFrame(call);
-    await call('Page.reload', { ignoreCache: false });
-    const after = await waitForNavigation(call, before, null, timeouts.navigationMs, signal);
+    const before = await currentPage();
+    await call('Page.reload', { ignoreCache: false }, undefined, onDispatch);
+    const after = await waitForNavigation(call, before, null, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, url: after.url, title: after.title };
   }
 
   if (action === 'click') {
     const ref = typeof args.ref === 'string' ? args.ref : '';
-    const { objectId } = await resolveActionRef(request, tabId, refs, ref, timeouts.toolDefaultMs, signal);
+    const { objectId } = await resolveRefObject(refCall, refs, ref);
     const button = typeof args.button === 'string' ? args.button.toLowerCase() : 'left';
     if (!['left', 'middle', 'right'].includes(button)) throw new ChromeBridgeError('INVALID_ARGS', 'button must be left, middle or right');
     const clickCount = args.clickCount === undefined ? 1 : Number(args.clickCount);
     if (!Number.isInteger(clickCount) || clickCount < 1 || clickCount > 3) throw new ChromeBridgeError('INVALID_ARGS', 'clickCount must be an integer from 1 to 3');
-    const modifiers = normalizeModifiers(args.modifiers);
-    const mask = modifierMask(modifiers);
+    const mask = modifierMask(normalizeModifiers(args.modifiers));
     const before = await rootFrame(call);
-    await callOn(call, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); return true; }');
-    await delay(120, signal);
-    let point = null;
-    try {
-      const box = await call('DOM.getBoxModel', { backendNodeId: refs.get(ref).backendDOMNodeId });
-      const quad = box?.model?.border || box?.model?.content;
-      if (Array.isArray(quad) && quad.length >= 8) {
-        point = {
-          x: Math.round((quad[0] + quad[2] + quad[4] + quad[6]) / 4),
-          y: Math.round((quad[1] + quad[3] + quad[5] + quad[7]) / 4),
-        };
-      }
-    } catch {
-      point = null;
-    }
-    if (!point) {
-      const rect = await callOn(call, objectId, 'function () { const r = this.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }');
-      if (!rect || rect.width <= 0 || rect.height <= 0) {
-        throw new ChromeBridgeError('ACTION_FAILED', `Ref ${ref} has no visible box to click.`);
-      }
-      point = { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
-    }
-    const buttonsBit = button === 'left' ? 1 : button === 'right' ? 2 : 4;
-    await call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, modifiers: mask });
-    for (let count = 1; count <= clickCount; count += 1) {
-      await call('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button, buttons: buttonsBit, clickCount: count, modifiers: mask });
-      await call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: count, modifiers: mask });
-    }
-    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal);
+    await clickElement(pointer, objectId, { button, clickCount, mask });
+    if (args.waitFor) return finish({ button, clickCount }, before);
+    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, button, clickCount, url: state?.url, title: state?.title };
+  }
+
+  if (action === 'choose' || action === 'fill') {
+    const before = await currentPage();
+    const objectGroup = 'form-' + randomUUID();
+    const grouped = (method, params, timeout, onSent) => refCall(method,
+      method === 'DOM.resolveNode' || method === 'Runtime.callFunctionOn' ? { ...params, objectGroup } : params, timeout, onSent);
+    await refCall('DOM.enable', {});
+    const resolve = ref => resolveRefObject(grouped, refs, ref, false);
+    let result;
+    try {
+      if (action === 'fill') {
+        result = await fillFields({ call: grouped, resolve, fields: args.fields, signal,
+          deadline: Date.now() + timeouts.navigationMs, onDispatch });
+      } else {
+        const { objectId } = await resolve(args.ref);
+        result = await chooseOption({ call: grouped, objectId, option: args.option, signal,
+          click: (target, verify) => clickElement({ ...pointer, refCall: grouped }, target, { verify }) });
+      }
+    } finally {
+      await releaseGroup(objectGroup).catch(() => {});
+    }
+    try {
+      if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Chrome action was cancelled.');
+      return await finish(result, before);
+    } catch (error) {
+      if (result.fields) throw fillFailure(error, result.fields);
+      throw error;
+    }
   }
 
   if (action === 'type') {
     const ref = typeof args.ref === 'string' ? args.ref : '';
     const text = typeof args.text === 'string' ? args.text : '';
-    const { objectId } = await resolveActionRef(request, tabId, refs, ref, timeouts.toolDefaultMs, signal);
+    const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = await rootFrame(call);
-    await actionErrorFromFunction(call, objectId, `
+    const safe = await callOn(refCall, objectId, String(canType), !!args.pressEnter, false);
+    if (!safe) throw new ChromeBridgeError('INVALID_ACTION', args.pressEnter
+      ? 'Enter requires a standalone text or search input without form or option selection.'
+      : 'Native date and time controls do not support text insertion.');
+    const focused = await actionErrorFromFunction(writeRef, objectId, `
       function (clear) {
         if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" });
         if (typeof this.focus === "function") this.focus();
+        if (document.activeElement !== this || !this.isConnected) return { focused: false };
         if (clear) {
           const tag = (this.tagName || "").toLowerCase();
           if (tag === "input" || tag === "textarea") {
@@ -402,17 +581,27 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
         return { focused: document.activeElement === this, tag: (this.tagName || "").toLowerCase() };
       }
     `, args.clear === true);
-    if (text.length > 0) await call('Input.insertText', { text });
-    await settleAfterAction(call, before, 3000, signal);
-    return { ok: true, action, typed: text.length, cleared: args.clear === true };
+    if (focused?.focused !== true) throw new ChromeBridgeError('STALE_REF', 'Input lost focus.');
+    if (text.length > 0) {
+      // Focus and change handlers may have navigated before text insertion.
+      await writeRef('Input.insertText', { text });
+    }
+    if (args.pressEnter) {
+      const safe = await callOn(refCall, objectId, String(canType), true, true, text, args.clear === true);
+      if (!safe) throw new ChromeBridgeError('INVALID_ACTION', 'Input changed or may submit. Enter was not sent.');
+      await sendKey(refCall, release, keyDescriptor('Enter'), onDispatch);
+    }
+    if (!args.waitFor) await settleAfterAction(call, before, 3000, signal, isUrlAuthorized);
+    return finish({ typed: text.length, cleared: args.clear === true, ...(args.pressEnter && { pressedEnter: true }) }, before);
   }
 
   if (action === 'select') {
     const ref = typeof args.ref === 'string' ? args.ref : '';
     const values = Array.isArray(args.values) ? args.values.map((value) => String(value)) : [];
     if (values.length === 0) throw new ChromeBridgeError('INVALID_ARGS', 'select requires a non-empty values array');
-    const { objectId } = await resolveActionRef(request, tabId, refs, ref, timeouts.toolDefaultMs, signal);
-    const result = await actionErrorFromFunction(call, objectId, `
+    const { objectId } = await resolveRefObject(refCall, refs, ref);
+    const before = args.waitFor ? await currentPage() : null;
+    const result = await actionErrorFromFunction(writeRef, objectId, `
       function (values) {
         if (!(this instanceof HTMLSelectElement)) return { error: "NOT_A_SELECT", message: "The referenced element is not a <select>" };
         const wanted = new Set(values);
@@ -430,19 +619,20 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
         return { selected: Array.from(this.selectedOptions || []).map((opt) => opt.value) };
       }
     `, values);
-    return { ok: true, action, selected: result.selected || [] };
+    return finish({ selected: result.selected || [] }, before);
   }
 
   if (action === 'scroll') {
     const dx = Number.isFinite(args.deltaX) ? Math.max(-10000, Math.min(10000, args.deltaX)) : 0;
     const dy = Number.isFinite(args.deltaY) ? Math.max(-10000, Math.min(10000, args.deltaY)) : 0;
     if (typeof args.ref === 'string' && args.ref.length > 0) {
-      const { objectId } = await resolveActionRef(request, tabId, refs, args.ref, timeouts.toolDefaultMs, signal);
-      await callOn(call, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); return true; }');
+      const { objectId } = await resolveRefObject(refCall, refs, args.ref);
+      await callOn(refCall, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); return true; }');
     }
     if (dx !== 0 || dy !== 0 || typeof args.ref !== 'string' || args.ref.length === 0) {
       const scrollY = dx === 0 && dy === 0 ? 600 : dy;
-      const payload = await call('Runtime.evaluate', {
+      if (!checkRef) await checkPage?.();
+      const payload = await refCall('Runtime.evaluate', {
         expression: `(() => { const before = { x: window.scrollX, y: window.scrollY }; window.scrollBy(${dx}, ${scrollY}); return { before, after: { x: window.scrollX, y: window.scrollY } }; })()`,
         returnByValue: true,
       });
@@ -453,21 +643,10 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
 
   if (action === 'key') {
     const descriptor = keyDescriptor(args.key, args.modifiers);
-    const before = await rootFrame(call);
-    const base = {
-      modifiers: descriptor.mask,
-      key: descriptor.key,
-      code: descriptor.code,
-      windowsVirtualKeyCode: descriptor.vk,
-      nativeVirtualKeyCode: descriptor.vk,
-    };
-    if (descriptor.text !== undefined) {
-      await call('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: descriptor.text, unmodifiedText: descriptor.text });
-    } else {
-      await call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-    }
-    await call('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal);
+    const before = await currentPage();
+    await sendKey(call, release, descriptor, onDispatch);
+    if (args.waitFor) return finish({ key: descriptor.key }, before);
+    const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, key: descriptor.key, url: state?.url, title: state?.title };
   }
 
@@ -485,15 +664,13 @@ export async function runChromeAct({ request, tabId, action, args, refs, timeout
     const started = Date.now();
     const timeout = requestedMs === undefined ? 5000 : Math.round(requestedMs);
     while (Date.now() - started <= timeout) {
+      const frame = await checkPage?.();
       const href = await documentHref(call);
-      if (href && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(href)) {
+      if (href && isUrlAuthorized && !isUrlAuthorized(href)) {
         throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
       }
-      const state = await documentState(call);
-      if (state?.url && typeof isUrlAuthorized === 'function' && !isUrlAuthorized(state.url)) {
-        throw new ChromeBridgeError('SITE_NOT_AUTHORIZED', 'wait.for stopped because the page navigated to an origin without authorization.');
-      }
-      if (state && (String(state.title || '').includes(needle) || String(await callOnPageText(call)).includes(needle))) {
+      const samePage = !frame || frame.url + (frame.urlFragment ?? '') === href;
+      if (href && samePage && await pageContains(call, href, needle)) {
         return { ok: true, action, matched: true, waitedMs: Date.now() - started };
       }
       await delay(200, signal);
@@ -513,19 +690,25 @@ async function documentHref(call) {
     const value = payload?.result?.value;
     return typeof value === 'string' ? value : null;
   } catch (error) {
-    if (error?.code === 'CANCELLED' || error?.code === 'CONNECTION_LOST' || error?.code === 'NOT_CONNECTED') throw error;
+    if (FATAL_PROBE_ERRORS.has(error?.code)) throw error;
     return null;
   }
 }
 
-async function callOnPageText(call) {
+// Compare the URL and search in the same page evaluation. No page text
+// crosses the bridge and a navigation between the probes fails closed.
+async function pageContains(call, href, needle) {
   try {
     const payload = await call('Runtime.evaluate', {
-      expression: 'document.body ? document.body.innerText : ""',
+      expression: `location.href === ${JSON.stringify(href)} && (() => {
+        const needle = ${JSON.stringify(needle)};
+        return document.title.includes(needle) || Boolean(document.body?.innerText.includes(needle));
+      })()`,
       returnByValue: true,
     });
-    return String(payload?.result?.value ?? '');
-  } catch {
-    return '';
+    return payload?.result?.value === true;
+  } catch (error) {
+    if (FATAL_PROBE_ERRORS.has(error?.code)) throw error;
+    return false;
   }
 }

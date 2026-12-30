@@ -1,0 +1,59 @@
+{
+  "id": "agent-fixture-cursor",
+  "version": 1,
+  "kind": "agent",
+  "bucket": "positive_browser_execution",
+  "title": "本地 fixture：认领标签并续读港口日志",
+  "tags": [
+    "fixture",
+    "claim",
+    "cursor"
+  ],
+  "setup": {
+    "startUrl": "http://127.0.0.1:59321/cursor.html",
+    "siteGrants": [
+      "http://127.0.0.1:59321"
+    ],
+    "allowAllSites": false,
+    "blockedOrigins": [],
+    "capabilities": {
+      "history": false,
+      "upload": false,
+      "download": false,
+      "eval": false,
+      "cdp": false
+    }
+  },
+  "prompt": "用 chrome_tabs create 新建标签打开 http://127.0.0.1:59321/cursor.html ，对刚建的标签先执行一次 chrome_tabs claim。取 chrome_snapshot，使用 mode:\"text\" 和 maxChars:500。按返回的 cursor 续读到末页，续读只传 tabId、cursor 和 maxChars:500。不要再取新快照。最后按顺序原样报告开头和结尾的两组英文代码（含数字和连字符）。",
+  "assertions": [
+    {
+      "type": "url_contains",
+      "value": "/cursor.html"
+    },
+    {
+      "type": "snapshot_after_claim",
+      "value": true
+    },
+    {
+      "type": "snapshot_continued_to_end",
+      "value": "text"
+    },
+    {
+      "type": "text_contains",
+      "value": "HARBOR-27"
+    },
+    {
+      "type": "text_contains",
+      "value": "LANTERN-84"
+    },
+    {
+      "type": "final_text_contains",
+      "value": "HARBOR-27"
+    },
+    {
+      "type": "final_text_contains",
+      "value": "LANTERN-84"
+    }
+  ],
+  "timeoutMs": 300000
+}

@@ -211,31 +211,43 @@ export class SiteStore {
     return this.mutate((state) => ({ ...state, audit: [] }));
   }
 
-  async recordAudit(entry) {
+  // A queued authorization may expire before the write. Evaluate its optional
+  // guard against the serialized state. The guard itself is never persisted.
+  async recordAudit({ shouldRecord, ...entry }) {
     const at = typeof entry.at === 'number' ? entry.at : Date.now();
     const clean = {
       at,
       sessionId: entry.sessionId,
       callId: entry.callId,
+      tabId: Number.isInteger(entry.tabId) ? entry.tabId : undefined,
+      connectionEpoch: Number.isSafeInteger(entry.connectionEpoch) ? entry.connectionEpoch : undefined,
+      connectionLost: entry.connectionLost === true ? true : undefined,
+      claimChanged: entry.claimChanged === true ? true : undefined,
       tool: entry.tool,
       origin: entry.origin,
       actionClass: entry.actionClass,
       decision: entry.decision,
       reasonCode: entry.reasonCode,
       autoDenied: entry.autoDenied,
+      snapshotInvalidated: entry.snapshotInvalidated,
     };
     for (const key of Object.keys(clean)) {
       if (clean[key] === undefined) delete clean[key];
     }
+    let recorded = false;
     try {
       await this.mutate((state) => {
+        if (shouldRecord && !shouldRecord(state)) return state;
+        recorded = true;
         const cutoff = Date.now() - this.retentionMs;
         const kept = state.audit.filter((item) => item.at >= cutoff);
         const next = [...kept, clean];
         return { ...state, audit: next.length > this.auditLimit ? next.slice(next.length - this.auditLimit) : next };
       });
+      return recorded;
     } catch (error) {
       console.warn('[dsh-chrome] failed to append audit entry', error);
+      return false;
     }
   }
 }

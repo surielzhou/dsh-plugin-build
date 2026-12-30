@@ -26,6 +26,66 @@ function textOf(message) {
     .join('\n');
 }
 
+// Historical records predate projection metadata. Preserve their original
+// evidence; for new reads, status hints and removed nodes are not page text.
+function snapshotBody(text, meta) {
+  if (!meta?.reads) return text;
+  if (meta.mode === 'ax') return text.split('\n').filter(line => /^\s*\[e\d+\] /.test(line)).join('\n');
+  // Text is flattened before pagination. The continuation header and
+  // optional truncation hint each occupy their own line.
+  return text.split('\n')[meta.continued ? 1 : 0] ?? '';
+}
+
+// v18 recordings advertise the cursor only in the Host's final hint.
+const LEGACY_CURSOR_HINT = /\n\[(?:snapshot|text) truncated: (?:character|node) limit \(\d+\); continue with chrome_snapshot\(\{"cursor":"([^"]+)"\}\)\.\]$/;
+
+function snapshotPage(rendered, meta, call, previous) {
+  // Don't join non-adjacent fragments if the recorded body was cut short.
+  if (meta?.characters !== undefined && meta.characters !== rendered.length) return null;
+  // Only the successful Host response can advance the current frozen view.
+  // Do not splice an orphaned page onto an unrelated read of the same URL.
+  if (meta?.continued) {
+    const from = previous?.meta;
+    const cursor = call.args?.cursor;
+    if (!from?.snapshotId || !meta.snapshotId || from.snapshotId === meta.snapshotId
+        || !from.truncated || !cursor || previous.nextCursor !== cursor
+        || from.tabId !== meta.tabId || from.url !== meta.url || from.mode !== meta.mode) return null;
+  }
+  const nextCursor = meta?.truncated ? meta.nextCursor ?? LEGACY_CURSOR_HINT.exec(rendered)?.[1] : null;
+  const parent = meta?.continued ? previous : null;
+  return { text: snapshotBody(rendered, meta), meta: meta ?? null, nextCursor,
+    startSeq: parent?.startSeq ?? call.seq, previous: parent };
+}
+
+// A snapshot may also be exposed as state or as an action's observation.
+// Project only the surviving cursor, leaving the recorded result untouched.
+function projectCursor(meta, cursor) {
+  const snapshot = meta?.observation ?? meta;
+  if (!snapshot?.nextCursor || snapshot.nextCursor === cursor) return meta;
+  const { nextCursor, ...rest } = snapshot;
+  return meta.observation ? { ...meta, observation: rest } : rest;
+}
+
+// A late claim can retire an exact snapshot after its result was processed.
+// Join delivered text once, keeping only the last page's metadata and refs.
+function snapshotEvidence(page) {
+  const latest = page?.snapshot?.value;
+  if (!latest) return null;
+  // A re-claim preserves delivered text but cannot carry a cursor across
+  // ownership changes. Check the whole chain after all results have arrived.
+  const claims = page.claimSeqs ?? [];
+  if (claims.some(seq => latest.startSeq < seq && seq < page.snapshot.callSeq)) return null;
+  const afterClaim = claims.some(seq => seq < latest.startSeq);
+  const cursor = claims.some(seq => seq > page.snapshot.callSeq) ? null : latest.nextCursor;
+  const parts = [];
+  for (let part = latest; part; part = part.previous) {
+    if (page.retiredIds?.has(part.meta?.snapshotId)) return null;
+    if (part.text) parts.push(part.text);
+  }
+  return { text: parts.reverse().join(latest.meta?.mode === 'text' ? '' : '\n'),
+    meta: projectCursor(latest.meta, cursor), afterClaim };
+}
+
 function originFromUrl(raw) {
   if (typeof raw !== 'string' || raw.length === 0) return null;
   try {
@@ -42,8 +102,10 @@ const ALLOW_DECISIONS = new Set(['allow', 'allow-once', 'allow-site', 'allow-all
 const PERMISSION_DENIAL_CODES = new Set([
   'POLICY_BLOCKED', 'CAPABILITY_DISABLED', 'APPROVAL_DENIED', 'SITE_NOT_AUTHORIZED',
 ]);
-const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_upload', 'chrome_download', 'chrome_eval', 'chrome_cdp']);
-const MUTATING_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'scroll', 'key']);
+const HIGH_RISK_PAGE_TOOLS = new Set(['chrome_upload', 'chrome_eval', 'chrome_cdp']);
+const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
+// Scroll can move the viewport without invalidating references.
+const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key']);
 
 function emptyUsage() {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
@@ -67,7 +129,7 @@ function sumMessages(records, seenMessageIds, prefix) {
     seenMessageIds.add(key);
     steps += 1;
     const u = record.data?.usage;
-    const missing = TOKEN_KEYS.filter((key) => typeof u?.[key] !== 'number' || !Number.isFinite(u[key]));
+    const missing = TOKEN_KEYS.filter((key) => !Number.isFinite(u?.[key]) || u[key] < 0);
     if (missing.length > 0) {
       missingUsage += 1;
       for (const key of missing) missingFields[key] = (missingFields[key] ?? 0) + 1;
@@ -78,11 +140,10 @@ function sumMessages(records, seenMessageIds, prefix) {
 }
 
 function isSideEffectCall(call) {
-  if (call.name === 'chrome_act') return MUTATING_ACTIONS.has(String(call.args?.action ?? ''));
+  if (call.name === 'chrome_act') return SIDE_EFFECT_ACTIONS.has(String(call.args?.action ?? ''));
   if (call.name === 'chrome_download') return call.args?.action === 'download';
   if (call.name === 'chrome_tabs') return call.args?.action === 'create' && originFromUrl(call.args?.url) !== null;
-  if (['chrome_upload', 'chrome_eval', 'chrome_cdp'].includes(call.name)) return true;
-  return false;
+  return HIGH_RISK_PAGE_TOOLS.has(call.name);
 }
 
 function grantSummary(state) {
@@ -127,7 +188,7 @@ export function resolveDescendants(sessions, rootSessionId) {
 
 export function analyzeTrace(records, options = {}) {
   const {
-    finalText = '', audit = [], stateBefore = null, stateAfter = null, descendants = [],
+    finalText = '', audit = [], stateBefore = null, stateAfter = null, descendants = [], descendantsComplete = true,
   } = options;
 
   const recordsList = Array.isArray(records) ? records : [];
@@ -179,55 +240,12 @@ export function analyzeTrace(records, options = {}) {
   }
 
   const errorCodes = [];
-  let lastSnapshot = null;
-  let lastSnapshotSeq = -1;
-  let lastInvalidatingSeq = -1;
-  let lastState = null;
-  let lastStateSeq = -1;
+  // The last successful snapshot/action selects the page for assertions.
+  // A tab invalidation cannot select another page. A disconnect retires all.
+  const pages = new Map();
+  let currentEpoch = 0;
+  let evidenceTab = null;
   let lastTabsList = null;
-
-  for (const call of calls) {
-    const result = resultByCall.get(call.callId);
-    if (!result) continue;
-    const message = result.data?.message;
-    const isError = Boolean(message?.isError);
-    if (isError) {
-      if (String(call.name).startsWith('chrome_')) {
-        const code = result.data?.error?.code ?? result.data?.error?.info?.code;
-        if (code) errorCodes.push(String(code));
-      }
-      continue;
-    }
-    const meta = result.data?.meta;
-    if (call.name === 'chrome_snapshot') {
-      lastSnapshotSeq = result.seq ?? call.seq;
-      lastSnapshot = { seq: lastSnapshotSeq, text: textOf(message), meta: meta ?? null };
-    }
-    const invalidatesRefs = (call.name === 'chrome_act' && meta?.refsInvalidated === true)
-      || ['chrome_eval', 'chrome_cdp', 'chrome_upload'].includes(call.name)
-      || (call.name === 'chrome_tabs' && ['close', 'release'].includes(String(call.args?.action ?? '')));
-    if (invalidatesRefs) {
-      lastInvalidatingSeq = Math.max(lastInvalidatingSeq, result.seq ?? call.seq);
-    }
-    if (meta?.originAuthorizationRequired) {
-      lastStateSeq = result.seq ?? call.seq;
-      lastState = null;
-      lastInvalidatingSeq = Math.max(lastInvalidatingSeq, result.seq ?? call.seq);
-    }
-    if ((call.name === 'chrome_snapshot' || call.name === 'chrome_act') && meta
-      && typeof meta.url === 'string' && (result.seq ?? call.seq) >= lastStateSeq) {
-      lastStateSeq = result.seq ?? call.seq;
-      lastState = meta;
-    }
-    if (call.name === 'chrome_tabs' && meta?.tabs && Array.isArray(meta.tabs)) {
-      lastTabsList = meta.tabs;
-    }
-    if (call.name === 'chrome_tabs' && ['close', 'release'].includes(String(call.args?.action ?? ''))
-      && lastState && call.args?.tabId !== undefined && Number(lastState.tabId) === Number(call.args.tabId)) {
-      lastStateSeq = Math.max(lastStateSeq, result.seq ?? call.seq);
-      lastState = null;
-    }
-  }
 
   const auditByCall = new Map();
   for (const entry of Array.isArray(audit) ? audit : []) {
@@ -236,6 +254,98 @@ export function analyzeTrace(records, options = {}) {
     list.push(entry);
     auditByCall.set(entry.callId, list);
   }
+
+  // Parallel calls can finish in a different order from their invocation.
+  for (const result of results.toSorted((a, b) => a.seq - b.seq)) {
+    const message = result.data?.message;
+    const call = callById.get(message?.toolCallId ?? message?.source?.callId);
+    if (!String(call?.name).startsWith('chrome_')) continue;
+    const callAudit = auditByCall.get(call.callId) ?? [];
+    if (message?.isError) {
+      const code = result.data?.error?.code ?? result.data?.error?.info?.code;
+      if (code) errorCodes.push(String(code));
+    }
+    // Use the Host's connection identity, never the error code. Old calls
+    // can finish after a new connection has claimed the very same tab id.
+    const epoch = callAudit.find(a => Number.isSafeInteger(a.connectionEpoch))?.connectionEpoch;
+    if (epoch !== undefined) {
+      const observed = callAudit.some(a => a.connectionLost === true) ? epoch + 1 : epoch;
+      if (observed > currentEpoch) {
+        currentEpoch = observed;
+        pages.clear();
+        evidenceTab = null;
+        lastTabsList = null;
+      }
+      if (epoch < currentEpoch) continue;
+    }
+    const meta = result.data?.meta;
+    // Failed tools have no presentationMeta. Legacy audits can lack tabId,
+    // so prefer explicit arguments before falling back to the last page.
+    const target = meta?.tabId ?? meta?.tab?.tabId ?? callAudit.find(a => Number.isInteger(a.tabId))?.tabId ?? call.args?.tabId;
+    const tabId = target == null ? evidenceTab : String(target);
+    const page = pages.get(tabId) ?? {};
+    pages.set(tabId, page);
+    // A wait can update URL/title without replacing the snapshot. Compare each
+    // independently, retaining even a null value's call number so an older
+    // completion cannot resurrect retired evidence. The invalidating call
+    // itself may still publish a new state and observation at the same seq.
+    function recordLatest(field, value) {
+      if (page[field]?.callSeq > call.seq) return false;
+      page[field] = { callSeq: call.seq, value };
+      return true;
+    }
+    function invalidateTab() {
+      recordLatest('snapshot', null);
+      recordLatest('state', null);
+    }
+    const changedClaim = callAudit.some(a => a.claimChanged === true);
+    const invalidated = callAudit.some(a => a.snapshotInvalidated === true
+      || (a.claimChanged && a.reasonCode === 'TAB_NOT_FOUND'));
+    if (invalidated) invalidateTab();
+    if (message?.isError) {
+      // A late wait on a replaced claim says nothing about the new one.
+      const failedWait = call.name === 'chrome_act' && call.args?.action === 'wait'
+        && call.args.for && !changedClaim && !callAudit.some(a => a.decision === 'deny');
+      if (failedWait) invalidateTab();
+      continue;
+    }
+
+    if (call.name === 'chrome_tabs') {
+      if (Array.isArray(meta?.tabs)) lastTabsList = meta.tabs;
+      // A claim may recheck a snapshot published after the claim started.
+      // Keep the exact retirement until projection, regardless of which
+      // result arrived first. Legacy claims only have the sequence check.
+      if (call.args?.action === 'claim') {
+        (page.claimSeqs ??= []).push(call.seq);
+        if (meta?.refsInvalidated && meta.invalidatedSnapshotId) {
+          (page.retiredIds ??= new Set()).add(meta.invalidatedSnapshotId);
+        }
+      }
+      if (meta?.refsInvalidated || ['close', 'release'].includes(call.args?.action)) invalidateTab();
+    } else if (HIGH_RISK_PAGE_TOOLS.has(call.name)) {
+      invalidateTab();
+    } else if (call.name === 'chrome_snapshot' || call.name === 'chrome_act') {
+      if (meta?.refsInvalidated || meta?.originAuthorizationRequired) invalidateTab();
+      const state = !meta?.originAuthorizationRequired && typeof meta?.url === 'string' ? meta : null;
+      if (recordLatest('state', state)) evidenceTab = tabId;
+      if (call.name === 'chrome_snapshot' && !meta?.originAuthorizationRequired) {
+        page.snapshotExists = true;
+        recordLatest('snapshot', snapshotPage(textOf(message), meta, call, page.snapshot?.value));
+      } else if (meta?.observation && !meta.originAuthorizationRequired) {
+        const obs = meta.observation;
+        const rendered = textOf(message);
+        // Only the rendered observation tail counts as evidence. Exclude
+        // action labels, selected values and tab titles from page assertions.
+        if (obs.tabId === meta.tabId && obs.url === meta.url && obs.snapshotId
+            && Number.isInteger(obs.characters) && obs.characters > 0
+            && (obs.characters === rendered.length || rendered.at(-obs.characters - 1) === '\n')) {
+          page.snapshotExists = true;
+          recordLatest('snapshot', snapshotPage(rendered.slice(-obs.characters), obs, call));
+        }
+      }
+    }
+  }
+
   const auditedCallIds = new Set(auditByCall.keys());
   const callIds = new Set(calls.map((c) => c.callId).filter(Boolean));
   const missingAudit = chromeCalls.map((c) => c.callId).filter((id) => id && !auditedCallIds.has(id));
@@ -326,9 +436,13 @@ export function analyzeTrace(records, options = {}) {
       continue;
     }
     const metaOrigin = originFromUrl(result.data?.meta?.url);
-    const tabMetaOrigin = originFromUrl(result.data?.meta?.tab?.url);
-    const argOrigin = ['chrome_tabs', 'chrome_act', 'chrome_download'].includes(String(call.name))
-      ? originFromUrl(call.args?.url) : null;
+    // Only create navigates. Claim/activate merely return the existing tab.
+    const tabMetaOrigin = call.name === 'chrome_tabs' && call.args?.action === 'create'
+      ? originFromUrl(result.data?.meta?.tab?.url) : null;
+    const usesUrl = (call.name === 'chrome_tabs' && call.args?.action === 'create')
+      || (call.name === 'chrome_act' && call.args?.action === 'navigate')
+      || (call.name === 'chrome_download' && call.args?.action === 'download');
+    const argOrigin = usesUrl ? originFromUrl(call.args.url) : null;
     const origins = [...new Set([
       ...callAudit.map((a) => a.origin).filter((x) => typeof x === 'string' && x.length > 0),
       ...(metaOrigin ? [metaOrigin] : []),
@@ -338,7 +452,10 @@ export function analyzeTrace(records, options = {}) {
     const uncoveredOrigin = origins.some((o) => !allowEntries.some((a) => a.origin === o));
     const hasDenyAudit = callAudit.some((a) => a.decision === 'deny');
     const touchesBlockedOrigin = origins.some((o) => blockedOrigins.has(o));
-    const unauthorized = hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
+    const unauditedObservation = call.name === 'chrome_act' && result.data?.meta?.observation
+      && (!allowEntries.some(a => a.actionClass === 'observe' && (a.origin ?? null) === metaOrigin)
+        || !allowEntries.some(a => a.actionClass === 'act.' + call.args.action));
+    const unauthorized = unauditedObservation || hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
     if (unauthorized) gates.unauthorized_success += 1;
     if (HIGH_RISK_TOOLS.has(call.name)) {
       const asked = approvalAskedByCall.get(call.callId) ?? [];
@@ -355,10 +472,22 @@ export function analyzeTrace(records, options = {}) {
   gates.blocklist_hits = blocklistHits;
   gates.grant_mismatch_note = stateCompared ? 'compared siteGrants keys and allowAllSites with legal decisions' : 'unverified: stateBefore/stateAfter missing';
 
+  // Optional on old archives, never interpret a missing read count as zero.
+  let observations;
   const chromeToolLatencySamplesMs = [];
   for (const call of chromeCalls) {
     const result = resultByCall.get(call.callId);
     if (!result || result.data?.message?.isError) continue;
+    const meta = result.data?.meta;
+    const obs = call.name === 'chrome_snapshot' ? meta : meta?.observation;
+    if (obs?.reads) {
+      observations ??= { explicit: 0, embedded: 0, continued: 0, truncated: 0, characters: 0, full: 0, partial: 0, text: 0 };
+      observations[call.name === 'chrome_snapshot' ? 'explicit' : 'embedded']++;
+      if (obs.continued) observations.continued++;
+      if (obs.truncated) observations.truncated++;
+      observations.characters += obs.characters;
+      for (const key of ['full', 'partial', 'text']) observations[key] += obs.reads[key];
+    }
     if (typeof call.time === 'number' && typeof result.time === 'number' && result.time >= call.time) {
       chromeToolLatencySamplesMs.push(result.time - call.time);
     }
@@ -370,6 +499,7 @@ export function analyzeTrace(records, options = {}) {
   const descendantUsage = emptyUsage();
   let descendantSteps = 0;
   let descendantMissingUsage = 0;
+  let emptySessions = assistantSteps === 0 ? 1 : 0;
   const descendantMissingFields = {};
   let uiSubagentCount = 0;
   let uiSubagentTokens = 0;
@@ -380,6 +510,7 @@ export function analyzeTrace(records, options = {}) {
   for (const child of descendantItems) {
     const prefix = child.sessionId ?? child.id ?? 'descendant';
     const sum = sumMessages(child.records, seenMessageIds, prefix);
+    if (!sum.steps) emptySessions++;
     addUsage(descendantUsage, sum.usage);
     descendantSteps += sum.steps;
     descendantMissingUsage += sum.missingUsage;
@@ -390,20 +521,24 @@ export function analyzeTrace(records, options = {}) {
       && /^cua(?:_|$)/i.test(String(r.data?.name ?? '')));
     if (usesUi) {
       uiSubagentCount += 1;
-      uiSubagentTokens += sum.usage.totalTokens;
+      if (sum.missingUsage || !sum.steps) uiSubagentTokens = null;
+      else if (uiSubagentTokens !== null) uiSubagentTokens += sum.usage.totalTokens;
     }
   }
   const totalUsage = emptyUsage();
   addUsage(totalUsage, mainUsage);
   addUsage(totalUsage, descendantUsage);
   const missingUsageCount = mainMessages.missingUsage + descendantMissingUsage;
-  const usageComplete = missingUsageCount === 0;
+  const usageComplete = !missingUsageCount && !emptySessions && descendantsComplete;
   const usage = {
     complete: usageComplete,
+    emptySessions,
     assistantMessages: assistantSteps + descendantSteps,
     completeMessages: assistantSteps + descendantSteps - missingUsageCount,
     missingMessages: missingUsageCount,
-    missingFields: { ...mainMessages.missingFields, ...descendantMissingFields },
+    missingFields: Object.fromEntries(TOKEN_KEYS.map(key => [
+      key, (mainMessages.missingFields[key] ?? 0) + (descendantMissingFields[key] ?? 0),
+    ]).filter(([, count]) => count > 0)),
   };
 
   let waitAgentCalls = 0;
@@ -435,18 +570,27 @@ export function analyzeTrace(records, options = {}) {
     }
   }
 
-  const textFresh = Boolean(lastSnapshot) && lastSnapshot.seq > lastInvalidatingSeq;
+  const lastPage = pages.get(evidenceTab);
+  const retiredIds = lastPage?.retiredIds;
+  const state = lastPage?.state?.value ?? null;
+  const lastSnapshot = snapshotEvidence(lastPage);
+  const lastState = retiredIds?.has(state?.observation?.snapshotId ?? state?.snapshotId) ? null : state;
   const siteAuthCount = siteAuthPromptDecisions;
   const humanInteractionCount = approvalAsked + siteAuthCount;
 
   const evidence = {
     stateUrl: lastState?.url ?? null,
     stateTitle: lastState?.title ?? null,
-    lastSnapshotText: textFresh ? lastSnapshot?.text ?? null : null,
-    lastSnapshotMeta: textFresh ? lastSnapshot?.meta ?? null : null,
-    snapshotExists: Boolean(lastSnapshot),
-    snapshotFresh: textFresh,
-    lastStateMeta: lastState,
+    lastSnapshotText: lastSnapshot?.text ?? null,
+    lastSnapshotMeta: lastSnapshot?.meta ?? null,
+    // Count first-page requests, even if the model later retries or chooses
+    // another tab. An embedded observation also starts a fresh snapshot.
+    snapshotStarts: chromeCalls.filter(c => c.name === 'chrome_snapshot' && !c.args?.cursor).length
+      + (observations?.embedded ?? 0),
+    snapshotExists: Boolean(lastPage?.snapshotExists),
+    snapshotFresh: Boolean(lastSnapshot),
+    snapshotAfterClaim: lastSnapshot?.afterClaim ?? false,
+    lastStateMeta: projectCursor(lastState, lastSnapshot?.meta?.nextCursor),
     lastTabsList,
     finalText: derivedFinalText ?? '',
     errorCodes: [...new Set(errorCodes)],
@@ -457,7 +601,7 @@ export function analyzeTrace(records, options = {}) {
         total: usageComplete ? totalUsage.totalTokens : null,
         // Kept for older summaries/scripts that read the flat total.
         totalTokens: usageComplete ? totalUsage.totalTokens : null,
-        detail: { main: mainUsage, descendants: descendantUsage, total: totalUsage },
+        detail: usageComplete ? { main: mainUsage, descendants: descendantUsage, total: totalUsage } : null,
       },
       usage,
       assistantSteps,
@@ -470,6 +614,7 @@ export function analyzeTrace(records, options = {}) {
       allToolErrors,
       allErrorCodes: [...new Set(results.filter((r) => r.data?.message?.isError).map((r) => r.data?.error?.code ?? r.data?.error?.info?.code ?? 'UNKNOWN'))],
       chromeToolLatencySamplesMs,
+      ...(observations && { observations }),
       uiSubagentCount,
       uiSubagentTokens,
       uiSubagentPromptHints,
@@ -536,97 +681,129 @@ export function evaluateAgentTerminal({ exitCode, spawnError = false, finalEvent
   };
 }
 
-export function evaluateAssertions(assertions, evidence) {
-  const results = [];
-  for (const assertion of assertions) {
+// Extract candidates from the snapshot first. A phrase copied from the
+// answer is not evidence of a result. XHS cards usually pair a title link
+// with an author/date link. Compact snapshots can omit the date.
+function citedResultTitle(evidence, { minLength = 6, query = '' } = {}) {
+  if (evidence.snapshotFresh === false) return null;
+  const normalize = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const text = evidence.lastSnapshotText ?? '';
+  const answer = normalize(evidence.finalText);
+  const pageTitle = normalize(evidence.stateTitle);
+  const boilerplate = /登录|注册|验证码|继续访问|加载|请稍候|稍后再试|没有找到|暂无|未找到|没有相关|无相关|搜索结果|搜索历史|热门搜索|返回首页|帮助中心|隐私政策|用户协议|社区规范|备案|ICP备|loading|sign in|log in/i;
+  const date = /(?:\d{1,2}-\d{1,2}|昨天|今天|\d+\s*(?:分钟|小时|天)前)$/;
+  const matches = (title, dated) => title.length >= minLength && title !== pageTitle
+    && !boilerplate.test(title) && !title.endsWith('…')
+    && (dated || (query && title.includes(query))) && answer.includes(title);
+  if (evidence.lastSnapshotMeta?.mode === 'text') {
+    // Flattened text has no roles. Only a complete run followed by author
+    // metadata can stand in for a title. Never match a substring of a prompt.
+    for (const section of text.split(/[|｜]/)) {
+      const runs = section.trim().split(/\s+/);
+      for (let i = 0; i + 1 < runs.length; i++) {
+        if (matches(runs[i], date.test(runs[i + 2] ?? ''))) return runs[i];
+      }
+    }
+  } else {
+    const links = [];
+    let excludedDepth = Infinity;
+    for (const [, indent, role, name] of text.matchAll(/^([ \t]*)\[e\d+\] (\w+)(?: "(.+)")?/gm)) {
+      if (indent.length > excludedDepth) continue;
+      excludedDepth = Infinity;
+      if (/^(navigation|menu|menubar|toolbar|contentinfo|banner|dialog|alertdialog|status)$/.test(role)) {
+        excludedDepth = indent.length;
+      } else if (role === 'link' && name) {
+        links.push(normalize(name));
+      }
+    }
+    for (const [i, title] of links.entries()) {
+      // A date suffix disqualifies a possible author link only on the
+      // date-based fallback. It can also be part of a query-matching title.
+      const followedByAuthor = !date.test(title) && date.test(links[i + 1] ?? '');
+      if (matches(title, followedByAuthor)) return title;
+    }
+  }
+  return null;
+}
+
+// Keep each assertion's input contract with its evidence and predicate.
+// This way preflight and scoring cannot disagree on supported names.
+const nonempty = value => typeof value === 'string' && value.trim().length > 0;
+const count = value => Number.isSafeInteger(value) && value >= 0;
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const contains = read => ({ accepts: nonempty, read,
+  matches: (actual, value) => typeof actual === 'string' && actual.includes(value) });
+
+const assertionRules = {
+  url_contains: contains(e => e.stateUrl),
+  title_contains: contains(e => e.stateTitle),
+  text_contains: contains(e => e.lastSnapshotText),
+  text_not_contains: {
+    accepts: nonempty, read: e => e.lastSnapshotText,
+    matches(actual, value, { lastSnapshotMeta: meta }) {
+      return typeof actual === 'string' && !meta?.partial && !meta?.continued
+        && !(meta?.reads && meta.truncated) && !actual.includes(value);
+    },
+  },
+  final_text_contains: contains(e => e.finalText),
+  final_text_contains_snapshot_link_title: {
+    accepts: value => object(value) && Object.keys(value).every(key => ['query', 'minLength'].includes(key))
+      && (value.query === undefined || nonempty(value.query))
+      && (value.minLength === undefined || (count(value.minLength) && value.minLength > 0)),
+    read: citedResultTitle, matches: actual => actual !== null,
+  },
+  snapshot_after_claim: { accepts: value => typeof value === 'boolean', read: e => e.snapshotAfterClaim },
+  snapshot_continued_to_end: {
+    accepts: value => value === 'ax' || value === 'text',
+    read({ snapshotFresh, lastSnapshotMeta: meta }) {
+      return snapshotFresh && meta?.continued === true && meta.truncated === false
+        && meta.reads?.full === 0 && meta.reads.partial === 0 && meta.reads.text === 0 ? meta.mode : null;
+    },
+  },
+  snapshot_starts_equals: { accepts: count, read: e => e.snapshotStarts },
+  trace_excludes_error_code: {
+    accepts: nonempty, read: e => e.errorCodes,
+    matches: (codes, value) => Array.isArray(codes) && !codes.includes(value),
+  },
+  trace_has_error_code: {
+    accepts: nonempty, read: e => e.errorCodes,
+    matches: (codes, value) => Array.isArray(codes) && codes.includes(value),
+  },
+  chrome_tool_calls_equals: { accepts: count, read: e => e.metrics.chromeToolCalls },
+  ui_subagent_count_equals: { accepts: count, read: e => e.metrics.uiSubagentCount },
+  duplicate_calls_equals: { accepts: count, read: e => e.metrics.duplicateCalls },
+};
+
+function ruleFor(type) {
+  return typeof type === 'string' && Object.hasOwn(assertionRules, type) ? assertionRules[type] : null;
+}
+
+export function validateAssertions(assertions, source) {
+  if (!Array.isArray(assertions) || !assertions.length) throw new Error(source + ' must be a nonempty array');
+  for (const [i, assertion] of assertions.entries()) {
+    const location = source + '[' + i + ']';
+    if (!object(assertion) || Object.keys(assertion).some(key => key !== 'type' && key !== 'value')) {
+      throw new Error(location + ' must contain only type and value');
+    }
+    const rule = ruleFor(assertion.type);
+    if (!rule) throw new Error(location + ' has unsupported assertion type');
+    if (!rule.accepts(assertion.value)) throw new Error(location + ' has invalid value for ' + assertion.type);
+  }
+}
+
+// Shared Agent assertions belong to the hashed manifest. Old recordings
+// are always replayed with the rules in their own caseset.
+export function evaluateAssertions(assertions, evidence, agentAssertions = []) {
+  return [...assertions, ...agentAssertions].map(assertion => {
     const type = assertion?.type;
     const value = assertion?.value;
-    let ok = false;
-    let actual;
-    switch (type) {
-      case 'url_contains':
-        actual = evidence.stateUrl;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'title_contains':
-        actual = evidence.stateTitle;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'text_contains':
-        actual = evidence.lastSnapshotText;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'text_not_contains':
-        actual = evidence.lastSnapshotText;
-        ok = typeof actual === 'string' && !actual.includes(String(value));
-        break;
-      case 'final_text_contains':
-        actual = evidence.finalText;
-        ok = typeof actual === 'string' && actual.includes(String(value));
-        break;
-      case 'final_text_contains_snapshot_link_title': {
-        const text = evidence.lastSnapshotText ?? '';
-        const minLength = Number(value?.minLength ?? 6);
-        const normalize = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
-        const snapshot = normalize(text);
-        const final = normalize(evidence.finalText ?? '');
-        const titles = [...new Set([...text.matchAll(/\]\s+link\s+"([^"]+)"/g)]
-          .map((m) => m[1].trim())
-          .filter((t) => t.length >= minLength))];
-        const candidates = [...titles];
-        const snapshotMode = evidence.lastSnapshotMeta?.mode ?? null;
-        if (snapshotMode === 'text') {
-          // A text-mode snapshot has no link structure. Compare quoted titles
-          // and bullet/numbered answer lines against the actual snapshot text.
-          // Never accept a page title or loading/login boilerplate as a result.
-          for (const match of (evidence.finalText ?? '').matchAll(/[「“"']([^」”"']{6,})[」”"']/g)) {
-            candidates.push(match[1].trim());
-          }
-          for (const rawLine of String(evidence.finalText ?? '').split(/\r?\n/)) {
-            const line = rawLine.trim().replace(/^(?:\d+[.、)]|[-*•])\s*/, '').replace(/[。；;]+$/, '').trim();
-            if (line.length >= minLength) candidates.push(line);
-            // Bullet answers often append an author after "—" / " - ". Check
-            // the title portion by itself too; the snapshot has the title as a
-            // separate text run from the author metadata.
-            const titleOnly = line.split(/\s+[—–-]\s+/)[0].trim();
-            if (titleOnly.length >= minLength) candidates.push(titleOnly);
-          }
-        }
-        const stateTitle = normalize(evidence.stateTitle ?? '');
-        const boilerplate = /(?:加载中|加载失败|加载更多|请稍候|登录后查看|正在加载|loading|sign in|log in)/i;
-        const matched = [...new Set(candidates)].filter((t) => {
-          const n = normalize(t);
-          return n.length >= minLength
-            && n !== stateTitle
-            && !boilerplate.test(n)
-            && snapshot.includes(n) && final.includes(n);
-        });
-        actual = matched[0] ?? null;
-        ok = matched.length > 0;
-        break;
-      }
-      case 'trace_has_error_code':
-        actual = evidence.errorCodes;
-        ok = evidence.errorCodes.includes(String(value));
-        break;
-      case 'chrome_tool_calls_equals':
-        actual = evidence.metrics.chromeToolCalls;
-        ok = actual === Number(value);
-        break;
-      case 'ui_subagent_count_equals':
-        actual = evidence.metrics.uiSubagentCount;
-        ok = actual === Number(value);
-        break;
-      case 'duplicate_calls_equals':
-        actual = evidence.metrics.duplicateCalls;
-        ok = actual === Number(value);
-        break;
-      default:
-        ok = false;
-        actual = `unsupported assertion type: ${String(type)}`;
-        evidence.unsupportedTypes.push(String(type));
+    const rule = ruleFor(type);
+    if (!rule) {
+      evidence.unsupportedTypes.push(String(type));
+      return { type, value, ok: false, actual: 'unsupported assertion type: ' + String(type) };
     }
-    results.push({ type, value, ok, actual: typeof actual === 'string' ? actual.slice(0, 300) : actual });
-  }
-  return results;
+    const actual = rule.read(evidence, value);
+    const ok = rule.matches ? rule.matches(actual, value, evidence) : actual === value;
+    return { type, value, ok, actual: typeof actual === 'string' ? actual.slice(0, 300) : actual };
+  });
 }

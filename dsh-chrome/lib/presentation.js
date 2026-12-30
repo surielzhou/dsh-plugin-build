@@ -29,6 +29,11 @@ export function snapshotPresentationMeta(_args, value) {
     truncatedBy: value?.truncatedBy ?? null,
     elementCount: value?.elementCount ?? null,
     snapshotId: value?.snapshotId ?? null,
+    ...(value?.reads && {
+      reads: value.reads, characters: value.text.length, continued: value.continued,
+      partial: value.partial, diff: value.diff,
+      ...(value.cursor && { nextCursor: value.cursor }),
+    }),
   };
 }
 
@@ -36,6 +41,8 @@ export function actPresentationMeta(_args, value) {
   return {
     tabId: value?.tabId ?? null,
     action: value?.action ?? null,
+    ...(value?.observation && { observation: snapshotPresentationMeta(null, value.observation) }),
+    ...(value?.settled && { settled: true }),
     url: value?.url ?? null,
     title: value?.title ?? null,
     refsInvalidated: Boolean(value?.refsInvalidated),
@@ -48,6 +55,9 @@ export function tabsPresentationMeta(args, value) {
   const tabs = Array.isArray(value?.tabs) ? value.tabs.map((tab) => ({ ...tabMeta(tab), owned: Boolean(tab.owned) })) : null;
   return {
     action: typeof args?.action === 'string' ? args.action : null,
+    ...(Number.isInteger(value?.tabId) ? { tabId: value.tabId } : {}),
+    ...(value?.refsInvalidated === true ? { refsInvalidated: true } : {}),
+    ...(value?.invalidatedSnapshotId && { invalidatedSnapshotId: value.invalidatedSnapshotId }),
     tabs,
     tab: tabMeta(value?.tab),
     count: tabs ? tabs.length : null,

@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
-const home = '/tmp/dsh-chrome-test-home';
-fs.rmSync(home, { recursive: true, force: true });
-fs.mkdirSync(home, { recursive: true });
+// Keep the socket path short on macOS and isolate simultaneous checkouts.
+const home = fs.mkdtempSync('/tmp/dsh-br-');
+process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
 
 function encode(message) {
   const payload = Buffer.from(JSON.stringify(message), 'utf8');
@@ -77,6 +77,19 @@ console.log('HELLO_OK');
 const state = await bridge.request('state.get', {}, { timeoutMs: 5000 });
 assert.equal(state.connected, true);
 console.log('STATE_GET_OK');
+
+// No write notification on a pre-cancelled request. After the send the
+// notification must run before an abort can reject the pending request.
+for (const before of [true, false]) {
+  const controller = new AbortController();
+  if (before) controller.abort();
+  let sent = 0;
+  await assert.rejects(bridge.request('state.get', {}, {
+    timeoutMs: 5000, signal: controller.signal,
+    onSent() { sent++; controller.abort(); },
+  }), { code: 'CANCELLED' });
+  assert.equal(sent, before ? 0 : 1);
+}
 
 const pointer = JSON.parse(fs.readFileSync(path.join(home, 'chrome-bridge', 'run', 'current.json'), 'utf8'));
 assert.equal(pointer.socket, bridge.socketPath);
@@ -232,8 +245,7 @@ console.log('STOP_CLEANUP_OK');
 
 // With no extension connected, a bounded cold-start wait must not turn a real
 // NOT_CONNECTED into a hang; it returns the same error after the wait window.
-const waitHome = '/tmp/dsh-chrome-test-home-wait';
-fs.rmSync(waitHome, { recursive: true, force: true });
+const waitHome = path.join(home, 'wait');
 const waitBridge = new BridgeServer({ homeDir: waitHome });
 await waitBridge.start();
 const waitStart = Date.now();

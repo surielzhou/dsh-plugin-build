@@ -14,6 +14,8 @@ Blocked by: —
 
 ## Answer
 
+2026-12-27 用户调整了 `dsh-chrome` 分工，自 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 起适用。Codex 先读开放 Issue 和复测证据，在修复分支提交改动和回归，dsh 复现并反馈实测结果，Gemini 独立评审。未通过项回原单、原分支跟进，复测与评审期间保持 Issue 开放。其他插件沿用下方默认规则。见[插件约定](../../../AGENTS.md)。
+
 2026-12-26 已落地（本轮，跨插件全局）：
 
 - [AGENTS.md](../../../../AGENTS.md) §8 新增全局硬规则：后续每插件/版本必须有优化+评测闭环；每个待评审版本（`package.json` version + commit）安排其他 Agent 评审；reviewer 只提 GitHub Issue，不改代码；由插件主 dsh 会话负责 triage/复现/修复/关闭。

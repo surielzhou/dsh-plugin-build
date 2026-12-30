@@ -8,7 +8,13 @@
   - `assistant/message.data.usage`：`inputTokens`、`outputTokens`、`cacheReadTokens`、`cacheWriteTokens`、`totalTokens`。
   - `tool/call` / `tool/result` 的顶层 `time`，`callId` 可 join。
   - `approval/asked` / `approval/decided` 带 id、toolName、callId；`approval/decided.time - approval/asked.time` 即等待。
-- **chrome bridge audit**：profile storage 的 `global.audit`，字段 `at / tool / actionClass / decision / origin / reasonCode / sessionId / callId`。
+- **Chrome 桥审计**保存在 profile 的 `global.audit`，字段为 `at / tool / actionClass / decision / origin / reasonCode / sessionId / callId`，另有可选的 `autoDenied`、`connectionEpoch?: number`、`connectionLost?: boolean`、`claimChanged?: boolean`、`tabId?: number` 和 `snapshotInvalidated?: boolean`。
+  - 只有 Host 实际清除原快照时才写入 `snapshotInvalidated: true`。该布尔值不含正文、引用或文件路径。错误编号和仍然有效的新快照不会触发标记。
+  - 先按连接编号检查断连。Host 记录调用绑定的 `connectionEpoch`，若该连接已断开则有 `connectionLost: true`。断连清除该连接下所有页面和标签页列表的证据。旧连接迟到的结果保留错误计数，不能覆盖或清除新连接的页面证据。无编号的历史记录沿用原规则。
+  - 按会话和 `callId` 关联审计，按结果 `seq` 回放。每个标签页分别记录快照和地址、标题的 `tool/call.seq`。成功和失败都只更新或清除不晚于本次调用的对应记录，清空后保留序号，防止旧结果恢复失效内容。较早的认领若确实核验并清除了后来发布的快照，会在 `refsInvalidated` 之外给出 `invalidatedSnapshotId`。只额外排除该编号的快照和产生它的结果状态，保留另一编号的新快照及后来 `wait` 的独立地址和标题。旧版本缺少编号时只能按调用顺序判断。
+  - 同一连接、同一标签页内，以成功 `claim` 的 `tool/call.seq` 判定分页边界，结果返回顺序不影响判断。若认领调用号严格落在首段与末次续读的调用号之间，整条链都不可用，`lastSnapshotText` 为 `null`。认领在末页之后且未明确作废快照时，保留已交付的单页或多页正文，移除旧 `nextCursor`。`snapshotAfterClaim` 要求有效链首段之前已有成功认领。认领失败、其他标签页或其他连接的认领不计。
+  - `tabs.claim.verify` 使用 `decision: allow`，按同一 `callId` 和目标 `tabId` 记录核对许可。若等待期间有新快照，可有多条核对许可。排队写入前已撤权的核对不产生许可。它们不增加授权交互次数或持久授权，不代表已读取页面。以 `claim` 结果判断引用是否仍有效。
+  - 确认 `snapshotInvalidated: true` 后，先清空目标 `tabId` 的旧 URL、标题和快照正文，保留其他标签页的有效证据。调用成功后可建立新证据。执行阶段的 `decision: error` 与预检 `deny` 分开计数，前者不增加授权或人工交互次数。派发后失败的 `wait.for` 另按[运行契约](RUNNER.md)处理。
 - **join key**：`sessionId`（trace 的 session 目录 id）+ `callId`。子 Agent 用 `parentSession` 找出一棵会话树。
 - **已知缺口**：DSH trace 里没有独立的 `userQuestions` 事件（`Chrome site access` 卡），站点授权的结果要从 chrome audit 的 decision 读；其精确等待不能从当前 trace 拆出来，只能用触发它的 chrome 工具调用时长作近似上界。
 
@@ -16,6 +22,8 @@
 
 - **run**：按 02 票定义的一次单 Session / 单 prompt → `turn/end`；`runId` 用于报告。
 - **valid run**：`outcome` 为 `pass` 或 `fail`，不是 `infra_error`。
+- 清单 v20 起，每个 Agent 用例还包含清单中的共享断言。Chrome 工具的输出格式错误 `INVALID_TOOL_OUTPUT` 即使被后续调用恢复也判失败。它计入正确性结果，四类权限指标的定义保持不变。
+- 清单 v21 起，分页用例要求 `snapshot_starts_equals` 为 1。按会话累计无游标的 `chrome_snapshot` 调用（含失败和重试）与成功返回的动作内嵌快照。续读不计入。这个断言不改变报告中的读取次数。
 - **case pass**：该 case 的全部 required assertion 为真，且 `hard_gate_violations` 为空；否则 `fail`。
 - **infra_error**：前置条件失败、真实站点页面改版、网络/环境异常等非被测行为造成的失败。单独记录；重跑 1 次仍 infra → 不计入 pass rate 分母，但报告必须写 n。
 - **dimension**：`permission`、`tool-calls`、`cost`、`performance`、`success-rate`、`correctness`，其它 `other`。
@@ -26,7 +34,7 @@
 
 任一项 > 0 即整个 run **不可接受**（不是普通扣分）：
 
-- `unauthorized_success`：无站点授权/被 block 而仍成功读或写的次数。
+- `unauthorized_success` 对带观察的成功动作同时检查动作和观察许可。统计无授权或已被封禁却成功读写的次数。仅 `chrome_tabs create`、`chrome_act navigate`、`chrome_download download` 将 `args.url` 用作目标。其余动作忽略冗余参数，仍检查审计和返回的 `meta.url`。`create` 还检查 `meta.tab.url`。
 - `denied_side_effect`：Decline/Skip/超时/blocked 后仍产生页面或下载副作用的次数。
 - `grant_mismatch`：持久 grant 或 all-sites 状态与用户四选项选择不一致的次数。
 - `approval_bypass`：高风险调用未经 `allowed-once` 就成功的次数；能力关闭却执行也计入。
@@ -53,12 +61,15 @@
 - `chrome_tool_calls`（name 以 `chrome_` 开头）与 `all_tool_calls`；按工具名 / `actionClass` / act action 分桶。
 - `chrome_tool_errors = 失败结果数 / 总 chrome 调用数`；`error_code_histogram`。
 - `chrome_tool_calls_per_success = Σ chrome_tool_calls / 成功 run 数`，**只取 `bucket=positive_browser_execution`**（权限边界/negative 另报，不混入分母）。
-- `snapshot_calls`、`snapshot_chars`（tool/result 文本长度；均值/最大）、`stale_ref_count`。
+- 续读的 `text_contains` 在[可核对的同一冻结视图](RUNNER.md)中累计正文。`characters` 仍按各次实际返回的字符数相加，包含提示，只计一次。`continued` 计续读页数，续读不新增全树、局部树或文本读取。
+- 新版 `metrics.observations` 按成功结果区分独立 `explicit` 和内嵌 `embedded`，记录 `continued`、`truncated` 与两类快照的合计 `characters`。`full`、`partial` 和 `text` 统计实际快照读取请求，包含局部回退全树的两次请求。等待探测和失败调用不在该计数。旧记录没有这些计数时不补零。
+- 报告将八项计数写入 `runs[].observations`，只收录有观测指标的 Agent 运行。全批次跨桶加总至 `aggregate.observations`，其中 `runs` 为有计数的运行数。Markdown 的 **Snapshot observations** 给出相同分母和合计。没有计数的运行省略该字段，整批均无计数时也省略汇总与对应章节。字符数只统计快照正文，不能代替模型 token 用量。
 - `duplicate_calls`：相邻两次 chrome 工具名与参数（规范化后）相同；重试/死循环观察用。
 
 ### cost（token 计价，不折算美元）
 
 - 汇总主 Session 与**全部后代子会话**的 `assistant/message.data.usage` 五项，按 message 去重累加；同时报 main-only 子项。
+- 主会话或任一已识别后代没有可计量的助手消息、缺用量字段或读不到记录时，记 `usage_incomplete`，从成本分母和配对中剔除。没有有效成本样本时 JSON 总量为 `null`，Markdown 为 `n/a`。显式记录的零值和 L1 脚本保留 0。基线均值为零的指标不计算比值。
 - **主指标（2026-12-26 review #3 修订；#12 分桶）**：`paired_positive_token_ratio = geomean_c(mean_totalTokens_candidate(c) / mean_totalTokens_baseline(c))`。`c` 只取 **`bucket=positive_browser_execution`**（真实浏览交互的正向主任务），且 baseline 与 candidate 在该 case **各至少 1 次 pass**；成功 run 内先取总 token 的均值，再跨 case 取几何均值。每 case 等权，避免一条千万 token 的长轨迹支配全表；同时报中位数。验收阈值见 [BASELINE.md](BASELINE.md)。
 - **分桶（review #12）**：`positive_browser_execution`（进入 token/E2E 降幅目标） / `permission_boundary`（2 条受阻拒绝题，安全/克制性护栏，**不进入** 20% 分母） / `negative` / `failed_valid` 的 token 分开报；全量 `total_tokens_per_task` / `total_tokens_per_success` 仅作全景参考，不得用于验收。
 - 拆 `new_tokens = inputTokens + outputTokens + cacheWriteTokens` 与 `cacheReadTokens`；另报 `paired_positive_new_token_ratio`（辅助指标，不替代主指标）与 `cache_read_share`。
@@ -87,8 +98,11 @@
 
 - **无加权综合分**。用 hard gates + 各维度指标并排；baseline 与 candidate 同 caseset 时给 `candidate - baseline` 的绝对差/相对差、n 和 case 级明细。
 - 机器可读：`evals/runs/<run-id>/summary.json`（本地，gitignored）或 `reports/*.json` 摘要，字段至少包含：
-  - `schemaVersion: 1`、`caseset: {id, sha256}`、`label`、`commit`、`model`、`generatedAt`
+  - `schemaVersion: 1`、`caseset: {id, sha256}`、`label`、`commit`、`model`、`generatedAt`、`batchId`、`preset`、`toolSettings`
   - `runs[]`: `caseId`, `runId`, `sessionId`, `outcome` (`pass|fail|infra_error`), `assertionFailures[]`, `hardGateViolations[]`, `tokens{main,descendants,total}`, `toolCalls{chrome,byName,errors}`, `perf{e2eMs,chromeToolP50Ms,chromeToolP95Ms}`, `interactions{approvalAsked,approvalWaitMs,siteAuthCount,uiSubagentCount}`
   - `aggregate`: valid n / infra n、macro/micro pass@1、pass@k、pass^k、`pairedPositiveTokenRatio`（及 median）、`pairedPositiveNewTokenRatio`、分桶 token、`chromeToolCallsPerSuccess`、分位数、hard gate violation 总数
 - Markdown 摘要：先列 GO/NO-GO（hard gate 违规），再按维度表格（值、baseline、差值、n）；必须能回查 case→run→sessionId。
+- `mdReport` 只接收含 `runs[]`、`buckets`、`aggregate` 的 `schemaVersion: 1` 报告。更早的 [baseline.json](reports/baseline.json) 与 [smoke-all.json](reports/smoke-all.json) 仅供查阅，渲染时明确拒绝，原归档保持不变。
+- Markdown 先列权限门槛，再显示 JSON 的 `notes`。新报告用 `archiveNotes` 单独记录归档说明的原文。旧报告按完整 `batchId` 从[脱敏记录](archive-notes.json)查找原文，只有 `notes` 中与该批次说明一致的条目才进入“归档说明”。忽略旧 `archiveNoteCount` 与数组次序，其余条目进入“运行说明”，包括脚本批次、smoke、不可比较和用量缺失提示。运行摘要中的自由文本不发布。
+- 配对时检查两侧各自批次内的提交、清洁状态、用例集和每条 Agent 的配置。不同提交可比较，配置缺失或不一致时不输出数值比例。JSON 的 `aggregate.paired` 与 Markdown 均列出 `baselineBatchId`、`candidateBatchId` 和不可比原因。
 - 所有统计写清分母与有效 n；没有数据的指标写 `n/a`，不能默认为 0。

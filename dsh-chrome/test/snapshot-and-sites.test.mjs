@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { compressAxTree, compressPageText } from '../lib/snapshot.js';
+import { validateSnapshot } from '../lib/observation.js';
+import { compressAxTree, compressPageText, prepareAx, prepareText, renderPage } from '../lib/snapshot.js';
 import { siteOriginOf, parseCommandOrigin, postActionOriginDecision } from '../lib/sites.js';
 
 const nodes = [
@@ -44,6 +45,136 @@ assert.equal(atCharLimit.truncatedBy, 'chars');
 assert.match(atCharLimit.text, /character limit \(80\)/);
 assert.match(atCharLimit.text, /larger maxChars/);
 assert.doesNotMatch(atCharLimit.text, /smaller scope/);
+
+// #78. CDP can encode states as booleans, tristate strings or omit them.
+function field(id, role, name, states = {}, links = []) {
+  return {
+    nodeId: String(id), backendDOMNodeId: id, role: { value: role }, name: { value: name },
+    properties: Object.entries(states).map(([name, value]) => ({ name, value: { value } })),
+    childIds: links.map(String),
+  };
+}
+const controls = [
+  field(1, 'main', 'Settings', {}, [2, 3, 4, 5, 6, 7, 8, 9, 10]),
+  field(2, 'checkbox', 'A', { checked: false }),
+  field(3, 'checkbox', 'B', { checked: 'true' }),
+  field(4, 'checkbox', 'C', { checked: 'mixed' }),
+  field(5, 'radio', 'D', { disabled: true }),
+  field(6, 'combobox', 'Mode', { expanded: true, disabled: false }),
+  field(7, 'option', 'One', { selected: false }),
+  field(8, 'option', 'Two', { selected: true }),
+  field(9, 'switch', 'Flag', { checked: 'false' }),
+  { ...field(10, 'textbox', 'PIN', { protected: true, valuetext: 'private' }), value: { value: 'private' } },
+];
+const panel = compressAxTree(controls, { interactiveOnly: true });
+assert.equal(panel.refs.get('e2').groupId, 1);
+assert.equal(panel.refs.get('e1').groupId, undefined);
+const groups = compressAxTree([
+  field(1, 'main', 'Settings', {}, [2, 5]),
+  field(2, 'region', 'Order', {}, [3]),
+  field(3, 'group', 'Channels', {}, [4]),
+  field(4, 'checkbox', 'A'), field(5, 'button', 'Next'),
+]);
+assert.equal(groups.refs.get('e4').groupId, 3);
+assert.equal(groups.refs.get('e5').groupId, 1);
+const flat = renderPage(prepareAx([controls[2], controls[1]], { groupId: 1, partial: true }));
+assert.deepEqual([...flat.refs.values()].map(row => row.groupId), [1, 1]);
+for (const line of [
+  'checkbox "A" [checked=false]', 'checkbox "B" [checked]', 'checkbox "C" [checked=mixed]',
+  'radio "D" [checked=?] [disabled]', 'combobox "Mode" [expanded] [disabled=false]',
+  'option "One" [selected=false]', 'option "Two" [selected]', 'switch "Flag" [checked=false]',
+]) assert.ok(panel.text.includes(line), line);
+assert.doesNotMatch(JSON.stringify(panel), /private/);
+
+// #79. The shell itself is selectable, but its 450 links must not bury the form.
+const links = Array.from({ length: 450 }, (_, i) => field(100 + i, 'link', 'Navigation ' + i));
+const tree = [
+  field(20, 'RootWebArea', 'Portal', {}, [21, 1]), field(21, 'navigation', 'Workspace', {}, links.map(n => n.nodeId)),
+  ...links, ...controls,
+];
+const full = compressAxTree(tree);
+const focused = compressAxTree(tree, { interactiveOnly: true });
+assert.equal(full.truncated, true);
+assert.match(focused.text, /checkbox "A"/);
+assert.ok(focused.text.length < full.text.length / 2);
+assert.doesNotMatch(focused.text, /Navigation 0/);
+assert.ok([...focused.refs.values()].some(row => row.backendDOMNodeId === 21));
+const within = prepareAx(tree, { within: 21, interactiveOnly: true });
+assert.ok(within.rows.some(row => row.name === 'Navigation 0'));
+assert.ok(!within.rows.some(row => row.name === 'Settings'));
+assert.throws(() => prepareAx(tree, { within: 765 }), { code: 'STALE_REF' });
+assert.throws(() => prepareAx([...tree, tree[1]], { within: 21 }), { code: 'STALE_REF' });
+
+// A continuation uses the frozen projection. No unshown row gets an active ref.
+for (const [maxNodes, maxChars, limit] of [[2, 1000, 'nodes'], [400, 78, 'chars']]) {
+  const view = prepareAx(controls);
+  const first = renderPage(view, { maxNodes, maxChars, cursor: 'token' });
+  assert.equal(first.truncatedBy, limit);
+  assert.match(first.text, /chrome_snapshot\(\{"cursor":"token"\}\)/);
+  assert.equal(first.nextOffset, first.refs.size);
+  assert.equal(first.previous.rows.length, first.refs.size);
+  const rest = renderPage(view, { offset: first.nextOffset, startRef: 52 });
+  assert.equal(rest.nextOffset, null);
+  assert.equal(rest.cursor, null);
+  assert.match(rest.text, /frozen snapshot/);
+  assert.ok(rest.refs.has('e52'));
+  const ids = [...first.refs.values(), ...rest.refs.values()].map(r => r.backendDOMNodeId);
+  assert.deepEqual(ids, controls.map(n => n.backendDOMNodeId));
+}
+const textView = prepareText('abcd😀ef');
+// #88: no continuation beyond the cached prefix. A suggested fresh
+// request must use a mode that accepts the advertised scope.
+const oversized = prepareText('a'.repeat(262145));
+const tail = renderPage(oversized, { offset: 262140, maxChars: 500, cursor: 'last' });
+assert.equal(tail.cursor, null);
+assert.match(tail.text, /text truncated: cache limit.*no further text/i);
+const retry = JSON.parse(tail.text.match(/chrome_snapshot\((\{.*?\})\)/)[1]);
+assert.equal(retry.mode, 'ax');
+assert.doesNotThrow(() => validateSnapshot(retry));
+
+const firstPart = renderPage(textView, { maxChars: 5, cursor: 'text-token' });
+assert.equal(firstPart.nextOffset, 4);
+assert.match(firstPart.text, /^abcd\n.*text-token/);
+const restPart = renderPage(textView, { offset: firstPart.nextOffset });
+assert.match(restPart.text, /😀ef$/);
+assert.equal(restPart.refs.size, 0);
+assert.equal(restPart.nextOffset, null);
+
+// #77. Match by backend ID even if names collide. Return changed state, new
+// refs for unchanged neighbors and confirmed removals only for a complete tree.
+const toggled = structuredClone(controls);
+toggled[1].properties[0].value.value = true;
+toggled[2].name.value = 'A';
+toggled.pop();
+const diffArgs = { previous: panel.previous, diff: true, anchor: 2 };
+const delta = renderPage(prepareAx(toggled, diffArgs), { startRef: 80 });
+assert.equal(delta.diff, true);
+assert.match(delta.text, /\[e80\] checkbox "A" \[checked\]/);
+assert.equal(delta.refs.get('e81').backendDOMNodeId, 3);
+assert.match(delta.text, /removed textbox "PIN"/);
+assert.ok(![...delta.refs.values()].some(row => row.backendDOMNodeId === 10));
+assert.ok(delta.elementCount < panel.elementCount);
+const partial = prepareAx([toggled[1], toggled[0], toggled[2]], { ...diffArgs, partial: true });
+assert.ok(partial.hasAnchor && partial.hasNeighbor);
+assert.doesNotMatch(renderPage(partial).text, /removed/);
+// Chrome 159 can return only the target and focused RootWebArea. This must
+// trigger a wider read because the root is not a neighboring control.
+const lonely = prepareAx([
+  toggled[1], field(23, 'RootWebArea', 'Wizard', { focused: true, focusable: true }, [2]),
+], { ...diffArgs, previous: compressAxTree(controls).previous, partial: true });
+assert.equal(lonely.hasAnchor, true);
+assert.equal(lonely.hasNeighbor, false);
+assert.equal(prepareAx(controls, { ...diffArgs, within: 2 }).diff, false);
+assert.equal(prepareAx(controls, { ...diffArgs, interactiveOnly: false }).diff, false);
+assert.equal(prepareAx(controls, { diff: true }).diff, false);
+const duplicate = [...controls, { ...controls[1], nodeId: '11' }];
+assert.equal(prepareAx(duplicate, { ...diffArgs, partial: true }).diff, false);
+const tooLong = prepareText('X'.repeat(1200000));
+assert.equal(tooLong.overflow, true);
+assert.ok(tooLong.bytes <= 1024 * 1024);
+const huge = Array.from({ length: 6000 }, (_, i) => field(i + 2, 'button', 'Open'));
+const limitedView = prepareAx([field(1, 'main', 'List', {}, huge.map(n => n.nodeId)), ...huge]);
+assert.ok(limitedView.overflow && limitedView.rows.length <= 4096 && limitedView.bytes <= 1024 * 1024);
 
 assert.equal(siteOriginOf('https://Example.com:443/a?b=1'), 'https://example.com');
 assert.equal(siteOriginOf('http://localhost:3000/x'), 'http://localhost:3000');

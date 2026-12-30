@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Local order wizard</title>
+<style>
+  body { margin: 0; font: 16px system-ui; color: #283a50; }
+  nav { position: fixed; width: 13rem; height: 100vh; overflow: auto; background: #eef3fa; }
+  nav a { display: block; padding: .4rem; color: #314968; }
+  main { margin-left: 15rem; max-width: 38rem; }
+  label, button, input, select { margin: .3rem 0; font: inherit; }
+  label { display: block; }
+  button, select { padding: .4rem; }
+  .stack { display: inline-grid; }
+  .stack button { grid-area: 1 / 1; }
+  #cover, #options { background: #ffe2ac; z-index: 1; }
+  #options { position: fixed; top: 6rem; right: 3rem; padding: .6rem; }
+  [role=option] { padding: .4rem; cursor: pointer; }
+  [role=option]:hover { background: white; }
+  [hidden] { display: none !important; }
+</style>
+<nav aria-label="Workspace"></nav>
+<main aria-label="Order wizard">
+  <h1>Local order wizard</h1>
+  <section aria-label="Channels">
+    <label><input type="checkbox" id="a"> Channel A</label>
+    <label><input type="checkbox" id="b"> Channel B</label>
+    <label><input type="checkbox" id="mixed"> Mixed channel</label>
+    <label><input type="checkbox" disabled> Restricted channel</label>
+    <button id="schedule" type="button"><span>Schedule</span></button>
+  </section>
+  <section aria-label="Timing" hidden>
+    <label>Start date <input type="text" id="date" placeholder="YYYY-MM-DD"></label>
+    <output id="confirmed"></output>
+    <button id="toggle" type="button">Toggle cover</button>
+    <div class="stack">
+      <button id="covered" type="button"><span>Covered target</span></button>
+      <button id="cover" type="button" hidden>Unrelated option</button>
+    </div>
+    <label>Delivery <input id="delivery" role="combobox" aria-controls="options" aria-expanded="false"></label>
+    <label>Region <select id="region"><option>North</option><option>South</option></select></label>
+    <button id="address" type="button">Address</button>
+  </section>
+  <section aria-label="Address details" hidden>
+    <form id="sender" aria-label="Sender"></form>
+    <button id="review" type="button">Review</button>
+  </section>
+  <section aria-label="Review order" hidden>
+    <form id="receiver" aria-label="Receiver"></form>
+    <button id="save" type="button">Save locally</button>
+    <output id="result"></output>
+  </section>
+  <button id="reset" type="button">Reset wizard</button>
+</main>
+<!-- The portal is outside the form and the main landmark. -->
+<div id="options" role="listbox" aria-label="Delivery choices" hidden></div>
+<!-- Mounted only in guard tests. Keep the timed wizard unchanged. -->
+<template id="guard-fixture">
+  <div id="guards">
+    <input id="nativeDate" type="date" aria-label="Native date" value="2027-01-01">
+    <div id="shadowHost" role="button" aria-label="Shadow target"></div>
+  </div>
+</template>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const sections = document.querySelectorAll('section');
+  const delivery = byId('delivery');
+  const options = byId('options');
+  let timer, step, events, saves;
+  const fields = () => Object.fromEntries([...document.querySelectorAll('form input')].map(el => [el.id, el.value]));
+  // The runner reads this independently of the plugin's assertions about success.
+  window.formEvidence = () => ({
+    step, events, saves, checked: [byId('a').checked, byId('b').checked],
+    confirmed: byId('confirmed').value, delivery: delivery.value, fields: fields(),
+  });
+  window.mountGuards = () => {
+    document.querySelector('main').append(byId('guard-fixture').content.cloneNode(true));
+    const host = byId('shadowHost');
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<span style="display:block;padding:1rem">Child</span>';
+    host.onclick = () => {
+      let count = 0;
+      const timer = setInterval(() => {
+        host.dataset.count = String(++count);
+        if (count === 10) clearInterval(timer);
+      }, 40);
+    };
+  };
+  for (const type of ['mousedown', 'click', 'change', 'submit']) {
+    document.addEventListener(type, event => {
+      if (type === 'submit') event.preventDefault();
+      const id = event.target.closest('[id]')?.id;
+      if (id) events.push(type + ':' + id);
+    }, true);
+  }
+  const nav = document.querySelector('nav');
+  for (let i = 1; i <= 160; i++) {
+    const link = document.createElement('a');
+    link.href = '#archive-' + i;
+    link.textContent = 'Workspace archived order ' + i;
+    nav.append(link);
+  }
+  for (const form of document.forms) {
+    for (let i = 1; i <= 10; i++) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      label.textContent = form.id + ' ' + i + ' ';
+      input.id = form.id + i;
+      label.append(input);
+      form.append(label);
+    }
+  }
+  byId('sender1').addEventListener('input', event => {
+    if (event.target.value === 'redraw') byId('sender2').replaceWith(byId('sender2').cloneNode());
+  });
+  function closeOptions() {
+    clearTimeout(timer);
+    options.hidden = true;
+    delivery.setAttribute('aria-expanded', 'false');
+  }
+  function show(index) {
+    closeOptions();
+    step = index + 1;
+    sections.forEach((section, i) => { section.hidden = index !== i; });
+  }
+  function reset() {
+    show(0);
+    events = [];
+    saves = [];
+    for (const input of document.querySelectorAll('input')) {
+      if (input.type === 'checkbox') input.checked = false;
+      else input.value = '';
+    }
+    byId('region').selectedIndex = 0;
+    byId('confirmed').value = byId('result').value = '';
+    byId('mixed').indeterminate = true;
+    byId('cover').hidden = true;
+    byId('covered').onmouseenter = null;
+    options.replaceChildren();
+  }
+  byId('reset').onclick = reset;
+  ['schedule', 'address', 'review'].forEach((id, i) => { byId(id).onclick = () => show(i + 1); });
+  byId('date').onkeydown = event => {
+    if (event.key === 'Enter') byId('confirmed').value = event.target.value;
+  };
+  byId('toggle').onclick = () => { byId('cover').hidden = !byId('cover').hidden; };
+  delivery.onclick = () => {
+    closeOptions();
+    timer = setTimeout(() => {
+      options.replaceChildren();
+      ['Standard', 'Express', 'Standard'].forEach((name, i) => {
+        const option = document.createElement('div');
+        option.role = 'option';
+        option.id = 'choice' + i;
+        option.textContent = name;
+        option.setAttribute('aria-selected', 'false');
+        option.onclick = () => {
+          delivery.value = name;
+          option.setAttribute('aria-selected', 'true');
+          closeOptions();
+        };
+        options.append(option);
+      });
+      options.hidden = false;
+      delivery.setAttribute('aria-expanded', 'true');
+    }, 500);
+  };
+  byId('save').onclick = () => {
+    saves.push({ ...fields(), a: byId('a').checked, b: byId('b').checked, date: byId('confirmed').value,
+      delivery: delivery.value, region: byId('region').value });
+    byId('result').value = 'Saved locally';
+  };
+  reset();
+})();
+</script>
+</html>

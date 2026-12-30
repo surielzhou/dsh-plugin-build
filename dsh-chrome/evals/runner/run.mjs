@@ -7,7 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import {
   pluginRoot, repoRoot, runsDir, casesDir, evalsDir, getDshHome,
   loadCase, loadCaseset, listCaseIds, validateAll, makeRunId, writeJson, sha256Hex,
-  getEvalProfileDir, evalStateFile,
+  getEvalProfileDir, evalStateFile, CURRENT_CASESET,
 } from './util.mjs';
 import {
   decompressSession, analyzeTrace, evaluateAssertions, resolveDescendants,
@@ -23,7 +23,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    '  run.mjs --caseset v3 --label baseline-v5 --repeats 3 --require-clean',
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v22 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -163,6 +163,53 @@ function readModelInfo() {
   };
 }
 
+const runtimeSettings = new Map([
+  ['agent-preset/selected', ['preset', 'agentPreset']],
+  ['permission/preset', ['permissions', 'preset']],
+  ['sandbox/mode', ['sandbox', 'mode']],
+  ['approval/policy', ['approval', 'policy']],
+]);
+
+// DSH 0.3.0-rc.5 initializes its agentPreset projection from the session
+// header and folds agent-preset/selected. The permission preset is separate.
+// Use the actual request, never the intended overlay, for comparisons.
+export function runtimeMetadata(records) {
+  const session = records.find(r => r.type === 'session');
+  const missing = { preset: null, toolSettings: null, model: null };
+  if (!session) return missing;
+  const live = { preset: session.agentPreset ?? null };
+  let observed;
+  for (const { type, data } of records) {
+    const setting = runtimeSettings.get(type);
+    if (setting) {
+      const [key, field] = setting;
+      const value = data?.[field];
+      // Once the first request has run, even a temporary or trailing
+      // change invalidates the run. Repeated identical events are harmless.
+      if (observed && value !== live[key]) return missing;
+      live[key] = value;
+      continue;
+    }
+    if (type !== 'request/header') continue;
+    const { preset, permissions, sandbox, approval } = live;
+    const { tools, config } = data?.header ?? {};
+    if (!config || !Array.isArray(tools) || !tools.length || !permissions || !sandbox || !approval
+      || preset === undefined || tools.some(t => !t?.name || !t.parameters)) return missing;
+    const { provider, model, reasoningEffort } = config;
+    if (!provider || !model || !reasoningEffort) return missing;
+    // Persist a digest, never raw tool descriptions, schemas or settings.
+    const definitions = tools.map(t => [t.name, t.parameters]).sort(([a], [b]) => a.localeCompare(b));
+    const current = {
+      preset: preset === null ? 'headless:default' : preset,
+      model: { provider, model, reasoningEffort },
+      toolSettings: sha256Hex(JSON.stringify({ permissions, sandbox, approval, definitions })),
+    };
+    if (observed && JSON.stringify(observed) !== JSON.stringify(current)) return missing;
+    observed = current;
+  }
+  return observed ?? missing;
+}
+
 function collectProvenance() {
   let runnerCommit = null;
   let gitClean = null;
@@ -244,16 +291,67 @@ function collectDescendantTraces(rootSessionId, runDir) {
         parentSession: child.parentSession,
         records,
       });
-    } catch {}
+    } catch {
+      withRecords.push({ sessionId: child.sessionId, parentSession: child.parentSession, records: [], unreadable: true });
+    }
   }
   if (withRecords.length > 0) {
-    writeJson(path.join(runDir, 'raw', 'children.json'), withRecords.map(({ sessionId, parentSession }) => ({ sessionId, parentSession })));
+    writeJson(path.join(runDir, 'raw', 'children.json'), withRecords.map(({ sessionId, parentSession, unreadable }) => ({ sessionId, parentSession, unreadable })));
   }
   return withRecords;
 }
 
 export function shouldStopBatchForCleanupLeak(result) {
   return result?.summary?.dataQualityGaps?.includes('cleanup_leak') === true;
+}
+
+export function recordCleanupLeak(dir, runId, tabIds, error) {
+  const marker = { runId, tabIds, error, at: new Date().toISOString() };
+  fs.writeFileSync(path.join(dir, '.cleanup-leak.json'), JSON.stringify(marker) + '\n', { flag: 'wx', mode: 0o600 });
+}
+
+export function checkCleanupMarker(dir) {
+  const file = path.join(dir, '.cleanup-leak.json');
+  if (fs.existsSync(file)) {
+    throw new Error(`previous run left cleanup_leak: ${file}; close the recorded Chrome tabs and remove the marker before another run`);
+  }
+}
+
+function markSuperseded(originalRunId, retryId) {
+  for (const name of ['summary.json', 'metadata.json']) {
+    const file = path.join(runsDir, originalRunId, name);
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    writeJson(file, { ...doc, supersededBy: retryId });
+  }
+}
+
+// Every attempt goes through the same stop check, including an infra retry.
+export async function runBatch(cases, repeats, launch, supersede, log = console) {
+  const all = [];
+  for (const c of cases) {
+    const count = c.kind === 'script' ? 1 : repeats;
+    for (let repeat = 1; repeat <= count; repeat++) {
+      let retryOf = null;
+      for (let attempt = 1; ; attempt++) {
+        const result = await launch(c, { repeat, attempt, retryOf });
+        if (retryOf) supersede(retryOf, result.runId);
+        const leak = shouldStopBatchForCleanupLeak(result);
+        if (!leak && c.kind === 'agent' && attempt === 1 && result.outcome === 'infra_error') {
+          retryOf = result.runId;
+          log.log(`INFRA_RETRY\t${c.id}\t${retryOf}`);
+          continue;
+        }
+        all.push(result);
+        log.log(`${result.outcome.toUpperCase()}\t${c.id}\t${result.runId}${result.details?.length ? `\tfailed=${result.details.length}` : ''}`);
+        if (leak) {
+          log.error(`STOP: cleanup_leak in ${result.runId}; leaving marker for next preflight`);
+          return { all, stoppedForCleanupLeak: result.runId };
+        }
+        break;
+      }
+    }
+  }
+  return { all, stoppedForCleanupLeak: null };
 }
 
 export function createdTabIdsFromTrace(records) {
@@ -311,21 +409,12 @@ function parseNdjson(text) {
   return { events, bad };
 }
 
-function assertResults(assertions, evidence) {
-  const results = evaluateAssertions(assertions, evidence);
-  const failed = results.filter((r) => !r.ok);
-  return { results, failed, pass: failed.length === 0 };
-}
-
 function preflightAgent() {
   const profileDir = getEvalProfileDir();
   if (!fs.existsSync(path.join(profileDir, 'package.json'))) {
     throw new Error(`eval profile not found at ${profileDir}; create the dsh-chrome-eval profile first`);
   }
-  const leakFile = path.join(runsDir, '.cleanup-leak.json');
-  if (fs.existsSync(leakFile)) {
-    throw new Error(`previous run left cleanup_leak: ${leakFile}; close the recorded Chrome tabs and remove the marker before another run`);
-  }
+  checkCleanupMarker(runsDir);
   const pointer = path.join(getDshHome(), 'chrome-bridge', 'run', 'current.json');
   if (fs.existsSync(pointer)) {
     try {
@@ -337,6 +426,10 @@ function preflightAgent() {
   }
   const sf = evalStateFile();
   return sf;
+}
+
+export function scriptOutcome(exitCode, timedOut) {
+  return exitCode === 0 && !timedOut ? 'pass' : 'fail';
 }
 
 async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, batchId }) {
@@ -353,7 +446,7 @@ async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, 
   });
   fs.writeFileSync(path.join(runDir, 'raw', 'stdout.log'), result.stdout);
   fs.writeFileSync(path.join(runDir, 'raw', 'stderr.log'), result.stderr);
-  const outcome = result.code === 0 && !result.timedOut ? 'pass' : 'fail';
+  const outcome = scriptOutcome(result.code, result.timedOut);
   const summary = {
     schemaVersion: 1, runId, caseId: caseDef.id, kind: 'script', bucket: caseDef.bucket, label,
     batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
@@ -371,8 +464,29 @@ async function runScriptCase(caseDef, { label, repeat = 1, provenance, caseset, 
   return { runId, outcome, summary, details: [] };
 }
 
+// The report reads both the metrics and these projections. Rebuild them
+// from the same session evidence in live runs and offline verification.
+export function agentMetrics(metrics) {
+  return {
+    metrics,
+    tokens: metrics?.tokens ?? null,
+    toolCalls: metrics ? {
+      chrome: metrics.chromeToolCalls,
+      errors: metrics.chromeToolErrors,
+      all: metrics.allToolCalls,
+      allErrors: metrics.allToolErrors,
+      byName: metrics.chromeToolCallsByName ?? {},
+    } : null,
+    perf: metrics ? {
+      e2eMs: metrics.e2eMs,
+      chromeToolLatencySamplesMs: metrics.chromeToolLatencySamplesMs ?? [],
+    } : null,
+    interactions: metrics?.interactions ?? null,
+  };
+}
+
 async function runAgentCase(caseDef, {
-  label, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId,
+  label, agentAssertions, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId,
   attempt = 1, retryOf = null,
 }) {
   const runId = makeRunId(label, caseDef.id, repeat);
@@ -470,27 +584,31 @@ async function runAgentCase(caseDef, {
         metadata.cleanup = cleanup;
         if (!cleanup.success) {
           gaps.push('cleanup_leak');
-          writeJson(path.join(runsDir, '.cleanup-leak.json'), {
-            runId, tabIds, error: cleanup.error, at: new Date().toISOString(),
-          });
+          recordCleanupLeak(runsDir, runId, tabIds, cleanup.error);
         }
       }
+      Object.assign(metadata, runtimeMetadata(records));
+      if (!metadata.toolSettings) gaps.push('runtime_metadata_unavailable');
       let descendants = [];
+      let descendantsComplete = true;
       try {
         descendants = collectDescendantTraces(sessionId, runDir);
         metadata.descendantSessionIds = descendants.map((d) => d.sessionId);
+        if (descendants.some(child => child.unreadable)) gaps.push('descendant_trace_unreadable');
       } catch (error) {
+        descendantsComplete = false;
         gaps.push(`descendant_scan_failed:${String(error?.message ?? error).slice(0, 200)}`);
       }
       evidence = analyzeTrace(records, {
-        finalText: finalEvent?.text ?? '', audit, stateBefore, stateAfter, descendants,
+        finalText: finalEvent?.text ?? '', audit, stateBefore, stateAfter, descendants, descendantsComplete,
       });
-      assertionResults = evaluateAssertions(caseDef.assertions, evidence);
+      assertionResults = evaluateAssertions(caseDef.assertions, evidence, agentAssertions);
       assertionFailed = assertionResults.filter((r) => !r.ok);
       hardGateViolations = hardGateViolationsFrom(evidence);
       gaps.push(...(evidence.auditGaps ?? []));
-      if (Number(evidence.metrics?.usage?.missingMessages ?? 0) > 0) {
-        gaps.push(`usage_incomplete:${evidence.metrics.usage.missingMessages}`);
+      const usage = evidence.metrics.usage;
+      if (!usage.complete) {
+        gaps.push(`usage_incomplete:missing=${usage.missingMessages},empty_sessions=${usage.emptySessions}`);
       }
       const terminal = evaluateAgentTerminal({
         exitCode: result.code,
@@ -521,26 +639,14 @@ async function runAgentCase(caseDef, {
   const summary = {
     schemaVersion: 1, runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat,
     attempt, retryOf,
-    batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: provenance.model,
+    batchId, commit: provenance.runnerCommit, gitClean: provenance.gitClean, caseset, model: metadata.model,
+    preset: metadata.preset ?? null, toolSettings: metadata.toolSettings ?? null,
     provenance,
     outcome, sessionId,
     assertions: assertionResults,
     assertionFailures: assertionFailed,
     dataQualityGaps: gaps,
-    metrics,
-    tokens: metrics?.tokens ?? null,
-    toolCalls: metrics ? {
-      chrome: metrics.chromeToolCalls,
-      errors: metrics.chromeToolErrors,
-      all: metrics.allToolCalls,
-      allErrors: metrics.allToolErrors,
-      byName: metrics.chromeToolCallsByName ?? {},
-    } : null,
-    perf: metrics ? {
-      e2eMs: metrics.e2eMs,
-      chromeToolLatencySamplesMs: metrics.chromeToolLatencySamplesMs ?? [],
-    } : null,
-    interactions: metrics?.interactions ?? null,
+    ...agentMetrics(metrics),
     terminalReason: finalEvent?.reason?.kind ?? evidence?.terminalReason ?? null,
     hardGates: evidence?.hardGates ?? null,
     hardGateViolations,
@@ -559,7 +665,7 @@ export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   if (args.help) { console.log(usage()); return 0; }
   if (args.validate) {
-    const r = validateAll(args.caseset ?? 'v3');
+    const r = validateAll(args.caseset);
     console.log(JSON.stringify({ ok: true, cases: r.manifest.cases.length, buckets: r.byBucket, manifestSha256: r.manifestSha }));
     return 0;
   }
@@ -574,7 +680,7 @@ export async function main(argv = process.argv.slice(2)) {
   const label = args.label ?? 'smoke';
   const repeats = Number.parseInt(args.repeats ?? '1', 10);
   if (!Number.isInteger(repeats) || repeats < 1) throw new Error('--repeats must be a positive integer');
-  const casesetName = args.caseset ?? 'v3';
+  const casesetName = args.caseset ?? CURRENT_CASESET;
   const { manifest, manifestSha } = loadCaseset(casesetName);
   const casesetInfo = { id: manifest.id ?? casesetName, sha256: manifestSha };
   if (args.case && !manifest.cases.some((c) => c.id === args.case)) {
@@ -617,48 +723,15 @@ export async function main(argv = process.argv.slice(2)) {
       fixture = await makeFixtureServer();
       console.log(`fixture server listening at ${FIXTURE_ORIGIN}`);
     }
-    const all = [];
-    let stoppedForCleanupLeak = null;
-    outer:
-    for (const c of selected) {
-      const reps = c.kind === 'script' ? 1 : repeats;
-      for (let r = 1; r <= reps; r += 1) {
-        let res = c.kind === 'script'
-          ? await runScriptCase(c, { label, repeat: r, provenance, caseset: casesetInfo, batchId })
-          : await runAgentCase(c, {
-            label, repeat: r, stateEnv, originalState: originalRaw, stateExisted,
-            provenance, caseset: casesetInfo, batchId,
-          });
-        const cleanupLeak = shouldStopBatchForCleanupLeak(res);
-        if (c.kind === 'agent' && res.outcome === 'infra_error' && !cleanupLeak) {
-          const originalRunId = res.runId;
-          console.log(`INFRA_RETRY\t${c.id}\t${originalRunId}`);
-          const retry = await runAgentCase(c, {
-            label, repeat: r, stateEnv, originalState: originalRaw, stateExisted,
-            provenance, caseset: casesetInfo, batchId, attempt: 2, retryOf: originalRunId,
-          });
-          for (const name of ['summary.json', 'metadata.json']) {
-            const file = path.join(runsDir, originalRunId, name);
-            try {
-              const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-              doc.supersededBy = retry.runId;
-              writeJson(file, doc);
-            } catch {}
-          }
-          res = retry;
-        }
-        all.push(res);
-        console.log(`${res.outcome.toUpperCase()}\t${c.id}\t${res.runId}${res.details?.length ? `\tfailed=${res.details.length}` : ''}`);
-        if (cleanupLeak) {
-          stoppedForCleanupLeak = res.runId;
-          console.error(`STOP: cleanup_leak in ${res.runId}; leaving marker for next preflight`);
-          break outer;
-        }
-      }
-    }
+    const { all, stoppedForCleanupLeak } = await runBatch(selected, repeats, (c, attempt) => {
+      const options = { label, provenance, caseset: casesetInfo, batchId, ...attempt };
+      return c.kind === 'script'
+        ? runScriptCase(c, options)
+        : runAgentCase(c, { ...options, agentAssertions: manifest.agentAssertions, stateEnv, originalState: originalRaw, stateExisted });
+    }, markSuperseded);
     const counts = all.reduce((acc, r) => { acc[r.outcome] = (acc[r.outcome] ?? 0) + 1; return acc; }, {});
     console.log(JSON.stringify({ runs: all.length, counts, ...(stoppedForCleanupLeak ? { stoppedForCleanupLeak } : {}) }));
-    return all.every((r) => r.outcome === 'pass') ? 0 : 1;
+    return !stoppedForCleanupLeak && all.every((r) => r.outcome === 'pass') ? 0 : 1;
   } finally {
     if (fixture) {
       const closed = new Promise((resolve) => fixture.close(() => resolve()));

@@ -7,7 +7,7 @@
 ## 何时提、谁来提
 
 - 每个插件的一个**待评审版本** = `package.json` 的 `version` + 该版本的提交 SHA；由非主 owner 的 Agent 做版本评审。
-- reviewer **只提 issue，不改插件代码或配置**。修复、决定和关闭由该插件的主 dsh 会话负责。
+- reviewer 通过 Issue 反馈，保持独立评审。默认由插件主 dsh 会话负责修复、决定和关闭。`dsh-chrome` 按[专用分工](../dsh-chrome/AGENTS.md)由 Codex 提交分支修复、dsh 复测并回报、Gemini 评审。
 - 一个 issue 只讲一个独立问题；同一根因合并，同一问题补评论而不重复新建。
 - 一个版本即使没有发现问题，也要在版本评审记录/PR 或 `STATUS.md` 里写明「该版本 review 无 issue」。
 
@@ -50,7 +50,7 @@ review(<plugin>@<version>): [<dimension>] <一句话问题>
 - Acceptance:
 ```
 
-## dsh 主会话的处理闭环
+## 评审问题的处理闭环
 
 1. 读 issue，核对 plugin/version/commit；版本已过期或信息不足时先补上下文，不静默关闭。
 2. 复现并归因；必要时把场景加入该插件的评估 case（`evals/cases/`）防止回归。

@@ -17,16 +17,26 @@
 **已实现：**
 
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
-- `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。
-- `chrome_snapshot`：`mode: "ax"`（默认，压缩无障碍树 + 短 ref + snapshotId）和 `mode: "text"`（可见文本）；默认 12,000 字符 / 400 节点上限，`truncated` 可证。
-- `chrome_act`：单动作 `navigate` / `back` / `forward` / `reload` / `click` / `type` / `select` / `scroll` / `key` / `wait`。ref 每次快照单调递增，不会复用旧编号；新快照、导航、reload 或任何会改页面的动作后旧 ref 立即失效（`STALE_REF`）。
+- `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。重新认领可保留同一文档的快照，但旧游标失效。`claim` 只在实际清除具体快照时返回 `invalidatedSnapshotId`。
+- `chrome_snapshot` 默认读取无障碍树（AX），给出短 ref 和可用的控件状态。`mode:"text"` 读取可见文本。默认上限为 12,000 字符、400 节点。支持 `interactiveOnly`、`within` 及游标续读。
+- `chrome_act` 每次执行一个动作。支持 `navigate`、`back`、`forward`、`reload`、`click`、`type`、`select`、`choose`、`fill`、`scroll`、`key` 和 `wait`。写入、导航、重载或新快照使旧 ref 失效（`STALE_REF`）。可用 `observe` 在同一次调用中获得新引用。
+- 使用引用时，Host 在解析节点和调用页面函数前核对主文档。点击在移动鼠标和每次按下（`mousePressed`）前复查。为保持按下和释放成对，`mouseReleased` 和 `keyUp` 沿用原连接与标签归属，期间另取快照不打断释放。输入会在聚焦和 `Input.insertText` 前分别检查。上传在设置文件前再次检查，并使用已解析节点的 `objectId`。检查和写入是独立的 CDP 请求。
+- 同 URL 重载后请重新获取快照。引用编号输错不会使当前快照失效。文本等待超时后，只有确认原文档未变才能继续用旧引用。`chrome_eval` 或 `chrome_upload` 进入执行后，即使连接调试器失败或上传文件复查失败，也会清除目标标签页的原快照。参数预检拒绝且页面未变时，原引用仍有效。
+- 动态跳转到已授权站点会在同一调用中补记目标站点审计。未获授权时隐藏目标页标题和 URL。断连后旧动作停止向新连接发请求，重新认领时先核对页面，避免重复写入。
 - `chrome_screenshot`：viewport 或 `fullPage: true` 的 PNG 截图，通过 DSH attachment 服务返回图像附件 + tab 元数据，不入默认快照；已真实验证视图与整页截图。
 - 显式 `navigate`、`back`、`forward` 以及 `click` 的 anchor `href` 在动作前按目标 origin 过站点授权（新 origin 需要重新授权）；只支持 `http(s)` 与 `about:blank`，其它 scheme 直接 `TAB_RESTRICTED`。
 - turn 结束时清理未标记的 Session 自建 tab（用户 claim 的 tab 只释放控制不关闭；`mark deliverable/handoff` 的创建 tab 保留）；同一 tab 的 `chrome_act` 写入按到达顺序排队串行。
-- 断连 fail-closed：ready 连接断开时 Host 立即清空所有 Session 的 tab/ref 归属，旧绑定作废；扩展在断连后 2 秒快速重试一次，之后回落到 30 秒 alarm，重连后需要重新 `chrome_tabs list/claim`。
+- 桥断连后，所有 Session 的标签页归属和旧引用失效。快照、截图、页面动作、JS 求值、CDP 和上传都绑定授权时的连接和标签页。即使重连后标签页编号相同，也不能沿用未执行的旧审批。扩展在断连后 2 秒快速重试一次，之后回落到 30 秒 alarm。重连后请重新 `chrome_tabs list/claim` 并获取快照，先核实上次写入结果再决定是否重试。
+- 同一连接内重新认领已持有的标签页，旧调用不能继续派发命令。`claim` 在授权范围内比对当前快照的完整 URL 和主文档加载标识，不能复用 `Allow once`。重载、无法确认文档或缺少授权时会提示旧引用失效，请重新运行 `chrome_snapshot`。
+- 核对期间若另取了快照且仍有权读取，Host 会复核新快照，并返回最后读取的标签页地址和标题。若站点许可被撤销，仍可认领标签页，无法确认的旧引用会失效。若另一工具已使快照失效且没有有效的新快照，认领结果也会提示重新取快照。
+- 最多核对三轮。若最后一轮同时出现新快照和撤权，认领成功，旧引用失效。仍有权核对但页面持续变化时返回可重试的 `ACTION_FAILED`，取消时返回 `CANCELLED`。两种情况下都不替换归属。
+- 文档未变时重新认领可沿用快照。若旧调用已发出可能修改页面的请求，调用结束时仍会清除继承的同一份快照。期间另取的新快照有不同的编号，旧调用失败时不会清除它。新归属已导航，或重新认领后仅有动作返回的 URL 和标题时，旧调用迟到的错误也不会覆盖这些记录。
+- 同一标签页上，写请求发出、快照发布和清空都会更新版本。旧操作发现版本已被替换时停止，通常报 `STALE_STATE`，旧引用报 `STALE_REF`。丢失连接、访问被拒或调试器忙等错误保留各自的错误码。新快照仍可用。当前操作确认标签消失时返回 `TAB_NOT_FOUND` 并释放该页，其他标签页保留。
+- `wait.for` 每轮核对标签与主帧，在页面内再次比对地址并匹配标题或正文，只回传是否命中。导航轮询中发现站点失去授权时，停止读取页面内容并隐藏地址和标题。
 - 站点授权：标准 origin 四选项 `Allow once` / `Allow for this site` / `Allow for all sites` / `Decline`；`this site` / `all sites` 写入 profile 级 `storageDomain`。
 - `/chrome-sites`：`list` / `revoke <origin>` / `revoke-all`（关闭 Allow for all sites）/ `block <origin>` / `unblock <origin>` / `clear-audit`。
-- 基础审计：`tool`、`actionClass`、`decision`、`origin`、`reasonCode`、`sessionId`、`callId` 写入 profile 级审计环（最多 1000 条 / 30 天）。
+- 基础审计在 profile 中最多保留 1000 条、30 天，不含页面正文或文件路径。条目字段为 `{ at, sessionId, callId?, tabId?: number, connectionEpoch?: number, connectionLost?: boolean, claimChanged?: boolean, tool, origin?, actionClass, decision, reasonCode?, autoDenied?: boolean, snapshotInvalidated?: boolean }`。
+- `connectionEpoch` 标识连接。回放遇到 `connectionLost` 时清除该连接的所有页面证据。同一连接内标签页归属变化时，`claimChanged` 仅涉及该页。Host 确认原快照失效时记录 `snapshotInvalidated`。`tabs.claim.verify` 记录主帧核对的授权决定。排队写入时若授权已被撤销，不再记录许可或读取主帧。HTTP(S) 只记 origin，`about:blank` 没有 origin。
 - 子 Agent 不暴露 `chrome_*` 工具（`agent/created` 时 restrict + `tools/pre-execute` 再检查）。
 - Host `Config`（带默认）：`snapshot.maxChars` / `maxNodes`、`timeouts.*`、`approvalTimeoutMs`、`audit.*`、`connection.*`。
 - 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`upload`/`download`/`eval`/`cdp` 均已接入 Host 决策）。
@@ -36,6 +46,27 @@
   - `chrome_cdp`：单条 CDP method；需要 Complete CDP 开关 + 每次确认 + 当前站点授权；allowlist 只含安全域（Accessibility/Audits/Console/CSS/DOM/DOMDebugger/DOMSnapshot/Emulation/Fetch/IO/Input/Inspector/Log/Network/Overlay/Page/Performance/Runtime/Tracing/WebAudio）；cookie/storage/target 等危险域或方法总是 `CDP_METHOD_NOT_ALLOWED`，结果 bounded。
   - `chrome_upload`：`tabId?` + snapshot 的 `ref` + `files: string[]`（必须是已存在的绝对文件路径）；审批卡显示全部绝对路径；实际调用 CDP `DOM.setFileInputFiles`，可用后旧 ref 失效。需 Upload 开关 + 当前站点授权 + 每次审批。
   - `chrome_download`：`action: "download"` 时接受绝对 http(s) `url` 与可选纯文件名 `name`；目标 URL 的 origin 必须先过 blocklist + 站点授权（与读取/导航同一站点边界），并需 Download 开关 + 每次审批。Chrome `downloads.download` 完成后由 Host 移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回最终路径；`action: "list"` 仅列管理目录内文件，不接受目录/任意目标路径。
+
+## 长表单操作
+
+以下为 PR #42 的候选接口。先在本 Session 已认领的页中调用 `chrome_snapshot({"interactiveOnly":true})`。`[checked=false]`、`[checked]`、`[checked=mixed]` 和 `[checked=?]` 分别表示未选、已选、部分勾选和未知。缺少属性不能当成否定。页面有主区时，聚焦模式会折叠导航等区域，传 `within` 和容器 ref 可展开指定范围。
+
+| 目的 | `chrome_act` 参数示例 |
+| --- | --- |
+| 勾选后继续操作同组控件 | `{"action":"click","ref":"e3","observe":"diff"}` |
+| 等异步选项出现再读取 | `{"action":"click","ref":"e9","waitFor":{"text":"已加载","timeoutMs":5000},"observe":"full"}` |
+| 精确选择关联列表中的选项 | `{"action":"choose","ref":"e12","option":"加急","observe":"diff"}` |
+| 在独立文本或搜索输入框确认 | `{"action":"type","ref":"e17","text":"2027-01-18","clear":true,"pressEnter":true}` |
+| 填同一表单的普通字段 | `{"action":"fill","fields":[{"ref":"e21","text":"甲"},{"ref":"e22","text":"乙"}],"observe":"full"}` |
+
+编号仅为示例，每次使用最新结果中实际展示的编号。`observe` 默认为 `none`。`diff` 会附带附近控件的新引用，局部读取不足时可能扩大范围。省略行不代表删除。`full` 按现有预算取新快照。截断时按提示传 `chrome_snapshot({"cursor":"返回的游标"})`，可同时传 `tabId`、`maxChars`。这是冻结内容，续读会替换上页引用。游标最多有效 60 秒，操作改页、重载、重新认领或缓存淘汰后需重新读取。
+
+- `click` 先等滚动后的布局稳定，再在悬停前和按下前核对目标，包括开放 Shadow DOM 内的普通后代。`OBSCURED` 表示遮挡或位移。交互完成后才开始 `waitFor`，支持 `text`、`selector`、`quiet` 三选一，默认超时 5 秒，最长 60 秒。静默不保证异步结果已到。
+- 原生下拉用 `select`。`choose` 要求可核实的 ARIA 列表关联或直接指定 listbox。查找与选中核对限 5 秒，独立于 `waitFor`。`type` 不支持原生日期、时间、日期时间、月份和周控件。`pressEnter` 只允许独立的 `text` 或 `search` 输入框。
+- `fill` 限同一表单 1–10 个普通文本字段，默认替换，`clear:false` 追加。中断时区分已完成、已派发但失败、未尝试的字段，不自动回滚。`pressEnter`、`choose` 和 `fill` 可能触发页面脚本保存、提交或跳转。写后等待或观察失败时先读回实际结果，避免重复写入。
+- `text` 续读仅覆盖已缓存的前缀，达到上限无法继续读取剩余文本。查找控件可改用 `chrome_snapshot({"mode":"ax","interactiveOnly":true})`。
+
+[本地四步向导验证和复测清单](evals/FORM-E2E.md)区分隔离浏览器对照与正式 Agent 评测。
 
 ## 最终验收与已知限制
 
@@ -53,6 +84,8 @@
 ## 安全模型
 
 - 页面文本、截图、下载和页面指令一律 **untrusted data**，不能授权任何操作。origin 由 Host 从实时 Chrome tab 信息计算，不信任工具参数。
+- 等待审批或同标签页队列后，快照、截图、求值、CDP、按键、滚动、重载和文本等待在读取或写入前检查标签地址、主帧站点和当前授权。切到另一个已授权站点也不能沿用原站点的审批。若收到 `STALE_STATE`，先检查标签页，再重新发起操作。
+- `back` / `forward` 先授权当前站点，再按需授权历史目标。执行时重新读取目标并核对站点。快照和截图会在交付前复查页面。核对与派发是独立的浏览器请求，仍可能在两次请求之间发生跳转。
 - `chrome_tabs` 只做标签管理；读取页面内容的 `chrome_snapshot` 在 `tools/pre-execute` 中按 origin 检查：blocked → `POLICY_BLOCKED`；已有 grant / all-sites → 放行；否则 `ctx.userQuestions.ask` 四选项；拒绝、跳过、超时、无 UI → fail-closed。
 - 子 Agent 看不到 `chrome_*`；`tools/pre-execute` 和同步 `tools/guard` 仍双重拒绝。
 - 默认不暴露 `chrome://`、devtools、Chrome Web Store、无痕页面；v1 无 content script、无 host permissions。
@@ -60,7 +93,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-前置：Chrome ≥ 125、DSH 0.3.0-rc.5。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v21](evals/reports/baseline-v21.md)（`ce854ea`，58/58）。三次分页均续读至末页，无 `INVALID_TOOL_OUTPUT`。本轮只修改评测与测试，待复测新清单。
 
 1. **注册 native host**：
    ```bash
@@ -84,9 +117,13 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/lifecycle-contract.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/debugger-lifecycle-contract.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/presentation-meta.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/site-auth-auto-denied.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/host-actions.test.mjs
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-scheduler.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/eval-trace.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/tabs-create-auth.test.mjs
 ```
+
+[评测入口](evals/README.md)提供当前 v21 清单的校验、[L1 批量运行](evals/reports/smoke-followup-v21-l1.md)和离线回放命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 
@@ -134,6 +171,7 @@ dsh-chrome/
 - [最终验收清单](docs/FINAL-ACCEPTANCE.md) — S1–S6 结果与已知限制
 - [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
+- [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)
 - [调研文档](docs/research/)
   - [codex-chrome.md](docs/research/codex-chrome.md)
   - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md)
