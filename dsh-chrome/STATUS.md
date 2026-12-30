@@ -165,6 +165,10 @@
 
 ### #98 等待优化 #116、#113（2026-12-31）
 
+- **本轮优化复测提交** [`4014582`](https://github.com/surielzhou/dsh-plugin-build/commit/4014582d79caf97ce272a36694b8e0b052e805ca)（`4014582d79caf97ce272a36694b8e0b052e805ca`）。`2a8f071` 作为基线对照。后续归档仅含文档和证据。
+- 干净提交运行 `node evals/runner/run.mjs --caseset v31 --only-bucket l1_script --label smoke-perf-v31-l1`。批次 `smoke-perf-v31-l1__2026-12-30T17-05-39-600Z__97384` [18/18 通过](evals/reports/smoke-perf-v31-l1.md)（[JSON](evals/reports/smoke-perf-v31-l1.json)）。`node test/replay.mjs` 回放 44 份，按预期拒绝 2 份历史异常。L1 运行本检出脚本，外部 profile 预检加载 `2a8f071`，不能计为优化候选的真实模型验收。
+- `node evals/runner/interaction-benchmark.mjs --latency` 配合校验过的本地压缩包，在[同接口对照](evals/INTERACTION-BENCHMARK.md#同接口耗时对照)中两版各 24/24 正例、3/3 安全停止、57 次调用、24 次内嵌观察、9,462 字符。误写和中途清空均为 0。工具耗时 9,726 → 8,936 ms。弹窗三次 2,622 → 2,227 ms，普通与 React 输入六次 1,898 → 1,613 ms。弹窗每次多一次局部查询。详见[54 个样本](evals/experiments/interaction-latency-v1.json)。
+
 - `node --test test/*.test.mjs` 18/18，安装版 DSH 0.4.0-rc.1 运行 `test/host-actions.test.mjs --installed-dsh` 通过。`node evals/runner/run.mjs --validate --caseset v31` 验证 33 条，清单和 form-v7 驱动指纹与 `2a8f071` 相同。`--plan` 仍为全量 36、预跑 6、混合 6、交互 6。
 - Chrome 159.0.8154.113 执行 `node test/form-e2e.mjs` 的 `--text-ops`、`--dynamic`、`--blind`、`--plan`、`--visual-ops`、`--oracle`、`--cursor`、`--batch` 与 `--pairs=1` 均通过。另复核空格键展开、显式条件优先、同源路由中断、150 ms 异步回滚和 280 ms 状态正文。发现滚动后提前读取边界会违反 #47 的重载检查，保留原测量时机。未标明异步状态的迟到更新仍需 `waitFor`。
 - [原对照](evals/INTERACTION-BENCHMARK.md)中 2,661 ms 增量有 1,610 ms 来自旧版提前停止的场景。弹窗两版均成功，三次总耗时从 1,835 增至 2,609 ms。`2a8f071` 临时分组复现中，首击指定等待把批次均值 870 降至 719 ms。普通文本自动观察相对关闭观察多 52 ms。本轮不关闭观察，使用相同接口重新采集。
