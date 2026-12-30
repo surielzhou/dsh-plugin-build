@@ -1,6 +1,6 @@
 # 同页表单专项 form-v7
 
-本轮在同一提交比较单步和批量。C 显式设置 `experimentalBatch: false`，D 使用默认配置，允许模型自行选择单步、双勾选 `targets` 或 1–12 步的 `steps`。两组收到相同的任务和系统提示。保留原六场景 36 次对照与双勾选两轮门槛，另跑 `mixed` 与 `interaction` 各 6 次，检查混合控件与延迟出现的目标。正式评测用清单 v31 和 baseline-v32。真实 Agent 结果待采集。
+本轮在同一提交比较单步和批量。C 显式设置 `experimentalBatch: false`，D 使用默认配置，允许模型自行选择单步、双勾选 `targets` 或 1–12 步的 `steps`。两组收到相同的任务和系统提示。保留原六场景 36 次对照与双勾选两轮门槛，另跑 `mixed` 与 `interaction` 各 6 次，检查混合控件与延迟出现的目标。正式评测用清单 v31。`baseline-v32` 对应 `2a8f071`，`candidate-v32` 对应优化提交。两次采集使用同一个驱动指纹，按实际提交和批次编号区分结果。真实 Agent 结果待采集。
 
 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 新增盲测反馈 #108–115 的定向检查及[指标](METRICS.md#表单专项form-v7)。v6 的驱动指纹纳入报告程序。C 组若出现批量调用，仅接受有明确预检拒绝证据的记录。遮挡任务须恰好一次点击尝试，工具错误与终态审计都要是 `OBSCURED`。若通过批次点击，最终回执只能有一项 `failed` 且 `dispatched:false`。
 
@@ -72,12 +72,12 @@ node evals/runner/form-benchmark.mjs --plan --groups CD --cases interaction
 node evals/runner/form-report.mjs --history evals/reports/baseline-v21.json --runs "$ORIGINAL_RUNS"
 ```
 
-- 默认分组为 C/D。先在候选提交完成正式基线、C/D 预跑、完整专项、混合任务和交互任务，核对实际加载版本与工具定义。只有补做 A/B 原始对照时才切换加载提交，驱动仍用相同的 form-v7。A 只给任务，B 附已有工具使用提示。
+- 默认分组为 C/D。先在候选提交完成正式评测、C/D 预跑、完整专项、混合任务和交互任务，核对实际加载版本与工具定义。只有补做 A/B 原始对照时才切换加载提交，驱动仍用相同的 form-v7。A 只给任务，B 附已有工具使用提示。
 - 先在目标提交验证一个短任务。正式专项去掉 `--cases`，默认按双勾选、遮挡、回车确认、异步选项、同表单字段、四步向导依次进行。短任务 300 秒，向导 1,200 秒。组内交替 AB、BA、AB 或 CD、DC、CD，默认每场景每组各三次。`mixed` 和 `interaction` 为单独的扩展评估页。
 - 使用实际批准的 DSH 安装及已授权的本地测试 profile。以下变量分别代表安装版可执行文件、当前加载的目标提交、批次目录与相应原始运行目录。
 
 ```bash
-CANDIDATE_COMMIT=2a8f07167715c7201752d186c017144fd199d1c8
+CANDIDATE_COMMIT=$(git rev-parse HEAD)
 test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT" || exit 1
 BASE_COMMIT=345eebd66f0e3d70abbde6091606c584bd593ed7
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases channels --commit "$CANDIDATE_COMMIT"

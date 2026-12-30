@@ -8,7 +8,8 @@
 
 ## Current
 
-- PR #98 的[通用交互](README.md#通用交互)已完成本地回归。v31、baseline-v32、form-v7 统一按下方[复测提交](#verification)核对，真实 Agent、业务页面及独立评审待验。
+- [#116](https://github.com/surielzhou/dsh-plugin-build/issues/116) 和 [#113](https://github.com/surielzhou/dsh-plugin-build/issues/113#issuecomment-8228186106) 已实现[等待优化](docs/research/batch-execution-plan.md)。`2a8f071` 为对照，保留原采集，不混用新旧结果。
+- PR #98 的[通用交互](README.md#通用交互)使用清单 v31、form-v7。优化候选单独采集 candidate-v32，真实 Agent、业务页面及独立评审待验。
 - [外部盲评八项](evals/BLIND-BENCHMARK.md)已登记。#108–#113 及 #115 插件部分已在本分支实现，待同版本复测。#114 的跨工具授权和 #115 的审批卡由 DSH 负责。
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main（`8deb562`），合入后的插件目录与 `345eebd` 一致。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 指向 main。[dsh 第三轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203) 在 `73fe786` 通过基线 63/63、表单 36/36，#105、#106 已关闭。全量双勾选 2/4/2 轮，未过每次两轮门槛。
@@ -34,6 +35,7 @@
 
 ## Done
 
+- [x] 动态目标前取消多余导航等待，已验证的普通文本自动观察按需补等。保留显式等待、异步回滚检查和状态正文。增加[同接口耗时对照](evals/INTERACTION-BENCHMARK.md#同接口耗时对照)。
 - [x] 统一单步和批次的文本验证、局部选区与粘贴。补齐局部遮挡、单步自动观察、批次内按角色和名称定位新目标、受限视口点按和拖动。更新[桥规格](docs/specs/dsh-chrome-bridge.md)、[设计决策](docs/research/chrome-interaction-review.md#通用交互与组件边界)、审计指标与评测。
 - [x] 核对补充照片与候选的[通用交互边界](docs/research/chrome-interaction-review.md#通用交互与组件边界)，更正 README 中过时的批次默认值。当时的代码为 `4279b38`。
 - [x] 补全嵌套组合控件与零按下回执、同源导航后只读恢复、编辑器整份替换与核验、焦点与浮层快照、有界等待及求值审批风险提示。新增[盲评隔离对照](evals/BLIND-BENCHMARK.md)及 [form-v6](evals/FORM-BENCHMARK.md) 采集和报告。
@@ -142,7 +144,7 @@
 
 ## Next
 
-1. dsh 按[评测入口](evals/README.md)在同一干净候选核对实际插件、`REQUEST_CONTEXT`（32 个工具、无 MCP）、组内工具指纹和跨组归一化设置。运行 smoke-v31、baseline-v32 和 [form-v7](evals/FORM-BENCHMARK.md) C/D 预跑、全量 36 次及 mixed、interaction 各 6 次。
+1. dsh 按[评测入口](evals/README.md)在同一干净候选核对实际插件、`REQUEST_CONTEXT`（32 个工具、无 MCP）、组内工具指纹和跨组归一化设置。保留 `2a8f071` 的 baseline-v32。优化候选另跑 smoke-v31-perf、candidate-v32 和 [form-v7](evals/FORM-BENCHMARK.md) C/D 预跑、全量 36 次及 mixed、interaction 各 6 次。
 2. dsh 对照[八项验收范围](evals/BLIND-BENCHMARK.md)在可复位环境逐单复测。DSH 核对诊断任务的越权防护及真实审批卡。Gemini 独立评审 #108–#115 及 #97、#100、#107。核实只读回退不会重复派发、分组提示不替代执行校验、审计能区分拒绝与写入失败，核对慢样本、每次双勾选轮数、目标替换及部分执行后的回执。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -154,16 +156,22 @@
 ## Blockers / Decisions needed
 
 - [票 10](.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md) 仍开放。D 全量双勾选采用 2/3。六场景 C → D 总调用 199 → 183，E2E 293.662 → 489.126 秒。向导第 2 对相差 203.461 秒，主要等待发生在随后的单项操作观察阶段。旧记录未注明超时的具体 CDP 方法。
-- #114 和 #115 缺真实 DSH 授权与展示证据。局部交互只覆盖可核实的普通文本，无法绑定完整模型的虚拟文档不做破坏性替换。缺 form-v7 真实 Agent 结果与 v31 同口径正式双批。dsh 复测后评测检出回到 `main@8deb562`，须切到指定候选后再核对加载，不能把主线当候选。人工授权、生产任务和真实计费未核实。
+- #114 和 #115 缺真实 DSH 授权与展示证据。局部交互只覆盖可核实的普通文本，无法绑定完整模型的虚拟文档不做破坏性替换。缺 form-v7 真实 Agent 结果与 v31 同口径正式双批。每批校验加载版本和运行器，已启动的基线不能中途换提交。人工授权、生产任务和真实计费未核实。
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
 
+### #98 等待优化 #116、#113（2026-12-31）
+
+- `node --test test/*.test.mjs` 18/18，安装版 DSH 0.4.0-rc.1 运行 `test/host-actions.test.mjs --installed-dsh` 通过。`node evals/runner/run.mjs --validate --caseset v31` 验证 33 条，清单和 form-v7 驱动指纹与 `2a8f071` 相同。`--plan` 仍为全量 36、预跑 6、混合 6、交互 6。
+- Chrome 159.0.8154.113 执行 `node test/form-e2e.mjs` 的 `--text-ops`、`--dynamic`、`--blind`、`--plan`、`--visual-ops`、`--oracle`、`--cursor`、`--batch` 与 `--pairs=1` 均通过。另复核空格键展开、显式条件优先、同源路由中断、150 ms 异步回滚和 280 ms 状态正文。发现滚动后提前读取边界会违反 #47 的重载检查，保留原测量时机。未标明异步状态的迟到更新仍需 `waitFor`。
+- [原对照](evals/INTERACTION-BENCHMARK.md)中 2,661 ms 增量有 1,610 ms 来自旧版提前停止的场景。弹窗两版均成功，三次总耗时从 1,835 增至 2,609 ms。`2a8f071` 临时分组复现中，首击指定等待把批次均值 870 降至 719 ms。普通文本自动观察相对关闭观察多 52 ms。本轮不关闭观察，使用相同接口重新采集。
+
 ### #98 通用交互与 form-v7（2026-12-31）
 
-- **唯一复测提交** [`2a8f071`](https://github.com/surielzhou/dsh-plugin-build/commit/2a8f07167715c7201752d186c017144fd199d1c8)（`2a8f07167715c7201752d186c017144fd199d1c8`）。插件和 runner 必须同版。后续归档提交仅含文档和证据。
+- **性能对照提交** [`2a8f071`](https://github.com/surielzhou/dsh-plugin-build/commit/2a8f07167715c7201752d186c017144fd199d1c8)（`2a8f07167715c7201752d186c017144fd199d1c8`）。插件和 runner 必须同版。后续归档提交仅含文档和证据。
 - 干净候选执行 `node evals/runner/run.mjs --caseset v31 --only-bucket l1_script --label smoke-form-v31-l1`，批次 `smoke-form-v31-l1__2026-12-30T16-26-06-656Z__82728` [18/18 通过](evals/reports/smoke-form-v31-l1.md)（[JSON](evals/reports/smoke-form-v31-l1.json)）。`node test/replay.mjs` 回放通过 43 份，按预期拒绝 2 份历史异常。L1 执行候选脚本。外部评测 profile 预检指向 `8deb562`，`loadedPluginMatchesRunner:false`，不计作真实 Agent 验收。
 - `node evals/runner/interaction-benchmark.mjs` 使用本地校验包，`4279b38` → `2a8f071` [正例 18/24 → 24/24，安全拒绝 0/3 → 3/3](evals/INTERACTION-BENCHMARK.md)。误写 3 → 0，中途清空 12 → 0。工具调用 57 → 57，工具区间 6,918 → 9,579 ms，观察正文 5,694 → 9,462 字符。无提速结论。[原始计数](evals/experiments/interaction-v1.json)。
 - `node evals/runner/blind-benchmark.mjs` 对照 `31fd55a`，[旧盲评回归 6/18 → 18/18](evals/experiments/blind-v2.json)。#114 和 #115 的 DSH 验收单列。

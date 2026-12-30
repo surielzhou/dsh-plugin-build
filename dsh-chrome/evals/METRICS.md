@@ -98,7 +98,7 @@
 
 单独跑 `--cases interaction` 六次，核对修改、延迟展开与预览。统计 `signals.autoObserved`（默认观察实际交付）、`textVerified`（单步输入读回）、`dynamicAttempted` 与 `dynamicCompleted`（按角色与名称定位的已尝试及完成步骤）、`visualDispatched`（成功派发的点按或拖拽）。最后一项不代表业务成功。每步按 `batchSteps` 另计，点按与拖拽仅单步。报告不含选区、粘贴文本或截图令牌。
 
-本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的清单 v31、baseline-v32 和 form-v7 使用同一提交。D 组和正式基线都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed`、`interaction` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
+本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 使用清单 v31 和 form-v7。`baseline-v32` 对应 `2a8f071`，`candidate-v32` 对应优化提交。每个版本内，正式批次与专项使用同一干净提交。D 组和正式基线都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed`、`interaction` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
 
 ### 盲测反馈的观测指标
 

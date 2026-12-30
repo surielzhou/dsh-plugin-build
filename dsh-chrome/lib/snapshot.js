@@ -152,7 +152,9 @@ function project({ node, parent, depth, groupId, groupRole, rank, activeGroup },
   // the local-observation check and allow a wider read.
   const interactive = INTERACTIVE.has(role) || (!DOCUMENTS.has(role) && !CONTEXT.has(role)
     && !SHELL.has(role) && (props.get('focusable') === true || props.get('editable') != null));
-  if (interactiveOnly && !interactive && !CONTEXT.has(role) && !POPUPS.has(role) && !collapsed && !activeGroup) return;
+  // Chrome often exposes the message only on a text child of an unnamed status.
+  const feedback = (role === 'StaticText' || role === 'statictext') && ['status','alert'].includes(parent?.role?.value);
+  if (interactiveOnly && !feedback && !interactive && !CONTEXT.has(role) && !POPUPS.has(role) && !collapsed && !activeGroup) return;
   const password = role.toLowerCase() === 'password' || node.inputType === 'password'
     || props.get('type') === 'password' || props.get('inputType') === 'password'
     || props.get('protected') === true || props.get('password') === true;

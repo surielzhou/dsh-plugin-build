@@ -4,7 +4,7 @@
 
 ## Baseline 状态
 
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 本轮按 [STATUS 所列候选](../STATUS.md#verification) 使用 [v31 清单](casesets/v31.json)，SHA-256 为 `7775c3d29756b651fcdddb56ec1122fefc94dba32f815dc2346859facbc6948e`。正式批次 baseline-v32 待测，目标 63/63 通过，含 45 个 Agent 会话、168 条 Agent 断言。该批与 [form-v7](FORM-BENCHMARK.md) 使用同一干净提交，分别采集和判定。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 本轮按 [STATUS 所列候选](../STATUS.md#verification) 使用 [v31 清单](casesets/v31.json)，SHA-256 为 `7775c3d29756b651fcdddb56ec1122fefc94dba32f815dc2346859facbc6948e`。`2a8f071` 固定为 `baseline-v32`，延迟优化使用 `candidate-v32`，每边目标 63/63 通过，含 45 个 Agent 会话、168 条 Agent 断言。各版正式批次与本版 [form-v7](FORM-BENCHMARK.md) 使用同一干净提交，分别采集和判定。
 - v31 更新七条 L1，分别为 `l1-act-helpers`、`l1-host-actions`、`l1-presentation-meta`、`l1-decisions`、`l1-eval-trace`、`l1-form-oracle` 和 `l1-form-benchmark`。15 条 Agent 任务保持不变。盲测合成页和人工审批验收独立记录，不能增加正式样本数。
 
 - [#98 第三轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203) 在 `73fe786` 上使用清单 v27 通过 [baseline-v28](reports/baseline-v28.md)（[JSON](reports/baseline-v28.json)）63/63。45 个会话、168 条断言，无缺证或权限违规。正向 21/21，2,651,943 tokens，每次成功 6.33 次调用，E2E p50 6,822 ms、p95 17,602 ms。另见[专项慢调用](experiments/form-v3/README.md)。

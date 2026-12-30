@@ -34,7 +34,8 @@ Blocked by: —
 - `steps` 限 1–12 步、执行最长 30 秒。首写前检查整批参数并绑定当前快照中的原节点。逐步核对归属、授权和节点身份。禁止回车和显式表单提交，同源导航只能放最后。
 - 默认 `observe: diff`。逐步的 `verified`、`skipped` 只说明该步核对时的状态，`completed` 只说明动作已执行。最终结果仍需看页面。出错即停，不回滚、不重放。
 - 单步和批次共用文本读回与选区验证。后续 `click` / `check` 可按唯一角色和名称定位预检时尚未出现的控件。拒绝任意脚本、跨步骤猜测和批内坐标。详见[通用交互取舍](../../../docs/research/chrome-interaction-review.md#通用交互与组件边界)。
-- [隔离 Chrome](../../../test/plan-e2e.mjs) 已通过九步混合操作、四种末步导航及拒绝与中断用例。尚待同一提交的 v31 清单、baseline-v32 和 [form-v7](../../../evals/FORM-BENCHMARK.md) 默认 C/D 与独立 `mixed`、`interaction` 复测。真实采用率、耗时、成本和独立评审尚无结论，票保持开放。
+- #116 和 #113 保留显式等待。已知后续目标时让下一步直接检查文档和定位，普通文本自动观察在核实写入后按页面反馈决定是否补等。按[同接口耗时对照](../../../evals/INTERACTION-BENCHMARK.md#同接口耗时对照)核对完成、错误写入、观察与耗时。
+- [隔离 Chrome](../../../test/plan-e2e.mjs) 已通过九步混合操作、四种末步导航及拒绝与中断用例。尚待同一提交的 v31 清单、candidate-v32 和 [form-v7](../../../evals/FORM-BENCHMARK.md) 默认 C/D 与独立 `mixed`、`interaction` 复测。真实采用率、耗时、成本和独立评审尚无结论，票保持开放。
 
 ### 双勾选试验历史
 

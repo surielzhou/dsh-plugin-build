@@ -487,9 +487,10 @@ async function guards(host, cdp, counts) {
 
 async function verifyLocal(cdp, counts) {
   let oracle;
-  const assets = mode[0] === '--interaction-sample' && (await import('./interaction-sample.mjs')).interactionAsset;
+  const sample = mode[0] === '--interaction-sample' ? await import('./interaction-sample.mjs') : null;
+  const timer = sample?.interactionTimer(cdp);
   const server = createServer((req, res) => {
-    if (assets && assets(req, res)) return;
+    if (sample?.interactionAsset(req, res)) return;
     if (oracle?.handler(req, res)) return;
     if ((batchOnly || planOnly || blindOnly || mode.length) && req.url.split('?')[0] === '/wizard.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
@@ -510,13 +511,13 @@ async function verifyLocal(cdp, counts) {
     assert.fail('Local wizard did not load');
   }
   try {
-    const host = await registerHost(cdp, counts, origin);
+    const host = await registerHost(timer?.cdp ?? cdp, counts, origin);
     if (mode.length) {
       counts.screenshot = 0;
       await open('/wizard.html');
       const [file, method] = extras[mode[0]];
       const test = await import('./' + file + '.mjs');
-      await test[method]({ host, cdp, counts, evaluate, ref, open });
+      await test[method]({ host, cdp, counts, evaluate, ref, open, timer });
       return;
     }
     if (blindOnly) {

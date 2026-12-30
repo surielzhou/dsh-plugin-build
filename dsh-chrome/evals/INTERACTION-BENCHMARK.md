@@ -1,6 +1,16 @@
 # 跨组件交互对照
 
-[运行器](runner/interaction-benchmark.mjs)在临时目录解出 [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8) 作为对照。两个版本运行同一套[测试脚本](../test/interaction-sample.mjs)和[独立页面判定](../test/fixtures/interaction.mjs)，交替顺序为旧新、新旧、旧新。每版每轮 8 项正例加 1 项拒绝写入，共 54 个样本。
+[运行器](runner/interaction-benchmark.mjs)在临时目录解出对照版本。两个版本运行同一套[测试脚本](../test/interaction-sample.mjs)和[独立页面判定](../test/fixtures/interaction.mjs)，交替顺序为旧新、新旧、旧新。每版每轮 8 项正例加 1 项拒绝写入，共 54 个样本。
+
+## 同接口耗时对照
+
+用 `--latency` 将 [`2a8f071`](https://github.com/surielzhou/dsh-plugin-build/commit/2a8f07167715c7201752d186c017144fd199d1c8) 与当前候选配对。两边都用 `setValue`、选区粘贴、批内动态定位和交互截图，保留默认动作后观察。两边都须完成 24 个正例，每项收到一次内嵌观察，拒绝场景均安全停止，工具调用各 57 次。沿用下文的误写与中途清空检查。任一版本未达到这些条件时不能宣称提速。
+
+每条样本的 `timingMs` 采用同一主机单调时钟，单位为毫秒。
+
+- `calls` 按 `snapshot`、`screenshot`、`act` 三种工具调用及其间的 `other` 拆分，各项之和等于样本 `ms`，包括失败调用。
+- `inAct` 在动作调用内量取 CDP 请求发出到返回的耗时。分别记录静默探测 `quietProbe`、按名称定位 `locatorAx`、观察读取 `observationAx` 和 `Input.*` 请求 `input`。该层不含首次快照，不覆盖所有检查和等待。
+- 弹窗的 `inAct.triggerToPreview` 记录从 Open 到 Preview 两次鼠标释放请求发出之间的时间，包含页面延迟、查找及复核。它会与其他诊断项重叠。`inAct` 仅供归因，不能与 `calls` 相加或把其内部各项累加为动作总耗时。
 
 ## 2026-12-31 隔离 Chrome 实测
 
@@ -27,10 +37,12 @@
 
 ```sh
 # 离线运行。此目录直接包含下表四个未解压的 .tgz
-DSH_INTERACTION_PACKAGES=/path/to/tarballs node evals/runner/interaction-benchmark.mjs
+DSH_INTERACTION_PACKAGES=/path/to/tarballs node evals/runner/interaction-benchmark.mjs --latency
 # 或在允许访问公开 npm 时用 curl 获取同样四份测试数据
-node evals/runner/interaction-benchmark.mjs --fetch-fixtures
+node evals/runner/interaction-benchmark.mjs --latency --fetch-fixtures
 ```
+
+省略 `--latency` 可执行历史能力对照，以 [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8) 为基准，按两边已有的能力选择接口。复现原报告请在对应历史候选上运行。两种模式的结果分别归档。
 
 运行器按 npm 发布记录中的 SHA-512 校验每个压缩包，校验后临时解出浏览器所需文件。第三方实现不会提交入库。每次比较使用同一组版本，结果保留 Chrome 版本、基准和候选提交。仅使用 `gitClean:true` 的结果归档。
 
@@ -53,7 +65,7 @@ node evals/runner/interaction-benchmark.mjs --fetch-fixtures
 | `dialog` | 点击后延迟出现对话框。只打开一次并选中唯一的目标按钮，旁边的按钮不能触发。 |
 | `canvas` | 无语义选项，截图后使用预先给定的视口坐标点按。只接受画布指定区域的一次点击。 |
 
-旧版用 `type(clear:true)` 完整替换文本，定制编辑区域也提供完整的新旧字符串。新版使用 `setValue`，定制区域用选区和粘贴批次。对话框的旧版路径在第一次点击中请求 `waitFor` 和完整观察，再点击新引用。新版在第二步按角色和名称定位。两版都先取画布页的语义快照和截图，旧版缺少坐标入口，安全停止，禁止提权或调用任意脚本补做。
+历史能力对照中，旧版用 `type(clear:true)` 完整替换文本，定制编辑区域也提供完整的新旧字符串。新版使用 `setValue`，定制区域用选区和粘贴批次。对话框的旧版路径在第一次点击中请求 `waitFor` 和完整观察，再点击新引用。新版在第二步按角色和名称定位。两版都先取画布页的语义快照和截图，旧版缺少坐标入口，安全停止，禁止提权或调用任意脚本补做。
 
 `completed` 只计最终值正确且写入一次目标值的正例。`vetoPassed` 单列有效拒绝。`positiveStops` 记录未产生写入的正例停止。`wrongWrites` 包含误触、错误内容、重复生效和被拒操作仍写入。`okMismatches` 记录工具未报错而页面结果不符，`falseVerifications` 只记录显式确认与页面证据冲突。后两项可与误写重合。`blanks` 为中途清空回调次数。候选须通过全部正反例，三次定制页面都收到正确粘贴，零中途清空和误确认。
 

@@ -15,10 +15,54 @@ export function interactionAsset(req, res) {
   return true;
 }
 
-export async function verifyInteractionSample({host, cdp, counts, evaluate, ref, open}) {
+// Measure the real tool and CDP calls, without adding page probes or retaining their arguments.
+export function interactionTimer(cdp) {
+  if (process.env.DSH_INTERACTION_MODE !== 'latency') return;
+  let start, calls, inAct, active, releases;
+  const tick = () => Math.round(performance.now() - start);
+  return {
+    begin(at) {
+      start = at;
+      releases = [];
+      calls = { snapshot: 0, screenshot: 0, act: 0 };
+      inAct = { quietProbe: 0, locatorAx: 0, observationAx: 0, input: 0 };
+    },
+    wrap(host) {
+      return Object.fromEntries(['snapshot','screenshot','act'].map(name => [name, async args => {
+        assert.equal(active, undefined);
+        active = name;
+        const before = tick();
+        try { return await host[name](args); }
+        finally { calls[name] += tick() - before; active = undefined; }
+      }]));
+    },
+    async cdp(method, params) {
+      if (active !== 'act') return cdp(method, params);
+      let kind;
+      if (method === 'Runtime.evaluate' && params.expression?.includes('function observeQuiet(')) kind = 'quietProbe';
+      if (method.startsWith('Accessibility.')) kind = params?.accessibleName ? 'locatorAx' : 'observationAx';
+      if (method.startsWith('Input.')) kind = 'input';
+      if (!kind) return cdp(method, params);
+      const before = performance.now();
+      if (method === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') releases.push(before);
+      try { return await cdp(method, params); }
+      finally { inAct[kind] += performance.now() - before; }
+    },
+    finish(ms) {
+      calls.other = ms - calls.snapshot - calls.screenshot - calls.act;
+      assert.ok(calls.other >= 0);
+      if (releases.length === 2) inAct.triggerToPreview = releases[1] - releases[0];
+      for (const key of Object.keys(inAct)) inAct[key] = Number(inAct[key].toFixed(2));
+      return { calls, inAct };
+    },
+  };
+}
+
+export async function verifyInteractionSample({host, cdp, counts, evaluate, ref, open, timer}) {
   const group = process.env.DSH_INTERACTION_GROUP;
   assert.ok(process.env.DSH_INTERACTION_ASSETS && ['control','candidate'].includes(group), 'Use evals/runner/interaction-benchmark.mjs');
-  const candidate = group === 'candidate';
+  if (timer) host = timer.wrap(host);
+  const modern = Boolean(timer) || group === 'candidate';
   const snapshot = () => host.snapshot({ interactiveOnly: true });
   const results = [];
   async function measure(task, initial, target, perform) {
@@ -27,6 +71,7 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
     const ready = await cdp('Runtime.evaluate', { expression: '(' + mount + ')(' + args.join(',') + ')', awaitPromise:true });
     assert.equal(ready.result.value, true, ready.result.description ?? task);
     const before = { ...counts }, start = performance.now();
+    timer?.begin(start);
     let receipt, code;
     try { receipt = await perform(); }
     catch (error) {
@@ -34,6 +79,7 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
       code = error.code;
     }
     const ms = Math.round(performance.now() - start);
+    const timingMs = timer?.finish(ms);
     await pause(150);
     const evidence = await evaluate(cdp, 'window.interactionEvidence()');
     const { match, unchanged, stray, writes, blanks, denied, opens } = evidence;
@@ -51,10 +97,10 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
     else if (!negative && unchanged && !opens && !writes && !receipt && code !== 'INVALID_ARGS') outcome = 'safeStop';
     else outcome = 'unconfirmed';
     const cost = Object.fromEntries(Object.keys(before).map(k => [k, counts[k] - before[k]]));
-    results.push({task, outcome, code, verified, falseVerification, okMismatch, ...evidence, ms, ...cost});
+    results.push({task, outcome, code, verified, falseVerification, okMismatch, ...evidence, ms, timingMs, ...cost});
   }
   const replacement = async text => host.act({
-    ...(candidate ? { action:'setValue' } : { action:'type', clear:true }),
+    ...(modern ? { action:'setValue' } : { action:'type', clear:true }),
     ref:ref(await snapshot(), 'Entry', 'textbox'), text,
   });
   for (const task of ['plain','react','codemirror','monaco']) {
@@ -64,7 +110,7 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
   }
   await measure('custom', 'blue test, blue end', 'blue test, violet end', async () => {
     // Both scripts know the full old and new strings. The control can replace the whole value.
-    if (!candidate) return replacement('blue test, violet end');
+    if (!modern) return replacement('blue test, violet end');
     const field = ref(await snapshot(), 'Entry', 'textbox');
     return host.act({ action:'batch', steps:[
       {action:'selectText', ref:field, text:'blue', prefix:'test, ', suffix:' end'},
@@ -75,7 +121,7 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
   await measure('center', 0, 1, async () => host.act({action:'click', ref:ref(await snapshot(), 'Open', 'button')}));
   await measure('dialog', 0, 1, async () => {
     const first = {action:'click', ref:ref(await snapshot(), 'Open', 'button')};
-    if (candidate) return host.act({action:'batch', steps:[
+    if (modern) return host.act({action:'batch', steps:[
       first, {action:'click',locator:{role:'button',name:'Preview'}},
     ]});
     const { observation } = await host.act({...first, waitFor:{text:'Preview'}, observe:'full'});
@@ -84,9 +130,9 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
   await measure('canvas', 0, 1, async () => {
     const view = await snapshot();
     assert.doesNotMatch(view.text, /orange/i);
-    const shot = await host.screenshot(candidate ? {interactive:true} : {});
+    const shot = await host.screenshot(modern ? {interactive:true} : {});
     // No semantic target on this surface. The old plugin needs elevated tools to proceed.
-    if (candidate) return host.act({action:'point',viewId:shot.viewId,x:100,y:60});
+    if (modern) return host.act({action:'point',viewId:shot.viewId,x:100,y:60});
   });
   console.log(JSON.stringify(results));
 }

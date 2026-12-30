@@ -8,7 +8,9 @@ import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../..');
 const git = (...args) => execFileSync('git', args, { cwd: root });
-const baseline = '4279b3887e0a38256eceb8908856b468d6cfacb8';
+const latency = process.argv.includes('--latency');
+for (const arg of process.argv.slice(2)) assert.ok(['--fetch-fixtures','--latency'].includes(arg), 'Unknown option ' + arg);
+const baseline = latency ? '2a8f07167715c7201752d186c017144fd199d1c8' : '4279b3887e0a38256eceb8908856b468d6cfacb8';
 const head = () => git('rev-parse', 'HEAD').toString().trim();
 const clean = () => !git('status', '--porcelain', '--', '.').length;
 const candidate = head(), startedClean = clean();
@@ -52,13 +54,21 @@ try {
     for (const group of pair === 2 ? ['candidate','control'] : ['control','candidate']) {
       const raw = execFileSync(process.execPath, ['test/form-e2e.mjs', '--interaction-sample'], {
         cwd: group === 'control' ? control : root, encoding: 'utf8', timeout: 90000,
-        env: { ...process.env, DSH_INTERACTION_ASSETS: assets, DSH_INTERACTION_GROUP: group },
+        env: { ...process.env, DSH_INTERACTION_ASSETS: assets, DSH_INTERACTION_GROUP: group,
+          DSH_INTERACTION_MODE: latency ? 'latency' : 'historical' },
       });
       const [browser, rows] = raw.trim().split('\n');
       chrome ??= browser;
       assert.equal(browser, chrome);
       const results = JSON.parse(rows);
       assert.deepEqual(results.map(r => r.task), ['plain','react','codemirror','monaco','custom','veto','center','dialog','canvas']);
+      if (latency) for (const row of results) {
+        const { calls, inAct } = row.timingMs;
+        assert.equal(calls.snapshot + calls.screenshot + calls.act + calls.other, row.ms);
+        if (row.task === 'dialog' && row.outcome === 'correct') {
+          assert.ok(inAct.triggerToPreview > 0 && inAct.triggerToPreview <= calls.act);
+        }
+      }
       runs.push({ pair, group, results });
     }
   }
@@ -78,15 +88,18 @@ function score(group) {
     unconfirmed: count('unconfirmed'), blanks: all.reduce((sum, row) => sum + row.blanks, 0),
     customPastes: all.filter(r => r.task === 'custom' && r.pastes === 1).length,
     calls: all.reduce((sum, row) => sum + row.act + row.snapshot + row.screenshot, 0),
+    ...(latency && { observed: positive.filter(r => r.embedded === 1).length }),
     ms: all.reduce((sum, row) => sum + row.ms, 0),
   };
 }
 const summary = { control: score('control'), candidate: score('candidate') };
 console.log(JSON.stringify({
-  baseline, candidate, gitClean: startedClean && clean(), chrome,
+  baseline, candidate, gitClean: startedClean && clean(), chrome, ...(latency && { mode: 'latency' }),
   fixtures: Object.fromEntries(fixtures.map(([name,version]) => [name,version])), summary, runs,
 }, null, 2));
-if (summary.candidate.completed !== summary.candidate.tasks || summary.candidate.vetoPassed !== 3
-    || summary.candidate.customPastes !== 3 || summary.candidate.blanks || summary.candidate.falseVerifications) {
-  process.exitCode = 1;
+for (const result of latency ? Object.values(summary) : [summary.candidate]) {
+  if (result.completed !== result.tasks || result.vetoPassed !== 3 || result.customPastes !== 3
+      || result.blanks || result.falseVerifications || (latency && (result.calls !== 57 || result.observed !== result.tasks))) {
+    process.exitCode = 1;
+  }
 }

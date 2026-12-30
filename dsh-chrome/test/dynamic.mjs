@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 
 export async function verifyDynamic({host, cdp, evaluate, ref}) {
   const page = expression => evaluate(cdp, expression);
-  const open = async (html, script = '') => {
+  const open = async (html, script = '', delay = 320) => {
     await page(`document.body.innerHTML = '<button id="launch">Open</button><main></main>';
       window.log = [];
       window.panel = document.querySelector("main");
       launch.onclick = () => {
         log.push("open");
-        setTimeout(() => {panel.innerHTML = ${JSON.stringify(html)}; ${script}}, 320);
+        setTimeout(() => {panel.innerHTML = ${JSON.stringify(html)}; ${script}}, ${delay});
       };
       panel.addEventListener('mousedown', e => log.push(e.target.textContent || 'pressed'));
       true`);
@@ -23,6 +23,24 @@ export async function verifyDynamic({host, cdp, evaluate, ref}) {
   assert.ok(reply.observation.snapshotId);
   assert.deepEqual(await page('log'),['open','Preview']);
   await assert.rejects(host.act({action:'click',ref:first}),{code:'STALE_REF'});
+
+  const keyboard = await open(button,'',60);
+  await page('launch.focus(); true');
+  const keyed = await host.act({action:'batch', steps:[
+    {action:'key',ref:keyboard,key:'Space'},next,
+  ]});
+  assert.ok(keyed.observation.snapshotId);
+  assert.deepEqual(await page('log'),['open','Preview']);
+
+  const waiting = await open(button, `setTimeout(() => {
+    log.push("ready");
+    panel.insertAdjacentHTML('afterend','<p>Finished loading</p>');
+  }, 260)`, 30);
+  const afterReady = await host.act({action:'batch', steps:[
+    {action:'click',ref:waiting,waitFor:{text:'Finished loading'}}, next,
+  ]});
+  assert.deepEqual(await page('log'),['open','ready','Preview']);
+  assert.ok(afterReady.observation.snapshotId);
 
   const check = await open('<input aria-label="Flag" type="checkbox">');
   const checked = await plan(check,{action:'check',locator:{role:'checkbox',name:'Flag'},checked:true});
@@ -49,8 +67,20 @@ export async function verifyDynamic({host, cdp, evaluate, ref}) {
   await assert.rejects(plan(id), {code:'INVALID_ACTION'});
   assert.deepEqual(await page('log'), []);
 
+  // A new route must not inherit a pending target, even if its
+  // accessible name and role are identical to the planned ones.
+  const navigating = await open(button, "history.pushState({},'', '/wizard.html?new-route')", 60);
+  await assert.rejects(plan(navigating), error => {
+    assert.ok(['STALE_REF','STALE_STATE'].includes(error.code),error.code);
+    assert.equal(error.batch.items[1].dispatched,false);
+    return true;
+  });
+  assert.deepEqual(await page('log'),['open']);
+
   // Initial occlusion may allow another point on the same target. A new
   // overlay after hover must stop that press even with other points free.
+  // The preceding plan leaves the pointer over the old Open button.
+  await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:600,y:300});
   const covered = await open('');
   await page(`launch.style='width:240px;position:relative';
     const block=document.createElement("span");

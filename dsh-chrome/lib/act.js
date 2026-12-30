@@ -511,7 +511,7 @@ export async function runChromeAct(options, page) {
     const mask = modifierMask(normalizeModifiers(args.modifiers));
     const before = await rootFrame(call);
     await clickElement(pointer, objectId, { button, clickCount, mask, verify: options.verifyStep });
-    if (args.waitFor) return finish({ button, clickCount }, before);
+    if (args.waitFor || options.nextLocator) return finish({ button, clickCount }, before);
     const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, button, clickCount, url: state?.url, title: state?.title };
   }
@@ -663,7 +663,7 @@ export async function runChromeAct(options, page) {
     const before = await currentPage();
     await options.verifyStep?.();
     await sendKey(options.verifyStep ? refCall : call, release, descriptor, onDispatch);
-    if (args.waitFor) return finish({ key: descriptor.key }, before);
+    if (args.waitFor || options.nextLocator) return finish({ key: descriptor.key }, before);
     const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, key: descriptor.key, url: state?.url, title: state?.title };
   }
@@ -851,7 +851,10 @@ async function runPlan(options, page) {
         // is expected during the subsequent read-only load wait.
         const navigate = (method, ...args) => ['Page.navigate','Page.navigateToHistoryEntry','Page.reload'].includes(method)
           ? call(method, ...args) : page.call(method, ...args);
-        await runChromeAct({ ...options, refs, action, args: step, onDispatch, verifyStep, verifyField: read, signal, history },
+        // The next locator already polls in the pinned document. Do not
+        // sleep for navigation before looking for that explicit condition.
+        await runChromeAct({ ...options, refs, action, args: step, onDispatch, verifyStep, verifyField: read,
+          signal, history, nextLocator: steps[i + 1]?.locator },
           { ...page, call: navigate, refCall: call });
         if (action === 'select' && !(await read()).matched) changed();
       }

@@ -134,7 +134,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   let settle;
   if (baseline?.settle) {
     settle = await settleSpa({binding, tabId, url: first.tab.url, signal, timeoutMs: settings.actionTimeoutMs,
-      dispatchedAt: baseline.dispatchedAt});
+      dispatchedAt: baseline.dispatchedAt, verifiedEdit: !!prior?.verifiedEdit});
     checked();
     verified = await verify(frame);
     guardDocument();

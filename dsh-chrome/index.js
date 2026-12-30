@@ -1791,6 +1791,7 @@ export function apply(ctx, config) {
                 return page;
               },
             });
+            baseline.verifiedEdit = autoObserve && textActions.has(action) && result.verified && !args.pressEnter && !result.editor;
             let observation;
             try {
               observation = await read(baseline);

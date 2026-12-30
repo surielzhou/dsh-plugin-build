@@ -6,6 +6,12 @@
 
 当前候选默认启用 `chrome_act` 的 `batch`。双勾选保留 `targets`，混合操作用 `steps`。隔离 Chrome 已验证执行路径。真实模型能否自然采用、减少往返和降低成本，仍需同一提交的开关对照。
 
+### #116、#113 的等待优化
+
+1. 已知下一步需要新目标时，点击或按键后的第一项检查是原文档和目标是否仍满足条件。无需在定位前固定等 250 ms。仍按角色与完整名称匹配，2.5 秒内出现唯一目标才继续，悬停后和按下前核对身份、遮挡与授权。若指定 `waitFor`，先满足它。末步和缺少明确目标的路径保留导航检测。
+2. 单步输入保留 250 ms 导航与异步回滚检查。默认观察在同文档、已核实、焦点是普通文本框、没有异步信号时省去额外静默等待。显式观察、回车、虚拟编辑器和带反馈的页面保留原窗口。等待不能保证捕获无标识的未来更新，已知业务条件必须显式声明。
+3. [同接口对照](../../evals/INTERACTION-BENCHMARK.md#同接口耗时对照)固定 `2a8f071` 为对照，比较同一路径的调用、预览延迟、观察和总耗时。每版 24 个正例、3 个安全拒绝，零误写、零中途清空。真实模型沿用清单 v31、form-v7，`baseline-v32` 和 `candidate-v32` 分开采集。
+
 ## 1. 从哪里开始
 
 | 证据 | 已知事实 | 对开发顺序的影响 |
@@ -20,7 +26,7 @@
 
 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的[第三轮真实专项](../../evals/experiments/form-v3/README.md)完成 36/36，双勾选 2/4/2 轮。其中两次自然采用批量，另一次走单步。原定 form-v4 的分组提示和只读恢复随本轮一起复测。
 
-`node test/form-e2e.mjs --plan` 已在隔离 Chrome 通过九步混合操作、四种末步导航及拒绝与中断用例。待 dsh 核对干净候选及实际加载版本，按清单 v31 跑 smoke-v31、baseline-v32 和 [form-v7](../../evals/FORM-BENCHMARK.md)，再结合 Gemini 独立评审决定是否合入。
+`node test/form-e2e.mjs --plan` 已在隔离 Chrome 通过九步混合操作、四种末步导航及拒绝与中断用例。待 dsh 核对干净候选及实际加载版本，按清单 v31 跑 smoke-v31-perf、candidate-v32 和 [form-v7](../../evals/FORM-BENCHMARK.md)，再结合 Gemini 独立评审决定是否合入。
 
 ### 原始分期与估算（2026-12-29）
 

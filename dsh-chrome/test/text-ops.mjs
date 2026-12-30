@@ -21,6 +21,31 @@ export async function verifyTextOps({ host, cdp, evaluate, ref }) {
     })()`);
   }
   const state = () => page('[field.value ?? field.textContent, guard.value, effects]');
+
+  // A quiet field still returns a fresh view. Never trim the value check
+  // or the feedback window when the page advertises asynchronous updates.
+  await mount('<input value="old">');
+  const changed = await act('setValue', {text:'new'});
+  assert.ok(changed.autoObserved && changed.verified && changed.observation.snapshotId);
+  assert.equal(changed.observation.settleState, 'quiet');
+  ref(changed.observation, 'Draft', 'textbox');
+  assert.deepEqual(await state(), ['new','untouched',['input']]);
+  await mount(undefined, 'field.oninput = () => setTimeout(() => field.value = "reset", 150)');
+  await assert.rejects(act('setValue', {text:'new'}), {code:'ACTION_FAILED'});
+  assert.deepEqual(await state(), ['reset','untouched',['input']]);
+  await mount(undefined, `const feedback = document.createElement('p');
+    feedback.role = 'status';
+    main.append(feedback);
+    field.oninput = () => setTimeout(() => feedback.textContent = 'Draft accepted', 280);`);
+  const late = await act('setValue', {text:'new'});
+  assert.ok(late.autoObserved && late.verified);
+  assert.match(late.observation.text,/Draft accepted/);
+  await mount(undefined, `field.oninput = () => setTimeout(() => {
+    main.insertAdjacentHTML('beforeend','<button>Review draft</button>');
+  }, 370);`);
+  const explicit = await act('setValue',{text:'new', waitFor:{text:'Review draft'}});
+  assert.ok(explicit.settled && explicit.verified && explicit.observation.snapshotId);
+  assert.equal(explicit.observation.settleState,undefined);
   await mount();
   await assert.rejects(act('paste', { text: 'do not write' }), { code: 'INVALID_ACTION' });
   await assert.rejects(act('selectText', { text: 'red' }), { code: 'INVALID_ACTION' });
