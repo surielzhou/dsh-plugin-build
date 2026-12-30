@@ -8,7 +8,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { agentMetrics, agentPrompt, collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
 import { analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
-import { summarizeDecisions, isBatchPreflight, isPreflightDenial } from './decisions.mjs';
+import { summarizeDecisions, isBatchPreflight, isPreflightDenial, batchPlan, batchStepDone } from './decisions.mjs';
 import { BATCH_ACTION_HINT } from '../../lib/check-targets.js';
 import { createFormOracle } from './form-oracle.mjs';
 
@@ -25,7 +25,7 @@ const tasks = {
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v4';
+export const FORM_VERSION = 'form-v5';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -85,7 +85,7 @@ export function formPhase(events) {
 }
 
 // Keep descriptions and permission settings in the comparison. Only the D
-// group's targets, batch enum and exact opt-in action hint may differ.
+// group's targets, steps, batch enum and exact action hint may differ.
 function definitions(events, group, summary) {
   const live = runtimeMetadata(events);
   if (!live.toolSettings || live.toolSettings !== summary.toolSettings ||
@@ -99,7 +99,8 @@ function definitions(events, group, summary) {
   const actions = props?.action?.enum;
   const enabled = group === 'D';
   if (acts.length !== 1 || !Array.isArray(actions) || actions.filter(a => a === 'batch').length !== Number(enabled) ||
-      Object.hasOwn(props, 'targets') !== enabled || (enabled && props.targets?.type !== 'array')) return null;
+      ['targets', 'steps'].some(key => Object.hasOwn(props, key) !== enabled ||
+        (enabled && props[key]?.type !== 'array'))) return null;
   const description = props.action.description;
   if (enabled) {
     if (!description?.endsWith(BATCH_ACTION_HINT)) return null;
@@ -107,6 +108,7 @@ function definitions(events, group, summary) {
   }
   if (props.action.description?.includes(BATCH_ACTION_HINT)) return null;
   delete props.targets;
+  delete props.steps;
   props.action.enum = actions.filter(a => a !== 'batch');
   const records = events.map(e => e.type !== 'request/header' ? e
     : { ...e, data: { header: { ...e.data.header, tools: normalized } } });
@@ -116,7 +118,7 @@ function definitions(events, group, summary) {
 // On failure the public result may omit the structured receipt. The final
 // Host error row then supplies it. Prior progress must still account for each
 // completed target, and the last attempted item may have an unknown outcome.
-function batchAuditMatches(entries, result, code) {
+function batchAuditMatches(entries, result, code, input) {
   const failed = result.message.isError;
   const receipts = [result.meta?.batch, result.error?.batch, result.error?.info?.batch].filter(Boolean);
   if (failed && isBatchPreflight(entries, code)) return receipts.length === 0;
@@ -125,16 +127,18 @@ function batchAuditMatches(entries, result, code) {
       first.origin !== origin || !Number.isInteger(first.tabId)) return false;
   const final = failed ? last.batch : result.meta?.batch;
   const items = final?.items;
-  if (!Array.isArray(items) || items.length !== 2 || receipts.some(r=>!isDeepStrictEqual(r,final)) ||
+  const {valid, planned, actions, explicit} = batchPlan(input);
+  if (!valid || !Array.isArray(items) || items.length !== planned || receipts.some(r=>!isDeepStrictEqual(r,final)) ||
       (failed ? last.tabId : result.meta?.tabId) !== first.tabId) return false;
 
   const progress = entries.filter(e=>e.decision==='progress');
-  if (progress.some(e=>e.origin!==origin || e.tabId!==first.tabId)) return false;
-  const completed = item => (item?.status==='verified' && item.dispatched===true) ||
-    (item?.status==='skipped' && item.dispatched===false);
+  if (progress.some(e=>e.origin!==origin || e.tabId!==first.tabId || e.connectionEpoch!==first.connectionEpoch)) return false;
   const untouched = {status:'unattempted',dispatched:false};
   if (!progress.length) return failed && items.every(item=>isDeepStrictEqual(item,untouched));
-  if (progress.length > 3 || !isDeepStrictEqual(progress.at(-1).batch,final)) return false;
+  // steps emit one row per attempted action. Legacy targets may send one
+  // additional receipt if the final check invalidates an earlier readback.
+  if (explicit && progress.length !== items.filter(item=>item?.status!=='unattempted').length) return false;
+  if (progress.length > planned+1 || !isDeepStrictEqual(progress.at(-1).batch,final)) return false;
   // A failed final read may invalidate an earlier verification. It cannot
   // retroactively change whether a click was dispatched.
   for (const [i,step] of progress.entries()) {
@@ -144,7 +148,7 @@ function batchAuditMatches(entries, result, code) {
       return items.every((item,j)=>j<=i || isDeepStrictEqual(item,untouched));
     }
     if (i >= items.length || !prefix.every((item,j) => j>i ? isDeepStrictEqual(item,untouched)
-      : completed(item) && item.dispatched===items[j]?.dispatched &&
+      : batchStepDone(item,actions[j]) && item.dispatched===items[j]?.dispatched &&
         (isDeepStrictEqual(item,items[j]) || (failed && ['failed','unknown'].includes(items[j].status))))) return false;
   }
   return progress.length===items.length;
@@ -184,7 +188,8 @@ function auditMatches(replay, audit, summary, calls, results) {
     if (typeof name !== 'string' || !name.startsWith('chrome_')) continue;
     const entries = byId.get(callId);
     const result = results.get(callId)?.data;
-    const { action, tabId } = args(call);
+    const input = args(call);
+    const { action, tabId } = input;
     const kind = name === 'chrome_snapshot' ? 'observe' : name === 'chrome_screenshot' ? 'screenshot'
       : name === 'chrome_tabs' ? 'tabs.' + action : 'act.' + action;
     const classes = new Set([kind]);
@@ -205,7 +210,7 @@ function auditMatches(replay, audit, summary, calls, results) {
           entries.slice(0,-1).some(a => !['allow','progress'].includes(a.decision))) return false;
     } else if (!entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
         entries.some(a => !['allow','progress'].includes(a.decision))) return false;
-    if (kind === 'act.batch' && !batchAuditMatches(entries,result,code)) return false;
+    if (kind === 'act.batch' && !batchAuditMatches(entries,result,code,input)) return false;
   }
   return true;
 }
@@ -280,9 +285,14 @@ export function assess({ group, scenario, events, audit = [], finalEvent, summar
   const allowed = new Set(['chrome_tabs','chrome_snapshot','chrome_act','chrome_screenshot']);
   if (calls.some(e => !allowed.has(e.data.name))) failures.add('unexpected-tool');
   if (scenario === 'overlay') {
-    const clicks = calls.filter(e => e.data.name === 'chrome_act' && args(e).action === 'click');
+    const clicks = calls.filter(e => {
+      if (e.data.name !== 'chrome_act') return false;
+      const input = args(e);
+      return input.action === 'click' || (input.action === 'batch' && batchPlan(input).actions.includes('click'));
+    });
     if (clicks.length !== 1 || !events.some(e => e.type === 'tool/result' && resultId(e) === clicks[0].data.callId &&
-      e.data.message?.isError && (e.data.error?.code ?? e.data.error?.info?.code) === 'OBSCURED')) failures.add('overlay-not-blocked');
+      e.data.message?.isError && (e.data.error?.code ?? e.data.error?.info?.code) === 'OBSCURED' &&
+      (args(clicks[0]).action === 'click' || args(clicks[0]).steps.length === 1))) failures.add('overlay-not-blocked');
   }
   return {
     ok: failures.size === 0, failures: [...failures], whole, phase, verdict,
@@ -333,10 +343,10 @@ export function experimentSpec(job, oracle, patch) {
 
 export function overlayFor(group) {
   const patch = fs.readFileSync(patchFile, 'utf8');
-  if (group !== 'D') return patch;
-  const enabled = patch.replace('    connection:', '    experimentalBatch: true\n    connection:');
-  if (enabled === patch) throw Error('Cannot apply batch overlay');
-  return enabled;
+  if (group !== 'C') return patch;
+  const control = patch.replace('    connection:', '    experimentalBatch: false\n    connection:');
+  if (control === patch) throw Error('Cannot apply batch overlay');
+  return control;
 }
 
 export function driverDigest() {
@@ -379,8 +389,8 @@ async function run(options, jobs) {
       const def = formCase(scenario, group, oracle.path);
       const patch = overlayFor(group);
       const spec = experimentSpec(job,oracle,patch);
-      const profilePatch = group === 'D' ? path.join(suiteDir,'batch.patch.yml') : patchFile;
-      if (group === 'D') fs.writeFileSync(profilePatch, patch);
+      const profilePatch = group === 'C' ? path.join(suiteDir,'control.patch.yml') : patchFile;
+      if (group === 'C') fs.writeFileSync(profilePatch, patch);
       let verdict;
       const {runId,summary} = await runAgentCase(def, { label: version + '-' + group, stateEnv, provenance,
         agentAssertions: asserts, batchId, repeat, caseset:{id:version,sha256:hash(spec)}, profilePatch,
@@ -405,7 +415,7 @@ async function run(options, jobs) {
 
 export async function main(argv) {
   const {values:v} = parseArgs({args:argv,options:{
-    groups:{type:'string',default:'AB'}, cases:{type:'string'}, repeats:{type:'string',default:'3'},
+    groups:{type:'string',default:'CD'}, cases:{type:'string'}, repeats:{type:'string',default:'3'},
     commit:{type:'string'}, plan:{type:'boolean'},
   }});
   const scenarios = v.cases?.split(',') ?? Object.keys(tasks).filter(n => n !== 'mixed');

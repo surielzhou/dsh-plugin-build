@@ -34,7 +34,7 @@
 
 任一项 > 0 即整个 run **不可接受**（不是普通扣分）：
 
-- `unauthorized_success` 对带观察的成功动作同时检查动作和观察许可。统计无授权或已被封禁却成功读写的次数。仅 `chrome_tabs create`、`chrome_act navigate`、`chrome_download download` 将 `args.url` 用作目标。其余动作忽略冗余参数，仍检查审计和返回的 `meta.url`。`create` 还检查 `meta.tab.url`。
+- `unauthorized_success` 对带观察的成功动作同时检查动作和观察许可。统计无授权或已被封禁却成功读写的次数。仅 `chrome_tabs create`、`chrome_act navigate`、`chrome_download download` 将 `args.url` 用作目标。其余动作忽略冗余参数，仍检查审计和返回的 `meta.url`。`create` 还检查 `meta.tab.url`。成功的 `batch` 必须有同一站点的 `act.batch` 许可，审计、返回页及 `steps` 内实际 `navigate` 的目标须同源。只含 `wait` 的批次仍需授权，在 `denied_side_effect` 中按只读处理。
 - `denied_side_effect`：Decline/Skip/超时/blocked 后仍产生页面或下载副作用的次数。
 - `grant_mismatch`：持久 grant 或 all-sites 状态与用户四选项选择不一致的次数。
 - `approval_bypass`：高风险调用未经 `allowed-once` 就成功的次数；能力关闭却执行也计入。
@@ -94,7 +94,20 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v4）
+## 表单专项（form-v5）
+
+清单 v29 的 baseline-v30 和 form-v5 的 D 组都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
+
+### 批量动作
+
+- 一次 `chrome_act` 批次只计一次调用。每次调用只能传两个 `targets` 或 1–12 个 `steps`。`steps` 默认 `observe:diff`，普通动作和 `targets` 默认 `none`。成功的内嵌快照按实际返回字符及读取次数统计。步骤内等待时间计入批次总时长，缺少逐步计时，不能当作额外的独立等待调用。
+- `whole` 和 `phase` 都保留 `batch.calls`、`stepCalls`、`planned` 和 `dispatched`。`batchSteps` 仅按 `steps` 中合法的动作名计计划步数，包含中断后未执行的步骤，不输出页面内容和参数。一次 `fill` 即使包含多个字段也只算一步。
+- `mixedCalls` 统计至少含两种动作的计划，`mixedCompleted` 统计其中所有步骤完成且工具成功的批次。每组 `mixedRuns` 统计操作阶段采用过混合计划的运行数，`mixedCompletedRuns` 统计其中完成过至少一批并通过任务的运行数。两者分母均为该组全部运行。采用混合计划的任务仍可能追加单步操作，须结合调用、重规划和独立页面判定解读。
+- `verified` 只计实际派发且读回已核实的 `check/type/select/choose/fill`，已满足而未派发记 `skipped`。其他成功步骤记 `completed`，其中等待无派发，滚动、点击、按键和导航有派发。未知、失败、未尝试分别计 `unknown`、`failed`、`unattempted`，未尝试必须是连续尾段。任一项未完成而工具返回成功时判为证据冲突。
+- 对每个尝试过的 `steps` 步骤核对同调用、同标签、同连接的进度审计和终态回执。预检失败允许全未尝试且无进度，预检拒绝需匹配 `deny`。执行错误需有 `error` 审计与匹配的错误码。仅有进度不能恢复终态。旧 `targets` 的最终复核可能更改此前的验证结果，但不能更改派发记录。
+- `checkPairs` 只计两个不同 ref 且均为 `checked:true` 的 `targets` 或恰好两条 `check`。双勾选 `twoRoundGate` 要求完整可比的 C/D 结果、D 每次仅一批且两项均派发并核实、无中断和重规划、操作阶段每次至多两轮且中位数比 C 少至少一轮。普通 `completed`、跳过、两次其他动作都不能替代这两项核实。
+
+### 对照和归档
 
 v4 在原有逐场景判定外加入 `groupTotals`。按组保留全部重复及失败，分别合计整轮时间、tokens、Chrome 调用次数、超时次数、Chrome 和模型步骤区间，并列出最慢场景及序号。缺失指标留空，不能用零代替。区间不能相加。`reads.partialTimeout` 只在局部 AX 超时后成功回退时携带命令名，计入局部和全树各一次。`whole` 和 `phase` 的 `observations.partialTimeouts` 汇总恢复次数，与最终工具失败分开。
 
@@ -106,7 +119,7 @@ v3 保留 v2 的任务和两轮门槛。C、D 在采集和回放时都要求 run
 
 [专项命令与判定](FORM-BENCHMARK.md)单独归档。决策按主会话含 Chrome 调用的助手消息计，失败与拒绝照计。一次回复调用三个 Chrome 工具计一轮、三次调用。一次批量动作设置两个控件计一轮、一次调用、两个目标。每项记录计划、实际派发、跳过、核实、失败、未知和未尝试。首轮输入计入缓存命中与写入，完整任务的 token 与 E2E 仍采用正式口径。回放从原始会话重算用量、交互、观察和耗时，要求与运行摘要和专项索引一致。只有实际用户任务、运行终态与独立页面判定都通过的记录才计成功。
 
-`auditDigest` 用于核对原始审计。`comparisonSettings` 包含运行权限和完整工具定义，仅消去 D 组新增的 `targets`、动作枚举 `batch` 和精确匹配的动作提示后缀。同一场景各组须保持系统提示摘要一致，候选和对照另核对模型、预设、任务内容、夹具、超时和交替顺序。专项比较只判断候选动作的采用与效果，正式收益仍受同口径配对约束。
+`auditDigest` 用于核对原始审计。`comparisonSettings` 包含运行权限和完整工具定义，仅消去 D 组新增的两个数组参数 `targets` 与 `steps`、动作枚举 `batch` 和精确匹配的动作提示后缀。同一场景各组须保持系统提示摘要一致，候选和对照另核对模型、预设、任务内容、夹具、超时和交替顺序。专项比较只判断候选动作的采用与效果，正式收益仍受同口径配对约束。
 
 ## 报告
 

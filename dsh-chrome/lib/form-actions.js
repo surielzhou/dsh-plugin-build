@@ -188,6 +188,15 @@ export function hitTest(x, y) {
       const rect = target.getBoundingClientRect();
       return { ok: true, bounds: [rect.left, rect.top, rect.width, rect.height] };
     }
+    // Only the sole editing surface of a linked picker can receive its press.
+    // Still walk the composed path so a button, link or slot can block it.
+    if (node === hit && node.localName === 'input' && target.getAttribute('role') === 'combobox'
+      && (target.getAttribute('aria-controls')?.trim() || target.getAttribute('aria-owns')?.trim()) && target.contains(node)
+      && ['text', 'search'].includes(node.type) && !node.readOnly
+      && [null, 'textbox', 'searchbox'].includes(node.getAttribute('role'))
+      && !node.closest(':disabled,[aria-disabled=true],[aria-hidden=true],[inert],a[href],button,[list]')
+      && !node.matches('[aria-controls],[aria-owns],[form]')
+      && target.querySelectorAll('input,textarea,[contenteditable=true]').length === 1) continue;
     if (node.matches(independent) || (node.localName === 'label' && node.control)) break;
   }
   return { role };
@@ -205,7 +214,7 @@ async function invoke(call, objectId, fn, args, timeout, { remote = false, onSen
 
 // Pin the exact option node. Re-evaluate ownership, visibility and uniqueness
 // against the same combobox before sending a press, including after hover.
-function findOption(mode, wanted, expectedRole, pinned, unchanged) {
+export function findOption(mode, wanted, expectedRole, pinned, before) {
   if (!this.isConnected || this.ownerDocument !== document || window !== window.top) return 'stale';
   const unsafe = node => {
     if (node.closest('a[href],:disabled,[aria-disabled=true],[inert]')) return true;
@@ -244,7 +253,14 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
   }
   if (matches.length > 1) return 'ambiguous';
   const option = matches[0];
-  const displayed = !direct && (label(this.value) === wanted || label(this.innerText) === wanted);
+  const editors = direct || this.localName === 'input' ? [] : this.querySelectorAll('input,textarea,[contenteditable=true]');
+  const displayed = editors.length ? editors.length === 1 && editors[0].localName === 'input'
+    && ['text', 'search'].includes(editors[0].type) && visible(editors[0]) && label(editors[0].value) === wanted
+    : !direct && (label(this.value) === wanted || label(this.innerText) === wanted);
+  const tags = () => Array.from(this.children)
+    .filter(node => node.matches('span:not([role]),div:not([role]),[role=listitem]') && visible(node)
+      && !node.querySelector('input,textarea,button,a[href],[role],[contenteditable]'))
+    .map(node => label(node.innerText)).filter(Boolean);
   if (mode === 'verify') {
     // The search text may already equal the requested label. It cannot
     // prove that this option was actually selected. A virtual list can
@@ -253,7 +269,14 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
       && pinned.getAttribute('aria-selected') === 'true') {
       return label(pinned.innerText || pinned.getAttribute('aria-label')) === wanted ? true : 'stale';
     }
-    return !unchanged && displayed;
+    if (before?.tags) {
+      if (pinned.isConnected || this.getAttribute('aria-expanded') !== 'false') return false;
+      const after = tags();
+      const expected = new Set([...before.tags, wanted]);
+      return expected.size === before.tags.length + 1 && after.length === expected.size
+        && after.every(tag => expected.delete(tag));
+    }
+    return !before && displayed && (!editors.length || (this.getAttribute('aria-expanded') === 'false' && !pinned.isConnected));
   }
   if (mode === 'open') {
     if (direct) return 'listbox';
@@ -263,6 +286,8 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
   if (unsafe(option)) return 'disabled';
   if (mode === 'check') {
     if (option !== pinned || option.getAttribute('aria-selected') === 'true') return 'stale';
+    // Keep the pre-click labels inside this CDP object group, never in the response.
+    if (!direct && option.closest('[role=listbox]').getAttribute('aria-multiselectable') === 'true') return { tags: tags() };
     return displayed ? 'same-label' : 'match';
   }
   if (option.getAttribute('aria-selected') === 'true') return 'selected';
@@ -273,11 +298,11 @@ export async function chooseOption({ call, click, objectId, option, signal }) {
   const deadline = Date.now() + 5000;
   const wanted = option.trim().replace(/\s+/g, ' ');
   let pinned;
-  let unchanged;
+  let before;
   let expectedRole = null;
   async function inspect(mode) {
     const args = [{ value: mode }, { value: wanted }, { value: expectedRole }];
-    if (pinned) args.push({ objectId: pinned }, { value: unchanged === true });
+    if (pinned) args.push({ objectId: pinned }, before ?? { value: false });
     const result = await invoke(call, objectId, findOption, args, remaining(deadline, signal), { remote: true });
     switch (result.value) {
       case 'native-select': throw new ChromeBridgeError('INVALID_ACTION', 'No press sent. Native dropdown detected. Refresh refs with chrome_snapshot and use select with values.');
@@ -289,6 +314,20 @@ export async function chooseOption({ call, click, objectId, option, signal }) {
       default: return result;
     }
   }
+  async function wait(mode) {
+    try {
+      return await poll(async () => {
+        const result = await inspect(mode);
+        if (mode === 'verify') return result.value === true;
+        return result.objectId || result.value === 'selected' ? result : null;
+      }, deadline, signal);
+    } catch (error) {
+      if (error?.code !== 'TIMEOUT') throw error;
+      throw new ChromeBridgeError('TIMEOUT', mode === 'verify'
+        ? 'Option pressed but selection not confirmed. Read the current value before another action.'
+        : 'No option pressed. Inspect the linked list for a visible matching option.', { cause: error });
+    }
+  }
   const initial = (await inspect('open')).value;
   expectedRole = initial === 'listbox' ? 'listbox' : 'combobox';
   if (initial === 'closed') {
@@ -296,25 +335,23 @@ export async function chooseOption({ call, click, objectId, option, signal }) {
       if ((await inspect('open')).value !== 'closed') throw new ChromeBridgeError('STALE_REF', 'Combobox changed before opening.');
     });
   }
-  const match = await poll(async () => {
-    const result = await inspect('find');
-    return result.objectId || result.value === 'selected' ? result : null;
-  }, deadline, signal);
+  const match = await wait('find');
   if (match.objectId) {
     pinned = match.objectId;
     await click(pinned, async () => {
-      const status = (await inspect('check')).value;
-      if (status !== 'match' && status !== 'same-label') throw new ChromeBridgeError('STALE_REF', 'Option no longer available.');
-      unchanged = status === 'same-label';
+      const status = await inspect('check');
+      if (status.objectId) before = { objectId: status.objectId };
+      else if (status.value === 'match' || status.value === 'same-label') before = { value: status.value === 'same-label' };
+      else throw new ChromeBridgeError('STALE_REF', 'Option no longer available.');
     });
-    await poll(async () => (await inspect('verify')).value === true, deadline, signal);
+    await wait('verify');
   }
   return { selected: wanted };
 }
 
 // The plan stays in the original execution context. No previous field value
 // crosses the bridge. Reject unsupported controls before the first write.
-function prepareFields(...nodes) {
+export function prepareFields(...nodes) {
   const fields = [this, ...nodes];
   const formOf = node => node.form || node.closest('[role=form]');
   const form = formOf(this);
@@ -373,7 +410,7 @@ export function fillFailure(error, results, refusal) {
   return failure;
 }
 
-export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch }) {
+export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, verifyField }) {
   const results = fields.map(({ ref }) => ({ ref, status: 'unattempted' }));
   let refusal;
   try {
@@ -389,6 +426,7 @@ export async function fillFields({ call, resolve, fields, signal, deadline, onDi
       throw new ChromeBridgeError('INVALID_ACTION', 'fill requires distinct visible editable text fields in the same form.');
     }
     for (const [i, field] of fields.entries()) {
+      await verifyField?.(i);
       const left = remaining(deadline, signal);
       const args = [i, field.text, field.clear !== false].map(value => ({ value }));
       const result = await invoke(call, plan, fillOne, args, left, {

@@ -1,6 +1,7 @@
 // Opt-in smoke. Run "node test/form-e2e.mjs" or add "--pairs=3".
 // Use "--cursor" alone for the two-page text fixture.
 // "--oracle" tests the benchmark collector. "--batch" tests the checkbox prototype.
+// "--plan" tests the plan runner on an isolated loopback page.
 // Only the transport and DSH service registrations are stubbed. The Host,
 // AX tree, DOM, input dispatch and form event log all run for real. No existing
 // profile, extension, DSH instance, browser socket or external site is needed.
@@ -19,8 +20,9 @@ const cursorOnly = process.argv.includes('--cursor');
 const controlOnly = process.argv.includes('--control');
 const oracleOnly = process.argv.includes('--oracle');
 const batchOnly = process.argv.includes('--batch');
-const local = oracleOnly || batchOnly;
-assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly].filter(Boolean).length <= 1, 'Select one smoke mode');
+const planOnly = process.argv.includes('--plan');
+const local = oracleOnly || batchOnly || planOnly;
+assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly, planOnly].filter(Boolean).length <= 1, 'Select one smoke mode');
 const fixture = cursorOnly ? 'cursor.html' : 'form-e2e.html';
 const html = await readFile(new URL('./fixtures/' + fixture, import.meta.url), 'utf8');
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -137,7 +139,7 @@ async function registerHost(cdp, counts, origin) {
     on: (event, fn) => { if (event === 'tools/pre-execute') policy = fn; },
     tools: { register: tool => tools.set(tool.name, tool), guard: fn => { guard = fn; } },
     systemPrompt: { section() {} }, agents: { list: () => [] },
-  }, batchOnly ? { experimentalBatch: true } : {});
+  }, {});
   async function call(name, args) {
     const tool = tools.get(name);
     const exec = { name, agent, arguments: args, callId: String(++seq), signal: AbortSignal.timeout(30000) };
@@ -280,6 +282,58 @@ async function wizard(host, cdp, counts, optimized, batch = false) {
   return measured;
 }
 
+// Keep the scored wizard unchanged. Vary just the receiver and selection evidence.
+function mountPicker(mode) {
+  const box = document.createElement('div');
+  box.setAttribute('role', 'combobox');
+  box.setAttribute('aria-controls', 'portal');
+  box.setAttribute('aria-expanded', 'false');
+  box.setAttribute('aria-label', 'Colors');
+  box.style.cssText = 'width:220px;min-height:36px;display:grid;position:relative';
+  box.innerHTML = {
+    wrapped: '<input>', search: '<input value="Blue">', tags: '<span>Red</span>',
+    multiple: '<input><input style="position:absolute;right:0;width:20px">',
+    clear: '<button type="button">Clear</button>', link: '<a href="#other">Elsewhere</a>',
+  }[mode];
+  window.pickerEvents = [];
+  box.onmousedown = e => pickerEvents.push(e.target.localName);
+  box.onclick = () => {
+    box.setAttribute('aria-expanded', 'true');
+    const portal = document.createElement('div');
+    portal.id = 'portal';
+    portal.style.cssText = 'position:fixed;top:1rem;right:2rem';
+    portal.setAttribute('role', 'listbox');
+    if (mode === 'tags') portal.setAttribute('aria-multiselectable', 'true');
+    portal.innerHTML = '<div role="option">Blue</div>';
+    portal.onmousedown = () => pickerEvents.push('option');
+    portal.onclick = () => {
+      if (mode === 'wrapped') box.innerHTML = '<input value="Blue">';
+      if (mode === 'tags') box.insertAdjacentHTML('beforeend', '<span>Blue</span>');
+      box.setAttribute('aria-expanded', 'false');
+      portal.remove();
+    };
+    document.body.append(portal);
+  };
+  document.getElementById('guards').prepend(box);
+}
+
+async function pickerGuards(host, cdp) {
+  for (const mode of ['wrapped', 'tags', 'multiple', 'clear', 'link', 'search']) {
+    await evaluate(cdp, `(${mountPicker})("${mode}")`);
+    const target = ref(await host.snapshot({ interactiveOnly: true }), 'Colors', 'combobox');
+    const result = host.act({ action: 'choose', ref: target, option: 'Blue' });
+    if (mode === 'wrapped' || mode === 'tags') {
+      assert.equal((await result).selected, 'Blue');
+      assert.equal(await evaluate(cdp, mode === 'tags'
+        ? 'document.querySelector("#guards > div").innerText.replace(/\\s/g,"")'
+        : 'document.querySelector("#guards input").value'), mode === 'tags' ? 'RedBlue' : 'Blue');
+    } else await assert.rejects(result, { code: mode === 'search' ? 'TIMEOUT' : 'OBSCURED' });
+    assert.deepEqual(await evaluate(cdp, 'pickerEvents'), mode === 'tags' ? ['span', 'option']
+      : mode === 'wrapped' || mode === 'search' ? ['input', 'option'] : [], mode);
+    await evaluate(cdp, 'document.getElementById("guards").firstChild.remove()');
+  }
+}
+
 // Failures are checked against independent DOM events, outside the timed run.
 async function guards(host, cdp, counts) {
   await evaluate(cdp, 'document.getElementById("reset").click()');
@@ -302,6 +356,7 @@ async function guards(host, cdp, counts) {
 
   const button = async label => ref(await host.snapshot({ interactiveOnly: true }), label, 'button');
   await evaluate(cdp, 'mountGuards()');
+  await pickerGuards(host, cdp);
   for (const pressEnter of [false, true]) {
     const date = ref(await host.snapshot({ interactiveOnly: true }), 'Native date', 'Date');
     await assert.rejects(host.act({ action: 'type', ref: date, text: '2027-01-18', clear: true, pressEnter }),
@@ -327,12 +382,13 @@ async function guards(host, cdp, counts) {
     action: 'click', ref: toggle, waitFor: { selector: '#never', timeoutMs: 1200 },
   }), { code: 'TIMEOUT' });
   assert.equal((await evidence()).events.filter(e => e === 'click:toggle').length, 1);
-  await assert.rejects(host.act({ action: 'click', ref: await button('Covered target') }), { code: 'OBSCURED' });
-  await host.act({ action: 'click', ref: await button('Toggle cover') });
-  await evaluate(cdp, 'document.getElementById("covered").onmouseenter = () => { document.getElementById("cover").hidden = false }');
-  await assert.rejects(host.act({ action: 'click', ref: await button('Covered target') }), { code: 'OBSCURED' });
-  assert.deepEqual((await evidence()).events.filter(e => /:(cover|covered)$/.test(e)), []);
-  await host.act({ action: 'click', ref: await button('Toggle cover') });
+  for (const onHover of [false, true]) {
+    if (onHover) await evaluate(cdp, 'document.getElementById("covered").onmouseenter = () => { document.getElementById("cover").hidden = false }');
+    const view = await host.snapshot({ interactiveOnly: true });
+    await assert.rejects(host.act({ action: 'click', ref: ref(view, 'Covered target', 'button') }), { code: 'OBSCURED' });
+    assert.deepEqual((await evidence()).events.filter(e => /:(cover|covered)$/.test(e)), []);
+    await host.act({ action: 'click', ref: ref(view, 'Toggle cover', 'button') });
+  }
   const beforeRefusal = (await evidence()).events.slice();
   await assert.rejects(host.act({
     action: 'fill', fields: [{ ref: ref(await host.snapshot(), dateLabel, 'textbox'), text: 'wrong' }],
@@ -406,7 +462,7 @@ async function verifyLocal(cdp, counts) {
   let oracle;
   const server = createServer((req, res) => {
     if (oracle?.handler(req, res)) return;
-    if (batchOnly && req.url === '/wizard.html') {
+    if ((batchOnly || planOnly) && req.url.split('?')[0] === '/wizard.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
     } else res.writeHead(404).end();
   });
@@ -426,6 +482,12 @@ async function verifyLocal(cdp, counts) {
   }
   try {
     const host = await registerHost(cdp, counts, origin);
+    if (planOnly) {
+      await open('/wizard.html');
+      const { verifyPlan } = await import('./plan-e2e.mjs');
+      await verifyPlan({ host, cdp, counts, evaluate, ref, open });
+      return;
+    }
     if (batchOnly) {
       await open('/wizard.html');
       await verifyBatch(host, cdp, counts);
@@ -445,11 +507,11 @@ async function verifyLocal(cdp, counts) {
       }
     } else {
       const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
-      for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save', 'mixed']) {
-        const scenario = test.endsWith('-save') ? 'wizard' : test;
+      for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save', 'mixed-plan', 'mixed']) {
+        const scenario = test.endsWith('-save') ? 'wizard' : test === 'mixed-plan' ? 'mixed' : test;
         oracle = createFormOracle(scenario);
         await open(oracle.path);
-        await exerciseOracle(host, cdp, counts, scenario);
+        await exerciseOracle(host, cdp, counts, test === 'mixed-plan' ? test : scenario);
         if (test === 'bad-save') {
           await evaluate(cdp, 'formEvidence().saves[0].sender2 = "inconsistent"');
           assert.equal(await evaluate(cdp, 'document.getElementById("result").value'), 'Saved locally');
@@ -491,6 +553,14 @@ async function exerciseOracle(host, cdp, counts, scenario) {
       ref: ref(view, 'sender ' + (i + 1), 'textbox'), text: 'Item ' + (i + 1), clear: true,
     }));
     await host.act({ action: 'fill', fields });
+  } else if (scenario === 'mixed-plan') {
+    const view = await host.snapshot({ interactiveOnly: true });
+    const answer = await host.act({ action: 'batch', steps: [
+      { action: 'check', ref: ref(view, 'Channel A', 'checkbox'), checked: true },
+      { action: 'type', ref: ref(view, 'Name', 'textbox'), text: 'Item 1', clear: true },
+      { action: 'select', ref: ref(view, 'Region', 'combobox'), values: ['South'] },
+    ] });
+    assert.deepEqual(answer.batch.items.map(item => item.status), ['verified','verified','verified']);
   } else if (scenario === 'mixed') {
     await click('Channel A', 'checkbox');
     await host.act({ action: 'type', ref: await find('Name', 'textbox'), text: 'Item 1', clear: true });

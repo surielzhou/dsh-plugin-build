@@ -570,7 +570,9 @@ for (const [mode, waitFor] of [
       return request(method, payload, options);
     },
   });
-  if (mode === 'unconfirmed' || mode === 'delayed-timeout') {
+  if (mode === 'unconfirmed') {
+    await assert.rejects(choice, { code: 'TIMEOUT', message: /Option pressed.*not confirmed/, retryable: false });
+  } else if (mode === 'delayed-timeout') {
     await assert.rejects(choice, { code: 'TIMEOUT' });
   } else {
     const result = await choice;

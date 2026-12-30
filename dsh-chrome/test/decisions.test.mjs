@@ -109,7 +109,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
 // "Verified" and "skipped" are different, and errors without presentation
 // metadata can only claim progress from the same session and call's receipt.
 {
-  const targets = [{ ref: 'e1' }, { ref: 'e2' }];
+  const targets = [{ ref: 'e1', checked:true }, { ref: 'e2', checked:true }];
   const a = call(2, 'a', { action: 'batch', targets });
   const b = call(5, 'b', { action: 'batch', targets });
   const verified = { status: 'verified', dispatched: true };
@@ -128,7 +128,8 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   const s = summarize([unknown, unattempted]);
   assert.deepEqual(s.gaps, []);
   assert.equal(s.chromeDecisions, 2);
-  assert.deepEqual(s.batch, { calls: 2, preflightRejected: 0, planned: 4, dispatched: 2, verified: 1, skipped: 1,
+  assert.deepEqual(s.batch, { calls: 2, stepCalls: 0, checkPairs: 2, mixedCalls: 0, mixedCompleted: 0,
+    preflightRejected: 0, planned: 4, dispatched: 2, verified: 1, completed: 0, skipped: 1,
     interrupted: 1, replanned: 1, failed: 0, unknown: 1, unattempted: 1 });
   const undone = summarize([{ status: 'failed', dispatched: true }, verified]);
   assert.equal(undone.batch.failed, 1);
@@ -140,6 +141,51 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.deepEqual(summarizeDecisions(events,{audit:[progress]}).gaps,['incomplete_batch_receipt']);
   events.at(-1).data.meta.batch.items = [unknown, unattempted];
   assert.deepEqual(summarize([verified, skipped]).gaps, ['inconsistent_batch_success']);
+}
+
+// Mixed batches count as one Chrome decision. A dispatch without an
+// independent readback cannot be promoted to a verified write.
+{
+  const check = {action:'check',ref:'e1',checked:true};
+  const steps = [check,{action:'click',ref:'e2'},{action:'wait',ms:5}];
+  const verified = {status:'verified',dispatched:true};
+  const completed = {status:'completed',dispatched:true};
+  const waited = {status:'completed',dispatched:false};
+  const run = (input,items,code) => {
+    const a = call(2,'a',{action:'batch',observe:'none',...input});
+    return summarizeDecisions([message(1,a),a,result(3,'a',{code,meta:{batch:{items}}})]);
+  };
+  const s = run({steps},[verified,completed,waited]);
+  assert.deepEqual(s.gaps,[]);
+  assert.equal(s.chromeCalls,1);
+  assert.equal(s.batch.mixedCalls,1);
+  assert.equal(s.batch.mixedCompleted,1);
+  assert.equal(s.batch.checkPairs,0);
+  assert.equal(s.batch.dispatched,2);
+  assert.equal(s.batch.verified,1);
+  assert.equal(s.batch.completed,2);
+  assert.equal(s.batchSteps.check,1);
+  assert.equal(s.batchSteps.wait,1);
+  assert.equal(s.waits.explicit,0);
+  assert.deepEqual(run({steps:[{action:'scroll',deltaY:80}]},[completed]).gaps,[]);
+  assert.deepEqual(run({steps:[{action:'scroll',deltaY:80}]},[waited]).gaps,['invalid_batch_receipt']);
+  assert.deepEqual(run({steps:[{action:'wait',ms:1}]},[completed]).gaps,['invalid_batch_receipt']);
+  for (const bad of [[completed,completed,waited],[verified,verified,waited],[verified,{status:'verified',dispatched:false},waited],
+    [verified,{status:'other',dispatched:true},waited],[verified,completed,{status:'completed'}]]) {
+    assert.deepEqual(run({steps},bad).gaps,['invalid_batch_receipt']);
+  }
+  const failed = [verified,{status:'unknown',dispatched:true},{status:'unattempted',dispatched:false}];
+  assert.deepEqual(run({steps},failed).gaps,['inconsistent_batch_success']);
+  const interrupted = run({steps},failed,'TIMEOUT');
+  assert.deepEqual(interrupted.gaps,[]);
+  assert.equal(interrupted.batch.mixedCompleted,0);
+  assert.equal(interrupted.batch.unknown,1);
+  assert.equal(interrupted.batch.unattempted,1);
+  for (const action of ['batch','private-label','__proto__']) {
+    const invalid = run({steps:[{action}]},[completed]);
+    assert.ok(invalid.gaps.length);
+    assert.ok(!JSON.stringify(invalid).includes('private-label'));
+  }
 }
 
 // History and links can fail on the source, or when authorizing a new site.

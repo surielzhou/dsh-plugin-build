@@ -1,9 +1,11 @@
-/** Host-side implementation of the single-action `chrome_act` tool. */
+/** Host-side implementation of the `chrome_act` tool. */
 
 import { randomUUID } from 'node:crypto';
 import { ChromeBridgeError } from './errors.js';
 import { checkTargets, batchFailure } from './check-targets.js';
-import { chooseOption, fillFailure, fillFields, hitTest, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
+import { editField } from './editable.js';
+import { pinTarget } from './plan-targets.js';
+import { findOption, prepareFields, chooseOption, fillFailure, fillFields, hitTest, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
 
 export { validateFormArgs };
 
@@ -77,7 +79,7 @@ export function normalizeModifiers(modifiers) {
   for (const raw of modifiers) {
     if (typeof raw !== 'string') throw new ChromeBridgeError('INVALID_ARGS', 'modifiers must be strings');
     const lower = raw.toLowerCase();
-    if (!MODIFIER_BITS[lower]) throw new ChromeBridgeError('INVALID_ARGS', `Unknown modifier: ${raw}`);
+    if (!Object.hasOwn(MODIFIER_BITS, lower)) throw new ChromeBridgeError('INVALID_ARGS', `Unknown modifier: ${raw}`);
     const canonical = lower === 'alt'
       ? 'Alt'
       : lower === 'control' || lower === 'ctrl'
@@ -105,7 +107,7 @@ export function keyDescriptor(key, modifiers) {
   const mods = normalizeModifiers(modifiers);
   const mask = modifierMask(mods);
   const lower = key.toLowerCase();
-  if (NAMED_KEYS[lower]) {
+  if (Object.hasOwn(NAMED_KEYS, lower)) {
     const named = NAMED_KEYS[lower];
     return { key: named.key, code: named.code, vk: named.vk, text: named.text, mask };
   }
@@ -431,11 +433,13 @@ async function sendKey(call, release, descriptor, onDispatch) {
  * connection and tab. options.checkRef rechecks options.refs against the
  * current document before each ref-dependent dispatch.
  */
-export async function runChromeAct(options) {
+export async function runChromeAct(options, page) {
   const { action, args, refs, timeouts, signal, isUrlAuthorized, checkRef, checkPage, checkTarget } = options;
   const { onDispatch } = options;
   validateFormArgs({ ...args, action });
-  const { call, refCall, release, releaseGroup } = await attachPage(options);
+  page ??= await attachPage(options);
+  if (action === 'batch' && args.steps) return runPlan(options, page);
+  const { call, refCall, release, releaseGroup } = page;
   const writeRef = (method, params, timeout) => refCall(method, params, timeout, onDispatch);
   const currentPage = checkPage ?? (() => rootFrame(call));
   if (args.waitFor?.selector) {
@@ -478,6 +482,9 @@ export async function runChromeAct(options) {
     const destination = historyEntry(history, action);
     if (!destination) throw new ChromeBridgeError('INVALID_ACTION', `No ${action} history entry is available.`);
     const before = await currentPage();
+    if (options.history && (destination.id !== options.history.id || destination.url !== options.history.url)) {
+      throw new ChromeBridgeError('STALE_STATE', 'History destination changed.');
+    }
     checkTarget?.(destination.url);
     await call('Page.navigateToHistoryEntry', { entryId: destination.id }, undefined, onDispatch);
     const after = await waitForNavigation(call, before, destination.url, timeouts.navigationMs, signal, isUrlAuthorized);
@@ -500,7 +507,7 @@ export async function runChromeAct(options) {
     if (!Number.isInteger(clickCount) || clickCount < 1 || clickCount > 3) throw new ChromeBridgeError('INVALID_ARGS', 'clickCount must be an integer from 1 to 3');
     const mask = modifierMask(normalizeModifiers(args.modifiers));
     const before = await rootFrame(call);
-    await clickElement(pointer, objectId, { button, clickCount, mask });
+    await clickElement(pointer, objectId, { button, clickCount, mask, verify: options.verifyStep });
     if (args.waitFor) return finish({ button, clickCount }, before);
     const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, button, clickCount, url: state?.url, title: state?.title };
@@ -524,11 +531,13 @@ export async function runChromeAct(options) {
         });
       } else if (action === 'fill') {
         result = await fillFields({ call: grouped, resolve, fields: args.fields, signal,
-          deadline: Date.now() + timeouts.navigationMs, onDispatch });
+          deadline: Date.now() + timeouts.navigationMs, onDispatch, verifyField: options.verifyField });
       } else {
         const { objectId } = await resolve(args.ref);
         result = await chooseOption({ call: grouped, objectId, option: args.option, signal,
-          click: (target, verify) => clickElement({ ...pointer, refCall: grouped }, target, { verify }) });
+          click: (target, verify) => clickElement({ ...pointer, refCall: grouped }, target, {
+            verify: async () => { await options.verifyStep?.(); await verify(); },
+          }) });
       }
     } finally {
       await releaseGroup(objectGroup).catch(() => {});
@@ -605,6 +614,7 @@ export async function runChromeAct(options) {
     if (values.length === 0) throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Native select requires a non-empty values array.');
     const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = args.waitFor ? await currentPage() : null;
+    await options.verifyStep?.();
     const result = await callOn(writeRef, objectId, `
       function (values) {
         if (!(this instanceof HTMLSelectElement)) return { error: "NOT_A_SELECT" };
@@ -640,12 +650,12 @@ export async function runChromeAct(options) {
     const dy = Number.isFinite(args.deltaY) ? Math.max(-10000, Math.min(10000, args.deltaY)) : 0;
     if (typeof args.ref === 'string' && args.ref.length > 0) {
       const { objectId } = await resolveRefObject(refCall, refs, args.ref);
-      await callOn(refCall, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); return true; }');
+      await callOn(options.verifyStep ? writeRef : refCall, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); return true; }');
     }
     if (dx !== 0 || dy !== 0 || typeof args.ref !== 'string' || args.ref.length === 0) {
       const scrollY = dx === 0 && dy === 0 ? 600 : dy;
       if (!checkRef) await checkPage?.();
-      const payload = await refCall('Runtime.evaluate', {
+      const payload = await (options.verifyStep ? writeRef : refCall)('Runtime.evaluate', {
         expression: `(() => { const before = { x: window.scrollX, y: window.scrollY }; window.scrollBy(${dx}, ${scrollY}); return { before, after: { x: window.scrollX, y: window.scrollY } }; })()`,
         returnByValue: true,
       });
@@ -657,7 +667,8 @@ export async function runChromeAct(options) {
   if (action === 'key') {
     const descriptor = keyDescriptor(args.key, args.modifiers);
     const before = await currentPage();
-    await sendKey(call, release, descriptor, onDispatch);
+    await options.verifyStep?.();
+    await sendKey(options.verifyStep ? refCall : call, release, descriptor, onDispatch);
     if (args.waitFor) return finish({ key: descriptor.key }, before);
     const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, key: descriptor.key, url: state?.url, title: state?.title };
@@ -692,6 +703,127 @@ export async function runChromeAct(options) {
   }
 
   throw new ChromeBridgeError('INVALID_ARGS', `Unsupported chrome_act action: ${String(action)}`);
+}
+
+
+// One attachment and queue slot. All refs are resolved before the first input.
+// No step is retried, including on an uncertain transport failure.
+async function runPlan(options, page) {
+  const { args: { steps }, refs, batchDeadline, checkRef, checkTarget } = options;
+  const objectGroup = 'steps-' + randomUUID();
+  const deadline = AbortSignal.timeout(Math.max(0, batchDeadline - Date.now()));
+  const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
+  const call = (method, params, ...rest) => page.refCall(method,
+    method === 'DOM.resolveNode' || method === 'Runtime.callFunctionOn' ? { ...params, objectGroup } : params, ...rest);
+  const items = steps.map(() => ({ status: 'unattempted', dispatched: false }));
+  const receipt = () => ({ items: items.map(item => ({ ...item })) });
+  const refuse = () => { throw new ChromeBridgeError('INVALID_ACTION', 'Unsafe or unsupported plan target.'); };
+  const changed = () => { throw new ChromeBridgeError('STALE_REF', 'Plan target changed.'); };
+  async function remote(objectId, fn, args, sent) {
+    const response = await call('Runtime.callFunctionOn', {
+      objectId, functionDeclaration: String(fn), arguments: args,
+    }, undefined, sent);
+    if (!response?.result?.objectId || response.exceptionDetails) refuse();
+    return response.result.objectId;
+  }
+  const bound = new Map();
+  async function resolve(ref) {
+    if (!bound.has(ref)) bound.set(ref, (await resolveRefObject(call, refs, ref, false)).objectId);
+    return bound.get(ref);
+  }
+  async function prepare(step) {
+    const { action, ref, checked, values, fields } = step;
+    if (step.waitFor?.selector) await validateSelector(call, step.waitFor.selector);
+    if (action === 'back' || action === 'forward') {
+      const entry = historyEntry(await call('Page.getNavigationHistory', {}), action);
+      if (!entry) refuse();
+      checkTarget(entry.url);
+      return { history: entry };
+    }
+    const pins = [];
+    for (const id of fields?.map(f => f.ref) ?? (ref ? [ref] : [])) {
+      const node = await resolve(id);
+      pins.push(await remote(node, pinTarget, [action, checked, values].map(value => ({ value: value ?? null }))));
+    }
+    const node = bound.get(ref);
+    const read = async index => {
+      let state;
+      for (const pin of index === undefined ? pins : [pins[index]]) {
+        state = await callOn(call, pin, 'function () { return this.read(); }');
+        if (!state) changed();
+      }
+      if (action === 'key' && !state.focused) changed();
+      return state;
+    };
+    if (fields) await remote(bound.get(fields[0].ref), prepareFields, fields.slice(1).map(f => ({ objectId: bound.get(f.ref) })));
+    if (action === 'type' && !await callOn(call, node, String(editField), 'probe', step.text, !!step.clear)) refuse();
+    if (action === 'choose' && !['closed','open','listbox'].includes(
+      await callOn(call, node, String(findOption), 'open', step.option.trim()))) refuse();
+    return { node, read };
+  }
+  let active;
+  try {
+    await call('DOM.enable', {});
+    const prepared = [];
+    for (const step of steps) prepared.push(await prepare(step));
+    for (const [i, step] of steps.entries()) {
+      const { action } = step;
+      const { read, node, history } = prepared[i];
+      const item = active = items[i];
+      const onDispatch = () => {
+        item.status = 'unknown';
+        item.dispatched = true;
+        options.onDispatch?.();
+      };
+      await checkRef();
+      const state = await read?.();
+      const verifyStep = async () => {
+        const current = await read();
+        if (action === 'check' && current.matched) changed();
+      };
+      if (action === 'check') {
+        if (!state.matched) {
+          await clickElement({ refCall: call, release: page.release, signal, onDispatch }, node, { verify: verifyStep });
+          if (!(await read()).matched) changed();
+        }
+      } else if (action === 'type') {
+        const before = step.waitFor && await options.checkPage();
+        const input = [step.text, !!step.clear];
+        const kind = await callOn(call, node, String(editField), 'probe', ...input);
+        if (!kind) changed();
+        const editor = await remote(node, editField, ['prepare', ...input].map(value => ({ value })), onDispatch);
+        if (kind === 'insert' && step.text) {
+          if (!await callOn(call, editor, 'function () { return this.ready(); }')) changed();
+          await call('Input.insertText', { text: step.text }, undefined, onDispatch);
+        }
+        if (before) await waitForCondition({ call, currentPage: options.checkPage, before,
+          waitFor: step.waitFor, deadline: Date.now() + (step.waitFor.timeoutMs ?? 5000), signal,
+          isUrlAuthorized: options.isUrlAuthorized });
+        if (!await callOn(call, editor, 'function () { return this.verify(); }')) changed();
+      } else {
+        // Recheck the old document directly before navigation. Its replacement
+        // is expected during the subsequent read-only load wait.
+        const navigate = (method, ...args) => ['Page.navigate','Page.navigateToHistoryEntry','Page.reload'].includes(method)
+          ? call(method, ...args) : page.call(method, ...args);
+        await runChromeAct({ ...options, action, args: step, onDispatch, verifyStep, verifyField: read, signal, history },
+          { ...page, call: navigate, refCall: call });
+        if (action === 'select' && !(await read()).matched) changed();
+      }
+      if (!['navigate','back','forward','reload'].includes(action)) await checkRef();
+      if (signal.aborted) throw new ChromeBridgeError('CANCELLED', 'Batch stopped.');
+      item.status = ['check','type','choose','fill','select'].includes(action)
+        ? (item.dispatched ? 'verified' : 'skipped') : 'completed';
+      await options.onBatchProgress(receipt());
+    }
+    return { plan: true, batch: receipt() };
+  } catch (error) {
+    if (active?.status === 'unattempted') active.status = 'failed';
+    if (active && ['failed', 'unknown'].includes(active.status)) await options.onBatchProgress(receipt()).catch(() => {});
+    if (deadline.aborted && !options.signal?.aborted) throw new ChromeBridgeError('TIMEOUT', 'Batch deadline expired.');
+    throw error;
+  } finally {
+    await page.releaseGroup(objectGroup).catch(() => {});
+  }
 }
 
 async function documentHref(call) {

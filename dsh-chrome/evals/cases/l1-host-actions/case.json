@@ -1,6 +1,6 @@
 {
   "id": "l1-host-actions",
-  "version": 21,
+  "version": 22,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 Host 授权、导航失效与断连",

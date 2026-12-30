@@ -40,18 +40,21 @@ assert.deepEqual(make('A'),make('A'));
 assert.equal(make('A').task,make('D').task);
 assert.notEqual(make('A').task,make('B').task);
 assert.notEqual(make('C').patch,make('D').patch);
+assert.match(overlayFor('C'),/^    experimentalBatch: false$/m);
+for (const group of ['A','B','D']) assert.doesNotMatch(overlayFor(group), /experimentalBatch:/);
 assert.equal(make('C').fixture,make('D').fixture);
 
 const origin='http://127.0.0.1:59321';
 const startPage=(group,repeat)=>'/form-'+group+repeat+'.html';
 const batchId=FORM_VERSION+'-synthetic';
 function sample({group,scenario,repeat}, {system='private system', sandbox='workspace-write',
-    description='One action', embedded=false, timeout=false, batchFailure, allowBeforeDeny=false, timeoutProbe}={}) {
+    description='One action', embedded=false, timeout=false, batchFailure, allowBeforeDeny=false, timeoutProbe,
+    steps, items}={}) {
   const startUrl=origin+startPage(group,repeat);
   const sessionId='session-'+group+repeat;
   const enabled=group==='D';
   const props={action:{description:'Single actions.'+(enabled?BATCH_ACTION_HINT:''),enum:['click','navigate','wait',...(enabled ? ['batch'] : [])]},
-    ...(enabled && {targets:{type:'array'}})};
+    ...(enabled && {targets:{type:'array'},steps:{type:'array'}})};
   const events=[
     {type:'session',id:sessionId},
     {type:'permission/preset',data:{preset:'workspace-write'}},
@@ -78,22 +81,22 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
       actionClass:name==='chrome_snapshot' ? 'observe' : name==='chrome_screenshot' ? 'screenshot' : name.slice(7)+'.'+args.action};
     if (name==='chrome_tabs' && args.url) row.origin=new URL(args.url).origin;
     audit.push(row);
+    const receipt=errorReceipt??meta.batch;
+    if (receipt) {
+      for (const [i,item] of receipt.items.entries()) {
+        if (item.status==='unattempted') break;
+        audit.push({...row,decision:'progress',batch:{items:receipt.items.map((step,j)=>j<=i
+          ? {...step} : {status:'unattempted',dispatched:false})}});
+      }
+    }
     if (errorReceipt) {
-      const first={status:'verified',dispatched:true};
-      audit.push({...row,decision:'progress',batch:{items:[first,{status:'unattempted',dispatched:false}]}},
-        {...row,decision:'progress',batch:structuredClone(errorReceipt)},
-        {...row,decision:'error',reasonCode:error.code,batch:structuredClone(errorReceipt)});
+      audit.push({...row,decision:'error',reasonCode:error.code,batch:structuredClone(errorReceipt)});
     } else if (error?.name==='ChromePolicy') {
       const deny={...row,decision:'deny',reasonCode:error.code};
       if (allowBeforeDeny) audit.push(deny);
       else Object.assign(row,deny);
     } else if (error && error.code!=='TIMEOUT') audit.push({...row,decision:'error',reasonCode:error.code});
     if (args.action==='claim' && !error) audit.push({...row,origin,tabId:args.tabId,actionClass:'tabs.claim.verify'});
-    if (meta.batch) {
-      const [first]=meta.batch.items;
-      audit.push({...row,decision:'progress',batch:{items:[first,{status:'unattempted',dispatched:false}]}},
-        {...row,decision:'progress',batch:meta.batch});
-    }
     if (meta.observation) audit.push({...row,actionClass:'observe'});
   }
   const tab={tabId:1,url:startUrl};
@@ -106,19 +109,22 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   if (timeoutProbe) {
     add(...timeoutProbe,{},{name:'ChromeBridgeError',code:'TIMEOUT'});
   }
-  if (scenario==='overlay') add('chrome_act',{action:'click',ref:'e3'},{},{name:'ChromeBridgeError',code:'OBSCURED'});
+  if (scenario==='overlay' && !steps) add('chrome_act',{action:'click',ref:'e3'},{},{name:'ChromeBridgeError',code:'OBSCURED'});
   else if (enabled) {
     const targets=['e1','e2'].map(ref=>({ref,checked:true}));
+    const args={action:'batch',...(steps ? {steps} : {targets})};
     if (batchFailure) {
-      const partial=batchFailure==='interrupted';
-      const error=partial?{name:'ChromeBridgeError',code:'STALE_REF'}:{name:'ChromePolicy',code:batchFailure};
-      const receipt=partial?{items:[
+      const partial=batchFailure==='interrupted' || batchFailure==='OBSCURED';
+      const error=partial?{name:'ChromeBridgeError',code:batchFailure==='OBSCURED'?'OBSCURED':'STALE_REF'}
+        :{name:'ChromePolicy',code:batchFailure};
+      const receipt=partial?{items:items??[
         {status:'verified',dispatched:true},{status:'unknown',dispatched:true},
       ]}:undefined;
-      add('chrome_act',{action:'batch',targets},{},error,receipt);
+      add('chrome_act',args,{},error,receipt);
       add('chrome_snapshot',{},{...snapshot,snapshotId:'fresh'});
       if (!partial) for (const ref of ['e3','e4']) add('chrome_act',{action:'click',ref},tab);
-    } else add('chrome_act',{action:'batch',targets},{...tab,batch:{items:targets.map(()=>({status:'verified',dispatched:true}))}});
+    } else add('chrome_act',args,{...tab,...(steps && {observation:snapshot}),
+      batch:{items:items??(steps??targets).map(()=>({status:'verified',dispatched:true}))}});
   } else {
     if (allowBeforeDeny) {
       add('chrome_act',{action:'click',ref:'e0'},{},{name:'ChromePolicy',code:'STALE_REF'});
@@ -311,6 +317,57 @@ const forged=sample(jobs[1]);
 forged.audit.find(a=>a.decision==='progress').batch.items[1].status='verified';
 assert.ok(assess(forged).failures.includes('audit-evidence'));
 
+const checks=['e1','e2'].map(ref=>({action:'check',ref,checked:true}));
+const mixedJob={...jobs[1],scenario:'mixed'};
+const mixedSteps=[checks[0],{action:'type',ref:'e2',text:'Item 1'},{action:'select',ref:'e3',values:['South']}];
+const verified={status:'verified',dispatched:true};
+const mixed={steps:mixedSteps,items:[verified,verified,verified]};
+assert.deepEqual(assess(sample(mixedJob,mixed)).failures,[]);
+assert.equal(assess(sample(mixedJob,mixed)).phase.observe.diff,1);
+for (const length of [0,1,12,13]) {
+  const probe=sample(mixedJob,{steps:Array(length).fill({action:'wait',ms:5}),
+    items:Array(length).fill({status:'completed',dispatched:false})});
+  assert.equal(assess(probe).ok,length===1 || length===12);
+}
+for (const change of [
+  d=>{d.audit.splice(d.audit.findIndex(a=>a.decision==='progress')+1,1);},
+  d=>{d.audit.find(a=>a.decision==='progress').connectionEpoch++;},
+  d=>{d.audit.find(a=>a.decision==='progress').batch.items[0].status='completed';},
+  d=>{d.events.find(e=>e.data?.meta?.batch).data.meta.batch.items.pop();},
+  d=>{d.events.find(e=>e.type==='tool/call' && e.data.name==='chrome_act').data.arguments=
+    JSON.stringify({action:'batch',steps:mixedSteps,targets:checks});},
+]) {
+  const probe=sample(mixedJob,structuredClone(mixed));
+  change(probe);
+  assert.ok(assess(probe).failures.includes('audit-evidence'));
+}
+for (const key of ['steps','targets']) {
+  const probe=sample(mixedJob,mixed);
+  delete probe.events.find(e=>e.type==='request/header').data.header.tools[0].parameters.properties[key];
+  Object.assign(probe.summary,runtimeMetadata(probe.events));
+  assert.ok(assess(probe).failures.includes('runtime-definition'));
+}
+const blocked=assess(sample({...mixedJob,scenario:'overlay'},{steps:[{action:'click',ref:'e3'}],
+  batchFailure:'OBSCURED',items:[{status:'failed',dispatched:false}]}));
+assert.deepEqual(blocked.failures,[]);
+const refusedPlan=assess(sample(mixedJob,{steps:mixedSteps,batchFailure:'STALE_REF'}));
+assert.deepEqual(refusedPlan.failures,[]);
+assert.equal(refusedPlan.phase.batch.unattempted,3);
+const stopped=assess(sample(mixedJob,{steps:mixedSteps,batchFailure:'interrupted',
+  items:[verified,{status:'unknown',dispatched:true},{status:'unattempted',dispatched:false}]}));
+assert.deepEqual(stopped.failures,[]);
+assert.equal(stopped.phase.batch.mixedCompleted,0);
+assert.equal(stopped.phase.batch.unattempted,1);
+const unattempted={status:'unattempted',dispatched:false};
+const precheck=assess(sample(mixedJob,{steps:mixedSteps,batchFailure:'interrupted',items:Array(3).fill(unattempted)}));
+assert.deepEqual(precheck.failures,[]);
+assert.equal(precheck.phase.batch.unattempted,3);
+const noDispatch=sample(mixedJob,{steps:mixedSteps,batchFailure:'interrupted',
+  items:[verified,{status:'failed',dispatched:false},unattempted]});
+assert.deepEqual(assess(noDispatch).failures,[]);
+noDispatch.audit.splice(noDispatch.audit.length-2,0,structuredClone(noDispatch.audit.findLast(a=>a.decision==='progress')));
+assert.ok(assess(noDispatch).failures.includes('audit-evidence'));
+
 // Generate complete local runs. Exercise the persisted format and compression
 // with real replay, including missing and edited files, without a DSH profile.
 const tmp={path:fs.mkdtempSync(path.join(os.tmpdir(),'dsh-form-test-'))};
@@ -335,13 +392,24 @@ try {
     fs.writeFileSync(path.join(dir,'raw','audit.jsonl'),lines(audit));
     return {...spec,runId,sessionId,model,preset,toolSettings,outcome,timedOut,...assess(inputs)};
   }
-  function replay(opts={}) {
+  function replay(opts={},scenario='channels') {
+    const jobs=schedule([scenario],'CD',3);
     const results=jobs.map(job=>archive(job,job.group==='D'?opts:{}));
     const env={chrome:'159',dsh:'test',node:process.version,platform:process.platform,arch:process.arch};
     const index={version:FORM_VERSION,jobs,results,batchId,provenance:source,driver:driverDigest(),env};
     return verifyIndex(JSON.parse(JSON.stringify(index)),tmp.path);
   }
   const gate=index=>compare(index).comparisons[0].twoRoundGate;
+  const group=compare(replay(mixed,'mixed')).comparisons[0].groups.D;
+  assert.equal(group.mixedRuns,3);
+  assert.equal(group.mixedCompletedRuns,3);
+  assert.equal(group.phase.batch.mixedCompleted,3);
+  assert.equal(group.phase.batch.verified,9);
+  assert.equal(group.phase.batchSteps.type,3);
+  assert.equal(gate(replay({steps:checks})),true);
+  assert.equal(gate(replay({steps:mixedSteps.slice(1)})),false);
+  assert.equal(gate(replay({steps:[checks[0],checks[0]]})),false);
+  assert.equal(gate(replay({steps:checks,items:[verified,{status:'skipped',dispatched:false}]})),false);
   const success=replay();
   assert.equal(gate(success),true);
   assert.throws(()=>verifyIndex(success,tmp.path,{other:{}}),/Unknown screenshot run/);

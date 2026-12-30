@@ -1,7 +1,7 @@
-/** Experimental two-checkbox operation. Only Host-resolved nodes are used. */
+/** Optimized two-checkbox operation. Only Host-resolved nodes are used. */
 import { ChromeBridgeError } from './errors.js';
 
-export const BATCH_ACTION_HINT = ' For two native checkboxes in one confirmed group with known desired states, prefer one batch with targets and observe:diff. A complete readback verifies both targets. Recheck only if evidence is missing, conflicts or a later check is requested.';
+export const BATCH_ACTION_HINT = ' Batch deterministic mixed actions in steps using current refs. Stop for new UI, approvals and submissions. For two native checkboxes in one confirmed group with known desired states, prefer one batch with targets and observe:diff. A complete readback verifies both targets. Recheck only if evidence is missing, conflicts or a later check is requested.';
 
 // DOM verification runs before observePage. Only link it to fresh AX refs
 // when both original nodes were returned and independently agree in AX.
@@ -77,15 +77,15 @@ function inspectChecks() {
   return this.read.map(probe => probe());
 }
 
-export function batchFailure(error, batch) {
+export function batchFailure(error, batch, steps) {
   const summary = batch.items.map(({ status }, i) => (i + 1) + '=' + status).join(', ');
-  const untouched = batch.items.every(item => item.dispatched === false && ['skipped', 'unattempted'].includes(item.status));
+  const untouched = batch.items.every(item => item.dispatched === false && ['skipped', 'unattempted', 'failed', 'completed'].includes(item.status));
   const next = untouched
-    ? 'No write sent. Use chrome_snapshot to check for two enabled native checkboxes in one group and refresh their refs.'
+    ? (steps ? 'No write sent. Inspect the page and revise the plan.' : 'No write sent. Use chrome_snapshot to check for two enabled native checkboxes in one group and refresh their refs.')
     : 'Check the page before another write. Do not replay the batch.';
   const failure = new ChromeBridgeError(error?.code ?? 'ACTION_FAILED',
     `batch stopped. ${summary}. ${next}`,
-    { cause: error });
+    { cause: error, retryable: false });
   failure.batch = batch;
   return failure;
 }

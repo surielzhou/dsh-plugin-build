@@ -7,7 +7,8 @@ const TOOLS = new Set(['chrome_tabs', 'chrome_snapshot', 'chrome_screenshot', 'c
   'chrome_upload', 'chrome_history', 'chrome_download', 'chrome_eval', 'chrome_cdp']);
 const ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select',
   'choose', 'fill', 'batch', 'scroll', 'key', 'wait']);
-const STATUSES = new Set(['verified', 'skipped', 'unknown', 'failed', 'unattempted']);
+const STEP_ACTIONS = new Set([...ACTIONS].filter(a => a !== 'batch').concat('check'));
+const READBACK_ACTIONS = new Set(['check', 'type', 'choose', 'fill', 'select']);
 const isChrome = name => typeof name === 'string' && name.startsWith('chrome_');
 const isCount = value => Number.isSafeInteger(value) && value >= 0;
 const isId = value => typeof value === 'string' && value.length > 0;
@@ -93,16 +94,41 @@ export function isBatchPreflight(entries, code) {
   return isPreflightDenial(entries, code, 'chrome_act', 'act.batch');
 }
 
-function addBatch(stats, targets, items, failed, preflight, gaps) {
+// Decode the plan independently of Host execution. Never let a pair of
+// unrelated actions satisfy the channels gate or count an arbitrary label.
+export function batchPlan({targets, steps}) {
+  const explicit = steps !== undefined;
+  const plan = explicit ? steps : targets;
+  const planned = Array.isArray(plan) ? plan.length : 0;
+  const valid = explicit ? targets === undefined && planned >= 1 && planned <= 12 &&
+    steps.every(s => STEP_ACTIONS.has(s?.action)) : planned === 2;
+  const actions = valid ? plan.map(s => explicit ? s.action : 'check') : [];
+  const checkPair = valid && planned === 2 && actions.every(a => a === 'check') &&
+    plan.every(s => isId(s?.ref) && s.checked === true) && plan[0].ref !== plan[1].ref;
+  return {explicit, planned, valid, actions, checkPair};
+}
+
+export function batchStepDone(item, action) {
+  if (!READBACK_ACTIONS.has(action)) return item?.status === 'completed' && item.dispatched === (action !== 'wait');
+  return (item?.status === 'verified' && item.dispatched === true) ||
+    (item?.status === 'skipped' && item.dispatched === false);
+}
+
+function addBatch(stats, stepCounts, args, items, failed, preflight, gaps) {
   stats.calls++;
-  const planned = Array.isArray(targets) ? targets.length : 0;
+  const {explicit, planned, valid, actions, checkPair} = batchPlan(args);
+  const mixed = new Set(actions).size > 1;
+  if (explicit) stats.stepCalls++;
+  if (checkPair) stats.checkPairs++;
+  if (mixed) stats.mixedCalls++;
+  if (explicit) for (const action of actions) stepCounts[action]++;
   stats.planned += planned;
   if (preflight && items === undefined) {
     stats.preflightRejected++;
     stats.unattempted += planned;
     return true;
   }
-  if (!planned || !Array.isArray(items) || items.length !== planned) {
+  if (!valid || !Array.isArray(items) || items.length !== planned) {
     gaps.add('incomplete_batch_receipt');
     return failed;
   }
@@ -110,16 +136,17 @@ function addBatch(stats, targets, items, failed, preflight, gaps) {
   // must be a suffix. Other statuses describe the final read, not chronology.
   let stopped = false;
   let unattempted = false;
-  for (const item of items) {
+  for (const [i,item] of items.entries()) {
     const status = item?.status;
-    if (!STATUSES.has(status) || typeof item.dispatched !== 'boolean'
-        || (status === 'verified' && !item.dispatched)
-        || (['skipped', 'unattempted'].includes(status) && item.dispatched)
+    const done = batchStepDone(item, actions[i]);
+    if ((!done && !['failed', 'unknown', 'unattempted'].includes(status)) || typeof item.dispatched !== 'boolean'
+        || (explicit && status === 'unknown' && !item.dispatched)
+        || (status === 'unattempted' && item.dispatched)
         || (unattempted && status !== 'unattempted')) {
       gaps.add('invalid_batch_receipt');
       return failed;
     }
-    if (status !== 'verified' && status !== 'skipped') stopped = true;
+    if (!done) stopped = true;
     if (status === 'unattempted') unattempted = true;
   }
   for (const item of items) {
@@ -127,6 +154,7 @@ function addBatch(stats, targets, items, failed, preflight, gaps) {
     if (item.dispatched) stats.dispatched++;
   }
   if (stopped && !failed) gaps.add('inconsistent_batch_success');
+  if (mixed && !stopped && !failed) stats.mixedCompleted++;
   return failed || stopped;
 }
 
@@ -145,7 +173,9 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       timeouts: 0, fixedTimeouts: 0, conditionTimeouts: 0, embeddedTimeouts: 0 },
     observations: { explicit: 0, embedded: 0, explicitChars: 0, embeddedChars: 0,
       continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, partialTimeouts: 0, text: 0 },
-    batch: { calls: 0, preflightRejected: 0, planned: 0, dispatched: 0, verified: 0, skipped: 0, failed: 0,
+    batchSteps: Object.fromEntries(Array.from(STEP_ACTIONS, action => [action, 0])),
+    batch: { calls: 0, stepCalls: 0, checkPairs: 0, mixedCalls: 0, mixedCompleted: 0,
+      preflightRejected: 0, planned: 0, dispatched: 0, verified: 0, completed: 0, skipped: 0, failed: 0,
       unknown: 0, unattempted: 0, interrupted: 0, replanned: 0 },
   };
   const { form, screenshots, waits, batch } = summary;
@@ -253,7 +283,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     if (name !== 'chrome_act') continue;
     const action = args?.action;
     increment(summary.actions, ACTIONS.has(action) ? action : 'other');
-    const mode = args?.observe ?? 'none';
+    const mode = args?.observe ?? (action === 'batch' && Array.isArray(args.steps) ? 'diff' : 'none');
     summary.observe[['diff', 'full', 'none'].includes(mode) ? mode : 'other']++;
     if (!failed && result) {
       if (Boolean(meta?.observation) !== ['diff', 'full'].includes(mode)) gaps.add('mismatched_observation');
@@ -307,7 +337,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
         ?? (failed ? entries?.findLast(e => e.decision === 'error')?.batch?.items : undefined);
       const preflight = failed && isBatchPreflight(entries, code);
       if (preflight && items !== undefined) gaps.add('conflicting_batch_receipt');
-      if (addBatch(batch, args.targets, items, failed, preflight, gaps)) {
+      if (addBatch(batch, summary.batchSteps, args, items, failed, preflight, gaps)) {
         batch.interrupted++;
         const next = decisions.find(seq => seq > result?.seq);
         if (next !== undefined) replanned.add(next);

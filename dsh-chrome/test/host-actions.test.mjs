@@ -37,6 +37,7 @@ if (installed) {
   ({ validateJsonSchemaValue } = await import('@deepseek-ai/dsh-tools'));
 }
 hooks.deregister();
+await import('./action-plan.mjs');
 
 function checkJson(value, label) {
   if (installed) assert.notEqual(snapshotJsonValue(value), undefined, label + ' failed DSH lossless JSON validation');
@@ -1770,25 +1771,49 @@ async function batchHost(options) {
   return { ...host, parameters, presses, first, args: { action: 'batch', targets, observe: 'diff' } };
 }
 
-// Neither the schema nor a direct policy call may expose the experiment by default.
+// Explicit rollback hides both plan forms from schema and Host.
 {
-  const { parameters, act, args, page, actTool } = await batchHost({ experimentalBatch: undefined });
+  const { parameters, act, args, page, actTool } = await batchHost({ experimentalBatch: false });
   assert.ok(!parameters.action.enum.includes('batch'));
   assert.doesNotMatch(parameters.action.description, /batch|targets/);
   assert.ok(!Object.hasOwn(parameters, 'targets'));
+  assert.ok(!Object.hasOwn(parameters, 'steps'));
   assert.equal(await act(args), 'INVALID_ARGS');
   assert.match(page.denial, /No write sent.*individual actions/);
   assert.deepEqual(page.requests, []);
   // C/D allows only the batch action, its target schema and exact hint.
-  const candidate = structuredClone((await setup({ experimentalBatch: true })).actTool.parameters);
+  const candidate = structuredClone((await setup()).actTool.parameters);
   const schema = installed ? candidate.properties : candidate;
   if (installed) assert.deepEqual(schema.targets.items.required, ['ref', 'checked']);
   assert.equal(schema.action.description, parameters.action.description + BATCH_ACTION_HINT);
   assert.match(BATCH_ACTION_HINT, /two native checkboxes.*batch.*observe:diff/);
   schema.action.description = parameters.action.description;
+  assert.equal(schema.steps.type, 'array');
+  assert.ok(schema.steps.items.properties.action.enum.includes('check'));
+  assert.equal(await act({action:'batch', steps:[{action:'wait',ms:1}]}), 'INVALID_ARGS');
+  delete schema.steps;
   delete schema.targets;
   schema.action.enum = schema.action.enum.filter(action => action !== 'batch');
   assert.deepEqual(candidate, actTool.parameters);
+}
+
+// Never execute a prefix when the tail is malformed, ungranted or refers to an old snapshot.
+{
+  const { act, page, db } = await setup();
+  const wait = {action:'wait', ms:1};
+  for (const tail of [{action:'eval'}, {action:'batch',steps:[wait]}, {action:'type',ref:'e1'}, {action:'key',ref:'e1',key:'Enter'}]) {
+    assert.equal(await act({action:'batch', steps:[wait,tail]}), 'INVALID_ARGS');
+  }
+  assert.equal(await act({action:'batch', steps:[wait,{action:'click',ref:'e404'}]}), 'STALE_REF');
+  assert.equal(await act({action:'batch', steps:[wait,{action:'navigate',url:B}]}), 'POLICY_BLOCKED');
+  assert.ok(!db.state.audit.some(e=>e.actionClass==='act.batch' && e.decision==='progress'));
+  const args = {action:'batch',steps:[wait,{action:'wait',ms:1}]};
+  page.beforeExecute = () => { args.steps[1] = {action:'click',ref:'e1'}; };
+  const result = await act(args);
+  assert.deepEqual(result.batch.items, Array.from({length:2},()=>({status:'completed',dispatched:false})));
+  assert.ok(result.observation.snapshotId);
+  assert.equal(page.requests.includes('Input.dispatchMouseEvent'), false);
+  assert.equal(db.state.audit.filter(e=>e.actionClass==='act.batch' && e.decision==='progress').length,2);
 }
 
 // A one-time grant used to read a page cannot authorize a pair of writes.
@@ -2205,7 +2230,12 @@ for (const change of ['denied', 'cancelled', 'obscured']) {
   await assert.rejects(call('chrome_act', { action: 'click', ref: 'e1', observe: 'full' }, abort.signal), { code });
   assert.equal(presses, change === 'obscured' ? 0 : 1);
   if (change !== 'cancelled') assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
-  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().snapshotFresh, change === 'obscured');
+  if (change === 'obscured') {
+    page.hit = undefined;
+    assert.ok((await call('chrome_act', {action:'click', ref:'e1'})).ok);
+    assert.equal(presses, 1);
+  }
 }
 
 // Wrong token vs same-URL reload must have different cleanup effects.

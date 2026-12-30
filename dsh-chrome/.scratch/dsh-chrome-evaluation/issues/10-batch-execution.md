@@ -27,6 +27,16 @@ Blocked by: —
 
 ## Answer
 
-[第三轮](../../../evals/experiments/form-v3/README.md)全量双勾选两次采用均在两轮结束，另一次走单步。继续仅限两个原生复选框，显式快照在条件满足时补充分组信息。局部观察超时允许改读全树一次，严禁重发写入。下一轮按原门槛验收，所有超时均保留。
+### 当前候选（2026-12-30）
+
+维持九工具。在 `chrome_act` 的 `batch` 内增加 `steps`，允许模型一次给出已确定的同页操作顺序。保留同组双勾选 `targets`，两种参数互斥。默认开启，显式设 `experimentalBatch: false` 可回退。两种模式都要求已有持续站点许可。
+
+- `steps` 限 1–12 步、执行最长 30 秒。首写前检查整批参数并绑定当前快照中的原节点。逐步核对归属、授权和节点身份。禁止回车和显式表单提交，同源导航只能放最后。
+- 默认 `observe: diff`。逐步的 `verified`、`skipped` 只说明该步核对时的状态，`completed` 只说明动作已执行。最终结果仍需看页面。出错即停，不回滚、不重放。
+- [隔离 Chrome](../../../test/plan-e2e.mjs) 已通过九步混合操作、四种末步导航及拒绝与中断用例。尚待同一提交的 v29 清单、baseline-v30 和 [form-v5](../../../evals/FORM-BENCHMARK.md) 默认 C/D 与独立 `mixed` 复测。真实采用率、耗时、成本和独立评审尚无结论，票保持开放。
+
+### 双勾选试验历史
+
+[第三轮](../../../evals/experiments/form-v3/README.md)全量双勾选两次采用均在两轮结束，另一次走单步。当时仅限两个原生复选框，显式快照在条件满足时补充分组信息。局部观察超时允许改读全树一次，严禁重发写入。下一轮按原门槛验收，所有超时均保留。
 
 隔离原型已选择 `chrome_act` 下的目标对。初次双勾选为 `verified / verified`，混合态或禁用时为 `unattempted / unattempted`，A 触发 B 重绘时为 `verified / unattempted`，A 的派发回执丢失时为 `unknown / unattempted`。见[专项结果](../../../evals/FORM-BENCHMARK.md)。默认值不变。[首次真实 C/D](../../../evals/experiments/form-v1/README.md)的双勾选决策中位数均为 4，D 仅一次采用批量且多一次快照。2026-12-30 决定保留隔离试验，暂不扩展混合字段。[form-v2](../../../evals/experiments/form-v2/README.md)中 D 三次都采用批量，仍追加 1、2、1 次快照。保留原验收条件，先验证 DOM 读回与新 AX 共同指向两个原节点时，明确给出已核实信号和新引用能否减少复核。批准公开范围仍需真实数据和独立评审。

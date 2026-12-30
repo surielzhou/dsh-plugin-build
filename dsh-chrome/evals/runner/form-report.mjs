@@ -146,7 +146,7 @@ function totals(data, scope) {
   const out = {};
   for (const key of ['assistantMessages','chromeDecisions','multiCallDecisions','chromeCalls',
     'chromeErrors','chromeTimeouts','stepToReplyMs','chromeMs']) out[key] = sum(s => s[key]);
-  for (const key of ['waits','screenshots','observations','batch']) {
+  for (const key of ['waits','screenshots','observations','batch','batchSteps']) {
     out[key] = Object.fromEntries(Object.keys(counters[key]).map(k => [k, sum(s => s[key]?.[k])]));
   }
   return out;
@@ -165,7 +165,7 @@ function comparablePair(sample, pair) {
     if (data[0].patch !== sha256Hex(overlayFor(group)) ||
         !same(data,r=>[r.task,r.patch,r.toolDefinition,r.toolSettings])) return false;
   }
-  // A/B intentionally add guidance; C/D change only the experimental flag.
+  // A/B intentionally add guidance; C/D change only batch availability.
   // The normalized C/D definitions have already been checked against traces.
   return pair === 'AB' ? same(sample,r=>[r.patch,r.toolDefinition,r.toolSettings]) &&
     sample[0].task !== sample[1].task : same(sample,r=>r.task) && sample[0].toolDefinition !== sample[1].toolDefinition;
@@ -183,6 +183,8 @@ export function compare(index) {
       const data = sample.filter(r=>r.group===group);
       const clean = comparable && data.every(r => r.ok && r.outcome === 'pass' && r.timedOut === false && r.auditDigest);
       groups[group] = {runs:data.length, pass:data.filter(r=>r.ok).length,clean,
+        mixedRuns:data.filter(r=>r.phase.batch.mixedCalls>0).length,
+        mixedCompletedRuns:data.filter(r=>r.ok && r.phase.batch.mixedCompleted>0).length,
         timedOut:data.filter(r=>r.timedOut).length, whole:totals(data,'whole'), phase:totals(data,'phase'),
         phaseDecisions:median(data.map(r=>r.phase.chromeDecisions)), decisions:median(data.map(r=>r.whole.chromeDecisions)),
         chromeCalls:median(data.map(r=>r.whole.chromeCalls)), firstInputTokens:median(data.map(r=>r.whole.firstInputTokens)),
@@ -191,7 +193,7 @@ export function compare(index) {
     }
     const validCD = pair === 'CD' && groups.C.clean && groups.D.clean;
     const adopted = sample.filter(r=>r.group==='D').every(r=>r.phase.chromeDecisions<=2 &&
-      r.phase.batch.calls===1 && r.phase.batch.planned===2 && r.phase.batch.verified===2 &&
+      r.phase.batch.calls===1 && r.phase.batch.checkPairs===1 && r.phase.batch.planned===2 && r.phase.batch.verified===2 &&
       r.phase.batch.dispatched===2 && r.phase.batch.interrupted===0 && r.phase.batch.replanned===0);
     output.push({scenario,groups,comparable, ...(scenario==='channels' && {
       twoRoundGate:validCD ? adopted && groups.D.phaseDecisions<=groups.C.phaseDecisions-1 : null,

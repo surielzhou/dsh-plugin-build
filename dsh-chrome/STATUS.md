@@ -11,7 +11,7 @@
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main（`8deb562`），合入后的插件目录与 `345eebd` 一致。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 指向 main。[dsh 第三轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203) 在 `73fe786` 通过基线 63/63、表单 36/36，#105、#106 已关闭。全量双勾选 2/4/2 轮，未过每次两轮门槛。
 - `feat/dsh-chrome-form-benchmark` 已补动作后观察超时恢复、分组提示和 [#107](https://github.com/surielzhou/dsh-plugin-build/issues/107) 失败审计。待 dsh 复测 [#97](https://github.com/surielzhou/dsh-plugin-build/issues/97)、[#100](https://github.com/surielzhou/dsh-plugin-build/issues/100)、#107 及 Gemini 独立评审。
-- [开发计划](docs/research/batch-execution-plan.md)的 P4 以真实双勾选对照为前提。当前混合页只测单步。P5 已接入[正式配对检查](evals/README.md#正式配对检查)，仍保持入口关闭，待正式复测及独立评审。
+- [批次候选](docs/research/batch-execution-plan.md)默认开放 `steps` 与双勾选 `targets`。已完成[盲测复核](docs/research/chrome-interaction-review.md)和隔离验证，等待 v29、baseline-v30、form-v5 的真实 Agent 验证。
 
 ## 历史进展
 
@@ -31,6 +31,9 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] 完成 `batch.steps` 的 12 类单步动作和 `check`。逐项预检，固定目标和标签，操作前复核权限、文档和条件。逐步回执区分确认、仅执行和未知结果。新增混合控件、动态标签、编辑器、原生日期时间和安全拒绝场景。
+- [x] 修复组合框内嵌输入命中、多选浮层卸载后的选中证明和零按下遮挡的原引用处理。更新 [form-v5](evals/FORM-BENCHMARK.md) 同版本开关对照、审计回放与逐步指标。
 
 - [x] 复核 [baseline-v28](evals/reports/baseline-v28.md) 与 [form-v3](evals/experiments/form-v3/README.md)，核对慢操作、Chrome 调用和 32 张截图标注。新增全组耗时、超时和最慢重复，保留失败和缺测。
 - [x] 局部 AX 超时后重新验权及比对文档，至多一次全树读取，不重发动作。仅持续授权的实验模式可提示同组目标。#107 补标签桥超时、历史前进后退、缺失标签与连接编号的审计回归。
@@ -134,8 +137,8 @@
 
 ## Next
 
-1. dsh 按[评测入口](evals/README.md)在同一干净候选核对实际插件、`REQUEST_CONTEXT`（32 个工具、无 MCP）、组内工具指纹和跨组归一化设置。运行 smoke-v28、baseline-v29 和 [form-v4](evals/FORM-BENCHMARK.md) C/D 预跑与全量。
-2. Gemini 独立评审 #97、#100、#107。核实只读回退不会重复派发、分组提示不替代执行校验、审计能区分拒绝与写入失败，核对慢样本和每次双勾选轮数。
+1. dsh 按[评测入口](evals/README.md)在同一干净候选核对实际插件、`REQUEST_CONTEXT`（32 个工具、无 MCP）、组内工具指纹和跨组归一化设置。运行 smoke-v29、baseline-v30 和 [form-v5](evals/FORM-BENCHMARK.md) C/D 预跑、全量 36 次及 mixed 6 次。
+2. Gemini 独立评审 #97、#100、#107。核实只读回退不会重复派发、分组提示不替代执行校验、审计能区分拒绝与写入失败，核对慢样本、每次双勾选轮数、目标替换及部分执行后的回执。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -146,16 +149,23 @@
 ## Blockers / Decisions needed
 
 - [票 10](.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md) 仍开放。D 全量双勾选采用 2/3。六场景 C → D 总调用 199 → 183，E2E 293.662 → 489.126 秒。向导第 2 对相差 203.461 秒，主要等待发生在随后的单项操作观察阶段。旧记录未注明超时的具体 CDP 方法。
-- 缺 form-v4 真实 Agent 结果与 v28 同口径正式双批。dsh 复测后评测检出回到 `main@8deb562`，须切到指定候选后再核对加载，不能把主线当候选。人工授权、生产任务和真实计费未核实。
+- 缺 form-v5 真实 Agent 结果与 v29 同口径正式双批。dsh 复测后评测检出回到 `main@8deb562`，须切到指定候选后再核对加载，不能把主线当候选。人工授权、生产任务和真实计费未核实。
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
 
+### #98 混合批次与控件复核（2026-12-30）
+
+- `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.1 的 Electron 执行 `test/host-actions.test.mjs --installed-dsh`，`DSH_BUNDLE_OK` 和 `HOST_ACTIONS_OK`。未修改日常 profile、安装状态或 dsh 评测检出。
+- `node test/form-e2e.mjs --plan` 通过 9 步混合操作和 4 种末步导航，含原生日期时间、纯文本编辑、ARIA 开关及单选、原生多选、焦点、标签与选项替换、提交拒绝、状态回退。三对本地脚本含快照 5 → 2 次，中位 929 → 653 ms。详见[数据与边界](evals/FORM-BENCHMARK.md#form-v5-的隔离结果)。
+- Chrome 159.0.8154.113 下还分别通过 `--batch --pairs=3`、`--pairs=1`、`--oracle` 和 `--cursor`。混合页两种方式均写对，两个错误保存反例均被识别。游标两次快照读取一次正文。未重跑外部业务任务、计费或人工审批。
+- `node evals/runner/run.mjs --validate --caseset v29` 33 条，SHA-256 `36d8c6efb65fa6a7810672caa1ea2a1d9f7d48c4104cc5995e1cda1cbbb31642`。`node test/replay.mjs` 离线归档回放通过。`node evals/runner/form-benchmark.mjs --plan` 默认 C/D 36 项，另加 `--cases mixed` 6 项。尚无该候选的真实模型结果。
+
 ### #98 第三轮复核及同分支修订（2026-12-30）
 
-- **唯一待测提交** [`d2302b0`](https://github.com/surielzhou/dsh-plugin-build/commit/d2302b056237fcabd9cbff5c1ec28269ab2c5a96)。在干净检出运行 `node evals/runner/run.mjs --caseset v28 --only-bucket l1_script --label smoke-form-v28-l1`，批次 `smoke-form-v28-l1__2026-12-30T01-59-15-887Z__32760` 通过 18/18。[Markdown](evals/reports/smoke-form-v28-l1.md) · [JSON](evals/reports/smoke-form-v28-l1.json)。这批仅运行候选脚本。外部插件目录预检为 `8deb562`，使用任一侧提交都无法通过混用版本的 C/D 检查。dsh 复测须统一到上述候选。归档提交仅补报告和说明。
+- **上一轮脚本验证** [`d2302b0`](https://github.com/surielzhou/dsh-plugin-build/commit/d2302b056237fcabd9cbff5c1ec28269ab2c5a96)。在干净检出运行 `node evals/runner/run.mjs --caseset v28 --only-bucket l1_script --label smoke-form-v28-l1`，批次 `smoke-form-v28-l1__2026-12-30T01-59-15-887Z__32760` 通过 18/18。[Markdown](evals/reports/smoke-form-v28-l1.md) · [JSON](evals/reports/smoke-form-v28-l1.json)。这批仅运行候选脚本。外部插件目录预检为 `8deb562`，使用任一侧提交都无法通过混用版本的 C/D 检查。dsh 复测须统一到上述候选。归档提交仅补报告和说明。
 
 - DeepSeek Harness 会话、[PR 回报](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203)与实际加载均为 `73fe786`。dsh 报告 smoke-v27 33/33。`node evals/runner/replay.mjs --label baseline-v28 --runs "$ORIGINAL_RUNS"` 回放 45 个 Agent 会话、168 条断言一致，授权落盘状态不能离线还原。按采集版驱动复算 [form-v3](evals/experiments/form-v3/README.md) 预跑、完整批次和截图标注。按新审计规则复查同批 36/36 相符。C、D 原始工具指纹不同，实验差异归一化后一致。
 - `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.1 的 `test/host-actions.test.mjs --installed-dsh` 返回 `DSH_BUNDLE_OK` 和 `HOST_ACTIONS_OK`。合成局部 AX 超时检验有组与无组回退、换文档、撤权、取消、全树再超时和单次写入。另验 `within` 不带出相邻控件、`interactiveOnly` 空树不读整页正文。没有复现原始 Chrome 卡顿。
