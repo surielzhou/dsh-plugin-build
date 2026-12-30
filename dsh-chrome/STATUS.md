@@ -160,6 +160,10 @@
 
 ### #98 外部盲评八项与 form-v6（2026-12-30）
 
+- **唯一复测提交** [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8)。插件、runner 和评测检出均固定 `4279b3887e0a38256eceb8908856b468d6cfacb8`。在干净候选执行 `node evals/runner/run.mjs --caseset v30 --only-bucket l1_script --label smoke-form-v30-l1`，批次 `smoke-form-v30-l1__2026-12-30T15-42-53-687Z__70765` [18/18 通过](evals/reports/smoke-form-v30-l1.md)（[JSON](evals/reports/smoke-form-v30-l1.json)）。`node test/replay.mjs` 回放通过 42 份，另 2 份历史异常按预期拒绝。
+- `node evals/runner/blind-benchmark.mjs` 使用同一套合成页面，`31fd55a` → `4279b38` 通过 6/18 → 18/18，含 #109、#110 原已通过的基础路径。[逐项结果与限制](evals/BLIND-BENCHMARK.md) · [原始计数](evals/experiments/blind-v1.json)。未将 #114 或 #115 计入这 18 项。
+- L1 和盲评脚本均运行于干净候选。预检记录 `loadedPluginMatchesRunner:false`，外部评测 profile 指向 `8deb562`。本轮未通过该 profile 运行真实模型。dsh 复测前须确认实际加载与指定候选一致。
+
 - `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.1 加载检查 `DSH_BUNDLE_OK`、`HOST_ACTIONS_OK` 和 `BLIND_HOST_OK` 通过。Host 使用模拟审批覆盖长脚本末尾风险、拒绝、审批期间换页、跨站、撤权及不重发路径。未改动实际安装或 profile。
 - Chrome 159.0.8154.113 的 `node test/form-e2e.mjs` 分别运行 `--blind`、`--plan`、`--cursor`、`--batch --pairs=3`、`--pairs=1` 与 `--oracle`，均通过。盲评覆盖组合框、遮挡、同源跳转、虚拟编辑器同构接口、480 个旧字段和延迟出现的抽屉。一次求值跳转只派发一次，确认新地址后明确原结果未知。混合四步含首次快照从 5 次调用降至 2 次。没有模型往返、真实审批或费用数据。
 - `node evals/runner/run.mjs --validate --caseset v30` 33 条，清单 SHA-256 `47e7c835b3c0eac7671e565b5f6568268a9d1e4c711bb74b3457ced8ff383824`。`node evals/runner/form-benchmark.mjs --plan` 36 项，另加 `--cases mixed` 6 项。form-v6 驱动指纹 `503c134958cff72b47ff6f557f6cbd7766887fc277391bf567458bc03002da1e`，包含报告程序。配置 C 显式关闭批次，D 采用默认值。新增遮挡派发、等待、观察和求值审批指标。

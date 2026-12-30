@@ -179,7 +179,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 
 [表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。[第二轮真实 C/D](evals/experiments/form-v2/README.md) 36/36 通过。双勾选为 3、4、3 轮，未达到每次至多两轮的要求。
 
-[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。下一轮 [form-v6](evals/FORM-BENCHMARK.md)、[盲评对照](evals/BLIND-BENCHMARK.md)和清单 v30 共用[本轮候选](STATUS.md#verification)。
+[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。下一轮 [form-v6](evals/FORM-BENCHMARK.md)、[盲评对照](evals/BLIND-BENCHMARK.md)和清单 v30 共用[本轮候选](STATUS.md#verification) [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8)。[L1 18/18](evals/reports/smoke-form-v30-l1.md) 通过，真实 Agent 本轮待测。
 
 [评测入口](evals/README.md)提供当前 v30 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
