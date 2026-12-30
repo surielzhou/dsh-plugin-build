@@ -22,7 +22,7 @@
   - `run.mjs --case agent-web-xhs-xinzhongshi --caseset v31 --label smoke-xhs-v31 --require-clean` 单独检查小红书用例，结果不计分。
   - `report.mjs --label baseline-v32` 生成新基线报告。按[归档协议](BASELINE.md#记录与复核)保留 JSON 与 Markdown，核对 `batchId`、`toolSettings` 和会话映射。候选也按批次号保存独立单批报告。基线和候选均已实测后执行[正式配对检查](README.md#正式配对检查)。`report.mjs --label candidate --baseline baseline-v32` 仅用于查看汇总比值。
 - 本机 Node 的调用方式：`ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs ...`。
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 本轮使用同一候选 [STATUS 所列候选](../STATUS.md#verification) 采集正式基线、form-v7 C/D 和独立 `mixed`。核对 `runnerCommit`、`loadedPluginCommit`、清洁状态、实际工具定义及[驱动指纹](FORM-BENCHMARK.md#复测步骤)。C 显式关闭批量，D 使用默认配置。仅 A/B 历史对照允许加载指定的旧插件。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 使用 [STATUS 所列候选](../STATUS.md#verification) 采集正式基线、form-v7 C/D 和独立 `mixed`、`interaction`。核对 `runnerCommit`、`loadedPluginCommit`、清洁状态、实际工具定义及[驱动指纹](FORM-BENCHMARK.md#复测步骤)。C 显式关闭批量，D 使用默认配置。仅 A/B 历史对照允许加载指定的旧插件。
 - `node test/host-actions.test.mjs --blind-only` 使用模拟传输、权限和审批响应，验证批准参数、拒绝路径及跳转时序。`node test/form-e2e.mjs --blind` 使用独立临时 Chrome 和回环页。两项均不写正式 Agent 会话。DSH 任务授权范围及真实审批卡的展示与交互另按[人工验收](MANUAL-ACCEPTANCE.md)记录。
 - 单 run 的进程调用（示意，最终参数固定在 runner config）：
   `dsh --profile dsh-chrome-eval --json --approval-policy never - < prompt.txt > raw/stdout.ndjson 2> raw/stderr.log`

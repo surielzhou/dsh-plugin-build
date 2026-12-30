@@ -19,7 +19,7 @@
 
 共 33 条用例，含 18 条 L1、7 条 `positive_browser_execution`、2 条 `permission_boundary` 和 6 条 negative。正式批次中 L1 各跑一次，Agent 各跑三次，共 63 次。
 
-[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 本轮固定候选 [STATUS 所列候选](../STATUS.md#verification)。在同一份干净检出执行 smoke-v31、baseline-v32、[form-v7](FORM-BENCHMARK.md) C/D、`mixed` 与 `interaction`，核对实际加载的插件和 runner。上一候选 `4279b38` 对应 v30、baseline-v31 与 form-v6，保留原记录，不能混用两轮结果。
+[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 本轮固定使用 [STATUS 所列候选](../STATUS.md#verification)。在同一份干净检出执行 smoke-v31、baseline-v32、[form-v7](FORM-BENCHMARK.md) C/D、`mixed` 与 `interaction`，核对实际加载的插件和 runner。上一候选 `4279b38` 对应 v30、baseline-v31 与 form-v6，保留原记录，不能混用两轮结果。
 
 [分页任务](cases/agent-fixture-cursor/case.json)要求认领自己新建的标签，以 500 字符为限续读[两段文本](../test/fixtures/cursor.html)，报告首尾代码。清单 v31 只允许一次快照起始请求，重复取首段会失败。正式批次共 168 条 Agent 断言。任何一次 Chrome 工具的 `INVALID_TOOL_OUTPUT` 都会使该运行失败。
 

@@ -163,6 +163,11 @@
 
 ### #98 通用交互与 form-v7（2026-12-31）
 
+- **唯一复测提交** [`2a8f071`](https://github.com/surielzhou/dsh-plugin-build/commit/2a8f07167715c7201752d186c017144fd199d1c8)（`2a8f07167715c7201752d186c017144fd199d1c8`）。插件和 runner 必须同版。后续归档提交仅含文档和证据。
+- 干净候选执行 `node evals/runner/run.mjs --caseset v31 --only-bucket l1_script --label smoke-form-v31-l1`，批次 `smoke-form-v31-l1__2026-12-30T16-26-06-656Z__82728` [18/18 通过](evals/reports/smoke-form-v31-l1.md)（[JSON](evals/reports/smoke-form-v31-l1.json)）。`node test/replay.mjs` 回放通过 43 份，按预期拒绝 2 份历史异常。L1 执行候选脚本。外部评测 profile 预检指向 `8deb562`，`loadedPluginMatchesRunner:false`，不计作真实 Agent 验收。
+- `node evals/runner/interaction-benchmark.mjs` 使用本地校验包，`4279b38` → `2a8f071` [正例 18/24 → 24/24，安全拒绝 0/3 → 3/3](evals/INTERACTION-BENCHMARK.md)。误写 3 → 0，中途清空 12 → 0。工具调用 57 → 57，工具区间 6,918 → 9,579 ms，观察正文 5,694 → 9,462 字符。无提速结论。[原始计数](evals/experiments/interaction-v1.json)。
+- `node evals/runner/blind-benchmark.mjs` 对照 `31fd55a`，[旧盲评回归 6/18 → 18/18](evals/experiments/blind-v2.json)。#114 和 #115 的 DSH 验收单列。
+
 - `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.1 的 Electron 以 `--installed-dsh` 运行 `host-actions.test.mjs` 通过。临时加载候选验证包和 Host 动作，未更改日常 profile。
 - Chrome 159.0.8154.113 用 `node test/form-e2e.mjs` 分别执行 `--text-ops`、`--visual-ops`、`--dynamic`、`--oracle`、`--plan`、`--blind`、`--cursor`、`--batch` 和 `--pairs=1` 均通过。长表单单对样本每组各保存一次，未计模型推理。验证了选区漂移、重名、悬停后节点变化、同色画布替换及按下后的中断。
 - `node evals/runner/run.mjs --validate --caseset v31` 验证 33 条，清单 SHA-256 `7775c3d29756b651fcdddb56ec1122fefc94dba32f815dc2346859facbc6948e`。[form-v7](evals/FORM-BENCHMARK.md) 驱动 `fe4de69879d1aa4e279c53e24d6c205d8965914f4d76e01cec6d74d7f43a9ef6`，`--plan` 分别为 36、6、6 次。原六场景与扩展任务分开，不能按计划数计为完成。

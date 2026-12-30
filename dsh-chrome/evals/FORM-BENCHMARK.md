@@ -77,7 +77,7 @@ node evals/runner/form-report.mjs --history evals/reports/baseline-v21.json --ru
 - 使用实际批准的 DSH 安装及已授权的本地测试 profile。以下变量分别代表安装版可执行文件、当前加载的目标提交、批次目录与相应原始运行目录。
 
 ```bash
-CANDIDATE_COMMIT=$(git rev-parse HEAD)
+CANDIDATE_COMMIT=2a8f07167715c7201752d186c017144fd199d1c8
 test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT" || exit 1
 BASE_COMMIT=345eebd66f0e3d70abbde6091606c584bd593ed7
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases channels --commit "$CANDIDATE_COMMIT"

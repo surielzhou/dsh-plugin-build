@@ -29,6 +29,10 @@ node evals/runner/blind-benchmark.mjs
 
 `snapshot`、`act` 是测量窗口内实际工具请求数。`full`、`partial` 是对应的 AX 树读取次数。`chars` 是交付的观察字符数，含 `embeddedChars`。`ms` 包括工具和核对页面的耗时。提前失败时调用量与耗时可能更低，不能按成功任务解释。没有模型、真实费用或人工审批数据。真实采用率、延迟、令牌和审批次数通过 [form-v7](FORM-BENCHMARK.md) 与真实复测核对。
 
+## 2026-12-31 通用交互回归
+
+[本轮原始计数](experiments/blind-v2.json)来自干净候选 [`2a8f071`](https://github.com/surielzhou/dsh-plugin-build/commit/2a8f07167715c7201752d186c017144fd199d1c8)，用同一对照脚本重跑旧版 `31fd55a` 与候选，结果 6/18 → 18/18。下表保留上一轮逐项记录。新增[跨组件对照](INTERACTION-BENCHMARK.md)单独计算。
+
 ## 2026-12-30 隔离对照结果
 
 [逐次结果](experiments/blind-v1.json)包含三对交替样本，版本固定为 [`31fd55a`](https://github.com/surielzhou/dsh-plugin-build/commit/31fd55a5a4746fc3e41ea0878d956759547473e8) → [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8)。Chrome/159.0.8154.113，`gitClean:true`。合计通过 6/18 → 18/18。调用、字符和毫秒为各组三次的中位数。
