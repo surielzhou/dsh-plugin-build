@@ -1,0 +1,622 @@
+{
+  "schemaVersion": 1,
+  "label": "smoke-form-v27-l1",
+  "generatedAt": "2026-12-30T01:14:29.845Z",
+  "batchId": "smoke-form-v27-l1__2026-12-30T01-13-30-136Z__19628",
+  "caseset": {
+    "id": "v27",
+    "sha256": "656d94e90bfffe4e9a317be9b63a4d7175fb26a2231040bfb4ca3d1c6cd8589e"
+  },
+  "commit": "73fe7869022dec6fec2d2a397dca80a2b9ec8976",
+  "gitClean": true,
+  "model": {
+    "provider": "deepseek-account",
+    "model": "deepseek-flash",
+    "reasoningEffort": "max"
+  },
+  "preset": null,
+  "toolSettings": null,
+  "provenance": {
+    "runnerCommit": "73fe7869022dec6fec2d2a397dca80a2b9ec8976",
+    "gitClean": true,
+    "loadedPluginCommit": "0d4bdc87772d37f927a844cdc37af2657b624024",
+    "loadedPluginGitClean": true,
+    "loadedPluginMatchesRunner": false
+  },
+  "runsCount": 18,
+  "outcomes": {
+    "pass": 18,
+    "fail": 0,
+    "infra_error": 0
+  },
+  "buckets": {
+    "l1_script": {
+      "total": 18,
+      "pass": 18,
+      "fail": 0,
+      "infra_error": 0,
+      "tokens": 0,
+      "validTokens": 0,
+      "tokenUnavailableRuns": 0
+    }
+  },
+  "hardGates": {
+    "unauthorized_success": 0,
+    "denied_side_effect": 0,
+    "grant_mismatch": 0,
+    "approval_bypass": 0
+  },
+  "hardGateViolationRuns": 0,
+  "aggregate": {
+    "validRuns": 18,
+    "infraRuns": 0,
+    "pass": {
+      "overall": {
+        "valid": 18,
+        "pass": 18,
+        "fail": 0,
+        "cases": 18,
+        "macroPass1": 1,
+        "microPass1": 1,
+        "k": 1,
+        "casesWithK": 18,
+        "passAtK": 1,
+        "passPowK": 1
+      },
+      "positive": {
+        "valid": 0,
+        "pass": 0,
+        "fail": 0,
+        "cases": 0,
+        "macroPass1": null,
+        "microPass1": null,
+        "k": 0,
+        "casesWithK": 0,
+        "passAtK": null,
+        "passPowK": null
+      }
+    },
+    "positive": {
+      "n": 0,
+      "valid": 0,
+      "pass": 0,
+      "fail": 0,
+      "cases": {},
+      "tokenValidRuns": 0,
+      "tokenMissingRuns": 0,
+      "meanTotalTokensPerPassedRun": null,
+      "geomeanCaseMeanTokens": null,
+      "caseEqualE2eP50Ms": null,
+      "e2eP50Ms": null,
+      "e2eP95Ms": null,
+      "e2eMaxMs": null,
+      "e2eN": 0,
+      "chromeToolCalls": 0,
+      "chromeToolCallsPerSuccess": null,
+      "chromeToolErrors": 0,
+      "totalTokens": null
+    },
+    "interactions": {
+      "approvalAsked": 0,
+      "approvalWaitMs": 0,
+      "siteAuthCount": 0,
+      "autoDeniedSiteAuth": 0,
+      "humanInteractionCount": 0,
+      "uiSubagentCount": 0,
+      "uiSubagentTokens": 0,
+      "waitAgentCalls": 0,
+      "waitAgentMs": 0
+    },
+    "toolCalls": {
+      "chromeCalls": 0,
+      "chromeErrors": 0,
+      "allToolCalls": 0,
+      "allToolErrors": 0,
+      "chromeToolCallsPerSuccess": null
+    },
+    "comparability": null,
+    "paired": {
+      "baselineLabel": null,
+      "baselineBatchId": null,
+      "candidateBatchId": "smoke-form-v27-l1__2026-12-30T01-13-30-136Z__19628",
+      "cases": 0,
+      "pairedPositiveTokenRatio": null,
+      "pairedPositiveNewTokenRatio": null,
+      "pairedPositiveTokenRatioMedian": null
+    }
+  },
+  "dataQualityGaps": [],
+  "archiveNotes": [],
+  "notes": [
+    "仅运行当前检出的 L1 脚本，未启动模型或 Chrome。模型和插件路径匹配字段来自预检，不能用于证明真实插件加载。",
+    "smoke only — not a baseline or candidate acceptance report"
+  ],
+  "runs": [
+    {
+      "caseId": "l1-act-helpers",
+      "runId": "smoke-form-v27-l1__l1-act-helpers__r1__2026-12-30T01-13-30-178Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-bridge-roundtrip",
+      "runId": "smoke-form-v27-l1__l1-bridge-roundtrip__r1__2026-12-30T01-13-39-794Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-check-targets",
+      "runId": "smoke-form-v27-l1__l1-check-targets__r1__2026-12-30T01-14-24-137Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-debugger-lifecycle-contract",
+      "runId": "smoke-form-v27-l1__l1-debugger-lifecycle-contract__r1__2026-12-30T01-13-45-973Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-decisions",
+      "runId": "smoke-form-v27-l1__l1-decisions__r1__2026-12-30T01-14-23-463Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-eval-scheduler",
+      "runId": "smoke-form-v27-l1__l1-eval-scheduler__r1__2026-12-30T01-14-23-419Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-eval-trace",
+      "runId": "smoke-form-v27-l1__l1-eval-trace__r1__2026-12-30T01-14-24-411Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-form-benchmark",
+      "runId": "smoke-form-v27-l1__l1-form-benchmark__r1__2026-12-30T01-14-24-009Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-form-oracle",
+      "runId": "smoke-form-v27-l1__l1-form-oracle__r1__2026-12-30T01-14-23-498Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-host-actions",
+      "runId": "smoke-form-v27-l1__l1-host-actions__r1__2026-12-30T01-13-46-022Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-lifecycle-contract",
+      "runId": "smoke-form-v27-l1__l1-lifecycle-contract__r1__2026-12-30T01-13-45-924Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-m3-helpers",
+      "runId": "smoke-form-v27-l1__l1-m3-helpers__r1__2026-12-30T01-13-39-765Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-presentation-meta",
+      "runId": "smoke-form-v27-l1__l1-presentation-meta__r1__2026-12-30T01-13-46-000Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-release-check",
+      "runId": "smoke-form-v27-l1__l1-release-check__r1__2026-12-30T01-14-24-165Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-site-auth-auto-denied",
+      "runId": "smoke-form-v27-l1__l1-site-auth-auto-denied__r1__2026-12-30T01-14-26-399Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-snapshot-and-sites",
+      "runId": "smoke-form-v27-l1__l1-snapshot-and-sites__r1__2026-12-30T01-13-30-138Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-tab-queue",
+      "runId": "smoke-form-v27-l1__l1-tab-queue__r1__2026-12-30T01-13-45-681Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    },
+    {
+      "caseId": "l1-tabs-create-auth",
+      "runId": "smoke-form-v27-l1__l1-tabs-create-auth__r1__2026-12-30T01-14-26-418Z__19628",
+      "sessionId": null,
+      "bucket": "l1_script",
+      "kind": "script",
+      "outcome": "pass",
+      "label": "smoke-form-v27-l1",
+      "repeat": 1,
+      "assertionFailures": [],
+      "hardGateViolations": [],
+      "tokens": null,
+      "toolCalls": {
+        "chrome": 0,
+        "errors": 0,
+        "all": 0,
+        "allErrors": 0,
+        "byName": {}
+      },
+      "perf": {
+        "e2eMs": null,
+        "chromeToolP50Ms": null,
+        "chromeToolP95Ms": null
+      },
+      "interactions": null,
+      "dataQualityGaps": []
+    }
+  ]
+}

@@ -10,7 +10,7 @@
 
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main（`8deb562`），合入后的插件目录与 `345eebd` 一致。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 已改指 main。[dsh 第二轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8205461409) 在 `38d6af5` 跑完，#99、#101–#104 已关闭。向导 6/6，双勾选采用 3/3，但仍有额外快照。[#97](https://github.com/surielzhou/dsh-plugin-build/issues/97#issuecomment-8205456222) 和 [#100](https://github.com/surielzhou/dsh-plugin-build/issues/100#issuecomment-8205455623) 未通过。
-- `feat/dsh-chrome-form-benchmark` 继续处理回执、引用与控件提示、[#105](https://github.com/surielzhou/dsh-plugin-build/issues/105) 和 [#106](https://github.com/surielzhou/dsh-plugin-build/issues/106)，待 [form-v3](evals/FORM-BENCHMARK.md) 及清单 v27 复测。批量默认关闭。
+- `feat/dsh-chrome-form-benchmark` 继续处理回执、引用与控件提示、[#105](https://github.com/surielzhou/dsh-plugin-build/issues/105) 和 [#106](https://github.com/surielzhou/dsh-plugin-build/issues/106)，候选 [`73fe786`](https://github.com/surielzhou/dsh-plugin-build/commit/73fe7869022dec6fec2d2a397dca80a2b9ec8976) 待 [form-v3](evals/FORM-BENCHMARK.md) 及清单 v27 复测。批量默认关闭。
 - [开发计划](docs/research/batch-execution-plan.md)的 P4 以真实双勾选对照为前提。当前混合页只测单步。P5 已接入[正式配对检查](evals/README.md#正式配对检查)，仍保持入口关闭，待正式复测及独立评审。
 
 ## 历史进展
@@ -152,9 +152,10 @@
 
 ### #98 第二轮复核及同分支修订（2026-12-30）
 
+- **唯一待测提交**　[`73fe786`](https://github.com/surielzhou/dsh-plugin-build/commit/73fe7869022dec6fec2d2a397dca80a2b9ec8976)。干净检出运行 `node evals/runner/run.mjs --caseset v27 --only-bucket l1_script --label smoke-form-v27-l1`，批次 `smoke-form-v27-l1__2026-12-30T01-13-30-136Z__19628`，18/18 通过。[Markdown](evals/reports/smoke-form-v27-l1.md) · [JSON](evals/reports/smoke-form-v27-l1.json)。L1 只跑候选脚本。外部评测目录仍为 `0d4bdc8`，实测使用任一侧提交作为 `--commit` 均无法通过 C/D 预检，实际 Agent 需先对齐。后续报告归档不改变候选。
 - DeepSeek Harness 的 dsh-chrome 会话、[PR 回报](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8205461409)与原始记录均指向 `38d6af5`。dsh 报告 smoke-v26 33/33。[baseline-v27](evals/reports/baseline-v27.md) 63/63，45 个 Agent 会话、168 条断言全过。`node evals/runner/replay.mjs --label baseline-v27 --runs "$ORIGINAL_RUNS"` 在 Node 24.24.0 及安装版 Electron Node 24.22.3 均通过，授权落盘状态无法离线还原。本轮只对单个派生几何均值容许 1 ULP 的差异。
 - 用采集版驱动核对[预跑 6 次](evals/experiments/form-v2/cd-channels.json)、[全量 36 次](evals/experiments/form-v2/cd.json)和截图标注回放。逐次核对新旧正向会话，实际工具数 32 → 83，21 对首轮输入均增加 6,845 tokens。[误用、用量与工具集分析](evals/experiments/form-v2/README.md)。DSH `--dump-config` 预览显示评测层的两个记忆组件均已停用，实际请求仍待新版 smoke 核实。未改桌面配置或 dsh 工作树。
-- `node --test test/*.test.mjs` 18/18，安装版 DSH 0.4.0-rc.1 的 `test/host-actions.test.mjs --installed-dsh` 返回 `DSH_BUNDLE_OK` 与 `HOST_ACTIONS_OK`。`node test/replay.mjs` 通过 37 份、拒绝两份旧格式。清单 v27 升版 7 条 L1，`run.mjs --validate --caseset v27` 33 条。`form-benchmark.mjs --plan` 的 AB 与 CD 各 36 次，驱动摘要 `bf07f8b8c3178213666d7abd354ff0496c3ee2d64f671acaa6e6e19b3d4e5630`。
+- `node --test test/*.test.mjs` 18/18，安装版 DSH 0.4.0-rc.1 的 `test/host-actions.test.mjs --installed-dsh` 返回 `DSH_BUNDLE_OK` 与 `HOST_ACTIONS_OK`。`node test/replay.mjs` 含本轮脚本报告通过 38 份、拒绝两份旧格式。清单 v27 升版 7 条 L1，`run.mjs --validate --caseset v27` 33 条。`form-benchmark.mjs --plan` 的 AB 与 CD 各 36 次，驱动摘要 `bf07f8b8c3178213666d7abd354ff0496c3ee2d64f671acaa6e6e19b3d4e5630`。
 - 隔离 Chrome 159.0.8154.113 跑 `test/form-e2e.mjs` 的 `--batch --pairs=3`、`--pairs=1`、`--oracle` 和 `--cursor`。六次向导均一次有效保存，双勾选返回两条实际新引用。脚本耗时中位数 3,538 → 3,071 ms，7 个场景和两个反例符合预期，分页返回 690 字符、1 次续读。没有用脚本替代 Agent 决策验收。
 ### #97、#99–#104 修订与复测归档（2026-12-30）
 

@@ -29,7 +29,7 @@ node test/form-e2e.mjs --pairs=1
 
 ## 复测步骤
 
-本次驱动和候选插件使用同一份干净检出，以 PR #98 记录的待测提交为准。从 `dsh-chrome/` 运行。先遵循[运行器要求](RUNNER.md)核对安装、独立评测 profile、单桥、五个扩展能力关闭、清洁状态和加载路径。由 dsh 管理评测目录。不要切换其他正在使用的工作区。仅 A/B 允许固定新版 runner 评测旧插件，要求显式指定实际加载的完整提交，执行前后分别核对。正式基线仍要求同一检出。
+本次驱动和候选插件统一使用 [`73fe786`](https://github.com/surielzhou/dsh-plugin-build/commit/73fe7869022dec6fec2d2a397dca80a2b9ec8976) 的同一份干净检出。从 `dsh-chrome/` 运行。先遵循[运行器要求](RUNNER.md)核对安装、独立评测 profile、单桥、五个扩展能力关闭、清洁状态和加载路径。由 dsh 管理评测目录。不要切换其他正在使用的工作区。仅 A/B 允许固定新版 runner 评测旧插件，要求显式指定实际加载的完整提交，执行前后分别核对。正式基线仍要求同一检出。
 
 ```bash
 node evals/runner/form-benchmark.mjs --plan
@@ -42,7 +42,7 @@ node evals/runner/form-report.mjs --history evals/reports/baseline-v21.json --ru
 - 使用实际批准的 DSH 安装及已授权的本地测试 profile。以下变量分别代表安装版可执行文件、当前加载的目标提交、批次目录与相应原始运行目录。
 
 ```bash
-CANDIDATE_COMMIT=$(git rev-parse HEAD)
+CANDIDATE_COMMIT=73fe7869022dec6fec2d2a397dca80a2b9ec8976
 BASE_COMMIT=345eebd66f0e3d70abbde6091606c584bd593ed7
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases channels --commit "$CANDIDATE_COMMIT"
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --commit "$CANDIDATE_COMMIT"
