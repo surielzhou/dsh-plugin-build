@@ -33,6 +33,7 @@
 
 ## Done
 
+- [x] 核对补充照片与候选的[通用交互边界](docs/research/chrome-interaction-review.md#通用交互与组件边界)，更正 README 中过时的批次默认值。复测仍使用 `4279b38`。
 - [x] 补全嵌套组合控件与零按下回执、同源导航后只读恢复、编辑器整份替换与核验、焦点与浮层快照、有界等待及求值审批风险提示。新增[盲评隔离对照](evals/BLIND-BENCHMARK.md)及 [form-v6](evals/FORM-BENCHMARK.md) 采集和报告。
 - [x] 完成 `batch.steps` 的 12 类单步动作和 `check`。逐项预检，固定目标和标签，操作前复核权限、文档和条件。逐步回执区分确认、仅执行和未知结果。新增混合控件、动态标签、编辑器、原生日期时间和安全拒绝场景。
 - [x] 修复组合框内嵌输入命中、多选浮层卸载后的选中证明和零按下遮挡的原引用处理。更新 [form-v5](evals/FORM-BENCHMARK.md) 同版本开关对照、审计回放与逐步指标。
@@ -160,6 +161,7 @@
 
 ### #98 外部盲评八项与 form-v6（2026-12-30）
 
+- 文档复核时重跑 `node --test test/act-helpers.test.mjs test/host-actions.test.mjs`，两项通过，覆盖修饰键、默认批次入口及显式关闭。尚未用无全局 API 的真实编辑器验收通用输入。
 - **唯一复测提交** [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8)。插件、runner 和评测检出均固定 `4279b3887e0a38256eceb8908856b468d6cfacb8`。在干净候选执行 `node evals/runner/run.mjs --caseset v30 --only-bucket l1_script --label smoke-form-v30-l1`，批次 `smoke-form-v30-l1__2026-12-30T15-42-53-687Z__70765` [18/18 通过](evals/reports/smoke-form-v30-l1.md)（[JSON](evals/reports/smoke-form-v30-l1.json)）。`node test/replay.mjs` 回放通过 42 份，另 2 份历史异常按预期拒绝。
 - `node evals/runner/blind-benchmark.mjs` 使用同一套合成页面，`31fd55a` → `4279b38` 通过 6/18 → 18/18，含 #109、#110 原已通过的基础路径。[逐项结果与限制](evals/BLIND-BENCHMARK.md) · [原始计数](evals/experiments/blind-v1.json)。未将 #114 或 #115 计入这 18 项。
 - L1 和盲评脚本均运行于干净候选。预检记录 `loadedPluginMatchesRunner:false`，外部评测 profile 指向 `8deb562`。本轮未通过该 profile 运行真实模型。dsh 复测前须确认实际加载与指定候选一致。

@@ -191,7 +191,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 
 | 配置 | 默认 |
 |---|---|
-| `experimentalBatch` | false（双勾选原型，仅在评测时启用） |
+| `experimentalBatch` | `true`（启用[混合步骤和双勾选](#批次操作)，显式设为 `false` 可同时关闭两种入口） |
 | `snapshot.maxChars` / `snapshot.maxNodes` | 12000 / 400 |
 | `timeouts.toolDefaultMs` / `navigationMs` / `screenshotMs` / `attachMs` | 30000 / 60000 / 60000 / 10000 |
 | `approvalTimeoutMs` | 120000（超时拒绝） |
