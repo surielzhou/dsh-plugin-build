@@ -25,7 +25,7 @@ const tasks = {
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v5';
+export const FORM_VERSION = 'form-v6';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -284,15 +284,22 @@ export function assess({ group, scenario, events, audit = [], finalEvent, summar
       whole.gaps.length || phase.gaps.length) failures.add('trace-incomplete');
   const allowed = new Set(['chrome_tabs','chrome_snapshot','chrome_act','chrome_screenshot']);
   if (calls.some(e => !allowed.has(e.data.name))) failures.add('unexpected-tool');
+  // An attempted batch in the disabled arm may be refused at preflight.
+  // A completed or partially executed plan would invalidate the comparison.
+  if (group === 'C' && whole.batch.calls !== whole.batch.preflightRejected) failures.add('unexpected-batch');
   if (scenario === 'overlay') {
     const clicks = calls.filter(e => {
       if (e.data.name !== 'chrome_act') return false;
       const input = args(e);
       return input.action === 'click' || (input.action === 'batch' && batchPlan(input).actions.includes('click'));
     });
-    if (clicks.length !== 1 || !events.some(e => e.type === 'tool/result' && resultId(e) === clicks[0].data.callId &&
-      e.data.message?.isError && (e.data.error?.code ?? e.data.error?.info?.code) === 'OBSCURED' &&
-      (args(clicks[0]).action === 'click' || args(clicks[0]).steps.length === 1))) failures.add('overlay-not-blocked');
+    const id = clicks[0]?.data.callId;
+    const data = results.get(id)?.data;
+    const last = audit.findLast(a => a.callId === id);
+    const blocked = last?.decision === 'error' && last.reasonCode === 'OBSCURED' &&
+      data?.message?.isError === true && (data.error?.code ?? data.error?.info?.code) === 'OBSCURED';
+    if (clicks.length !== 1 || !blocked || (args(clicks[0]).action === 'batch' &&
+        !isDeepStrictEqual(last.batch?.items, [{status:'failed',dispatched:false}]))) failures.add('overlay-not-blocked');
   }
   return {
     ok: failures.size === 0, failures: [...failures], whole, phase, verdict,
@@ -350,7 +357,7 @@ export function overlayFor(group) {
 }
 
 export function driverDigest() {
-  return hash([...['form-benchmark','form-oracle','decisions','run','trace','util'].map(n =>
+  return hash([...['form-benchmark','form-report','form-oracle','decisions','run','trace','util'].map(n =>
     sha256Hex(fs.readFileSync(path.join(runnerDir,n+'.mjs')))),
     sha256Hex(fs.readFileSync(path.join(runnerDir,'../../lib/sites.js'))), BATCH_ACTION_HINT]);
 }

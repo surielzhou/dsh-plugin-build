@@ -51,9 +51,11 @@ function addObservation(stats, kind, obs, message, gaps) {
   const n = obs?.characters;
   const counters = ['full', 'partial', 'text'];
   const timeout = obs?.reads?.partialTimeout;
+  const settle = obs?.settleState;
   if (!isCount(n) || n > body.length || (kind === 'explicit' && n !== body.length)
       || (n < body.length && body.at(-n - 1) !== '\n')
       || counters.some(key => !isCount(obs?.reads?.[key]))
+      || (settle !== undefined && (kind !== 'embedded' || !['quiet','widen','busy'].includes(settle)))
       || (timeout !== undefined && (kind !== 'embedded' || obs.reads.partial !== 1 || obs.reads.full !== 1
         || !['Accessibility.queryAXTree','Accessibility.getPartialAXTree'].includes(timeout)))) {
     gaps.add('invalid_observation');
@@ -63,6 +65,7 @@ function addObservation(stats, kind, obs, message, gaps) {
   stats[kind + 'Chars'] += n;
   for (const key of counters) stats[key] += obs.reads[key];
   if (timeout) stats.partialTimeouts++;
+  if (settle) stats[{ quiet:'settleQuiet', widen:'settleWiden', busy:'settleBusy' }[settle]]++;
   if (obs.continued) stats.continued++;
   if (obs.truncated) stats.truncated++;
   if (obs.continued && obs.truncated) stats.retruncated++;
@@ -114,7 +117,27 @@ export function batchStepDone(item, action) {
     (item?.status === 'skipped' && item.dispatched === false);
 }
 
-function addBatch(stats, stepCounts, args, items, failed, preflight, gaps) {
+// A failed batch can still have confirmed earlier steps. Count those receipts,
+// never the entire plan or the enclosing call's latency as the wait duration.
+function addStep({signals, waits}, step, item) {
+  if (item.status === 'unattempted') return;
+  const done = batchStepDone(item, step.action);
+  if (step.action === 'select' || step.action === 'choose') {
+    signals[step.action + (done ? 'Succeeded' : item.status === 'unknown' ? 'Unknown' : 'Failed')]++;
+  }
+  if (!done) return;
+  if (step.waitFor) waits.planEmbedded++;
+  if (step.action !== 'wait') return;
+  if (step.for) waits.planCondition++;
+  else {
+    waits.planFixed++;
+    const ms = step.ms === undefined ? 500 : step.ms;
+    if (isCount(ms) && ms <= 60000) waits.planFixedRequestedMs += ms;
+  }
+}
+
+function addBatch(summary, args, items, failed, preflight, gaps) {
+  const { batch:stats, batchSteps:stepCounts } = summary;
   stats.calls++;
   const {explicit, planned, valid, actions, checkPair} = batchPlan(args);
   const mixed = new Set(actions).size > 1;
@@ -149,9 +172,10 @@ function addBatch(stats, stepCounts, args, items, failed, preflight, gaps) {
     if (!done) stopped = true;
     if (status === 'unattempted') unattempted = true;
   }
-  for (const item of items) {
+  for (const [i,item] of items.entries()) {
     stats[item.status]++;
     if (item.dispatched) stats.dispatched++;
+    if (explicit && (!stopped || failed)) addStep(summary, args.steps[i], item);
   }
   if (stopped && !failed) gaps.add('inconsistent_batch_success');
   if (mixed && !stopped && !failed) stats.mixedCompleted++;
@@ -170,15 +194,20 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       stateMs: 0, layoutMs: 0, otherMs: 0, unclassifiedMs: 0 },
     waits: { explicit: 0, embedded: 0, explicitMs: 0, embeddedMs: 0,
       fixed: 0, condition: 0, fixedMs: 0, conditionMs: 0, fixedRequestedMs: 0,
+      planFixed: 0, planFixedRequestedMs: 0, planCondition: 0, planEmbedded: 0,
       timeouts: 0, fixedTimeouts: 0, conditionTimeouts: 0, embeddedTimeouts: 0 },
     observations: { explicit: 0, embedded: 0, explicitChars: 0, embeddedChars: 0,
+      settleQuiet: 0, settleWiden: 0, settleBusy: 0,
       continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, partialTimeouts: 0, text: 0 },
+    signals: { chooseSucceeded: 0, chooseFailed: 0, chooseUnknown: 0,
+      selectSucceeded: 0, selectFailed: 0, selectUnknown: 0,
+      obscured: 0, editorVerified: 0, navigated: 0, evalCalls: 0, evalWithSummary: 0, evalSummaryRate: null },
     batchSteps: Object.fromEntries(Array.from(STEP_ACTIONS, action => [action, 0])),
     batch: { calls: 0, stepCalls: 0, checkPairs: 0, mixedCalls: 0, mixedCompleted: 0,
       preflightRejected: 0, planned: 0, dispatched: 0, verified: 0, completed: 0, skipped: 0, failed: 0,
       unknown: 0, unattempted: 0, interrupted: 0, replanned: 0 },
   };
-  const { form, screenshots, waits, batch } = summary;
+  const { form, screenshots, waits, batch, signals } = summary;
   const times = { chrome: [], model: [], screenshots: [], state: [], layout: [], other: [], unclassified: [],
     explicit: [], embedded: [], fixed: [], condition: [] };
   const stepStarts = new Map();
@@ -280,9 +309,22 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     if (name === 'chrome_snapshot' && !failed && result) {
       addObservation(summary.observations, 'explicit', meta, message, gaps);
     }
+    if (name === 'chrome_eval') {
+      signals.evalCalls++;
+      if (message?.isError === false && meta?.navigated === true) signals.navigated++;
+      if (typeof args?.summary === 'string' && args.summary.trim()) signals.evalWithSummary++;
+    }
     if (name !== 'chrome_act') continue;
     const action = args?.action;
     increment(summary.actions, ACTIONS.has(action) ? action : 'other');
+    if (failed && code === 'OBSCURED') signals.obscured++;
+    if (['choose','select'].includes(action) && typeof message?.isError === 'boolean') {
+      signals[action + (failed ? 'Failed' : 'Succeeded')]++;
+    }
+    if (message?.isError === false) {
+      if (meta?.navigated === true) signals.navigated++;
+      if (meta?.editorVerified === true && (action === 'type' || action === 'batch')) signals.editorVerified++;
+    }
     const mode = args?.observe ?? (action === 'batch' && Array.isArray(args.steps) ? 'diff' : 'none');
     summary.observe[['diff', 'full', 'none'].includes(mode) ? mode : 'other']++;
     if (!failed && result) {
@@ -337,7 +379,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
         ?? (failed ? entries?.findLast(e => e.decision === 'error')?.batch?.items : undefined);
       const preflight = failed && isBatchPreflight(entries, code);
       if (preflight && items !== undefined) gaps.add('conflicting_batch_receipt');
-      if (addBatch(batch, summary.batchSteps, args, items, failed, preflight, gaps)) {
+      if (addBatch(summary, args, items, failed, preflight, gaps)) {
         batch.interrupted++;
         const next = decisions.find(seq => seq > result?.seq);
         if (next !== undefined) replanned.add(next);
@@ -345,6 +387,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     }
   }
   form.recoveryDecisions = recovered.size;
+  if (signals.evalCalls) signals.evalSummaryRate = signals.evalWithSummary / signals.evalCalls;
   batch.replanned = replanned.size;
   screenshots.ms = elapsed(times.screenshots);
   for (const key of ['state', 'layout', 'other', 'unclassified']) screenshots[key + 'Ms'] = elapsed(times[key]);

@@ -146,9 +146,12 @@ function totals(data, scope) {
   const out = {};
   for (const key of ['assistantMessages','chromeDecisions','multiCallDecisions','chromeCalls',
     'chromeErrors','chromeTimeouts','stepToReplyMs','chromeMs']) out[key] = sum(s => s[key]);
-  for (const key of ['waits','screenshots','observations','batch','batchSteps']) {
-    out[key] = Object.fromEntries(Object.keys(counters[key]).map(k => [k, sum(s => s[key]?.[k])]));
+  for (const key of ['waits','screenshots','observations','batch','batchSteps','signals']) {
+    out[key] = Object.fromEntries(Object.keys(counters[key]).filter(k => k !== 'evalSummaryRate')
+      .map(k => [k, sum(s => s[key]?.[k])]));
   }
+  const {evalCalls,evalWithSummary} = out.signals;
+  out.signals.evalSummaryRate = evalCalls > 0 && evalWithSummary !== null ? evalWithSummary / evalCalls : null;
   return out;
 }
 
@@ -205,7 +208,7 @@ export function compare(index) {
     const e2eMs = sumOf(data,r=>r.e2eMs);
     const slowest = e2eMs == null ? null : data.reduce((a,b)=>a.e2eMs >= b.e2eMs ? a : b);
     groupTotals[group] = {runs:data.length, e2eMs, tokens:sumOf(data,r=>r.tokens?.total),
-      ...row(totals(data,'whole'),['chromeCalls','chromeTimeouts','chromeMs','stepToReplyMs']),
+      ...row(totals(data,'whole'),['chromeCalls','chromeTimeouts','chromeMs','stepToReplyMs','waits','observations','signals']),
       slowest:slowest && row(slowest,['scenario','repeat','e2eMs'])};
   }
   return {experimentOnly:true, ...row(index,['version','batchId','env','provenance','driver']), groupTotals, comparisons:output};

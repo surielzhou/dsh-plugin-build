@@ -20,7 +20,7 @@
 
 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的[第三轮真实专项](../../evals/experiments/form-v3/README.md)完成 36/36，双勾选 2/4/2 轮。其中两次自然采用批量，另一次走单步。原定 form-v4 的分组提示和只读恢复随本轮一起复测。
 
-`node test/form-e2e.mjs --plan` 已在隔离 Chrome 通过九步混合操作、四种末步导航及拒绝与中断用例。待 dsh 核对干净候选及实际加载版本，按清单 v29 跑 smoke-v29、baseline-v30 和 [form-v5](../../evals/FORM-BENCHMARK.md)，再结合 Gemini 独立评审决定是否合入。
+`node test/form-e2e.mjs --plan` 已在隔离 Chrome 通过九步混合操作、四种末步导航及拒绝与中断用例。待 dsh 核对干净候选及实际加载版本，按清单 v30 跑 smoke-v30、baseline-v31 和 [form-v6](../../evals/FORM-BENCHMARK.md)，再结合 Gemini 独立评审决定是否合入。
 
 ### 原始分期与估算（2026-12-29）
 
@@ -104,7 +104,7 @@
 | C 关闭批量 | 当前候选显式设置 `experimentalBatch: false` | 同版单步及 `fill` 已能省多少轮，哪些场景仍需额外读取 |
 | D 默认配置 | 与 C 同一提交、任务和系统提示，允许模型自行选择批量 | 相比 C 还省多少轮？双勾选和混合字段分开记录结果 |
 
-[form-v5](../../evals/FORM-BENCHMARK.md) 默认跑 C/D 六场景，共 36 次。另用 `--groups CD --cases mixed` 跑 6 次，独立核对勾选、填写和下拉选择的事件与末态，区分整批完成、部分合并和单步完成。A/B 只作历史参考。
+[form-v6](../../evals/FORM-BENCHMARK.md) 默认跑 C/D 六场景，共 36 次。另用 `--groups CD --cases mixed` 跑 6 次，独立核对勾选、填写和下拉选择的事件与末态，区分整批完成、部分合并和单步完成。A/B 只作历史参考。
 
 先核对加载的提交和任务指纹。固定专项驱动与页面，记录外置测试材料哈希。核对组内工具指纹和跨组归一化配置，另记系统引导、任务文本及首轮输入 token。C/D 仅用于比较同一提交上的批量开关，正式优化结论仍需独立双批证据。
 

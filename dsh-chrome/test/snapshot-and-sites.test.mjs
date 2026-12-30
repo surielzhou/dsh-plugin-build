@@ -213,4 +213,71 @@ assert.equal(postActionOriginDecision('https://b.test/page', { allowedOrigins: [
 assert.deepEqual(postActionOriginDecision('https://blocked.test/x', { allowedOrigins: ['https://blocked.test'], blockedOrigins: ['https://blocked.test'] }), { allowed: false, origin: 'https://blocked.test', blocked: true });
 assert.equal(postActionOriginDecision('about:blank', { allowedOrigins: [] }).allowed, true);
 
+// A late dialog survives even the frozen cache cap. Its controls remain
+// visible in a diff against a previously truncated view.
+{
+  const old = Array.from({length:4200},(_,i) => field(100+i,'textbox','Old '+i));
+  const root = ids => field(1,'RootWebArea','Wizard',{},[2,...ids]);
+  const before = [root([]),field(2,'form','Archive',{},old.map(n=>n.nodeId)),...old];
+  const previous = compressAxTree(before,{maxChars:500}).previous;
+  assert.equal(previous.complete,false);
+  const opened = [root([3]),...before.slice(1),field(3,'dialog','Validation',{},[4,5]),
+    field(4,'textbox','Query'),field(5,'button','Apply')];
+  for (const options of [{},{interactiveOnly:true},{diff:true,previous}]) {
+    const result = compressAxTree(opened,{maxChars:500,...options});
+    assert.match(result.text,/dialog "Validation"[\s\S]*textbox "Query"[\s\S]*button "Apply"/);
+    assert.equal(result.refs.get('e1').backendDOMNodeId,3);
+  }
+  const pane = compressAxTree(opened,{within:3});
+  assert.equal(pane.truncated,false);
+  assert.doesNotMatch(pane.text,/Old /);
+  const step = [root([3]),...before.slice(1),field(3,'form','Step two',{},[4,5]),
+    field(4,'textbox','Query',{focused:true}),field(5,'button','Apply')];
+  assert.match(compressAxTree(step,{maxChars:500}).text,/Step two[\s\S]*Query[\s\S]*Apply/);
+}
+
+// Keep a focused search and its controls even when the rest of the shell
+// is collapsed. A narrow snapshot must still respect the requested subtree.
+{
+  const nav = [tree[0],field(21,'navigation','Workspace',{},[22,23,...links.map(n=>n.nodeId)]),
+    field(22,'searchbox','Filter',{focused:true}),field(23,'button','Run'),...links,...controls];
+  const active = compressAxTree(nav,{interactiveOnly:true,maxChars:500});
+  assert.match(active.text,/Workspace[\s\S]*Filter" \[focused\][\s\S]*button "Run"/);
+  assert.doesNotMatch(active.text,/Navigation 0/);
+  assert.doesNotMatch(compressAxTree(nav,{within:1,interactiveOnly:true}).text,/Filter|Run/);
+}
+
+// A persistent menu/listbox cannot outrank the active form. A newly opened
+// modal still takes priority even before the page moves focus into it.
+for (const role of ['menu','listbox']) {
+  const options = links.map((_,i)=>field(100+i,role==='menu'?'menuitem':'option','Choice '+i));
+  const tree = [field(1,'RootWebArea','Page',{},[2,3]),field(2,role,'Choices',{},options.map(n=>n.nodeId)),
+    ...options,field(3,'form','Active',{},[4,5]),field(4,'textbox','Query',{focused:true}),field(5,'button','Go')];
+  for (const interactiveOnly of [false,true]) {
+    const page = compressAxTree(tree,{maxChars:500,interactiveOnly});
+    assert.match(page.text,/Active[\s\S]*Query[\s\S]*Go[\s\S]*Choices/);
+  }
+  tree[0].childIds.push('7');
+  tree.push(field(7,'dialog','Confirm',{modal:true},[8]),field(8,'button','Accept'));
+  assert.match(compressAxTree(tree,{maxChars:500}).text,/Confirm[\s\S]*Accept[\s\S]*Active/);
+}
+
+// The action target and the new focus can be far apart. An incomplete
+// baseline does not tell us which of the new neighbors have changed.
+{
+  const make = moved => [
+    field(1,'RootWebArea','Page',{},[2,3]),field(2,'form','Old',{},[4,...links.map(n=>n.nodeId)]),
+    field(4,'button','Advance',{focused:!moved}),...links,
+    field(3,'form','Next step',{},[6,7,8,9,10]),field(6,'textbox','Name',{focused:moved}),
+    ...['Search','Pick','More','Last'].map((name,i)=>field(i+7,'button',name)),
+  ];
+  const options = {interactiveOnly:true,maxChars:500};
+  const {previous} = compressAxTree(make(false),options);
+  assert.equal(previous.complete,false);
+  const page = compressAxTree(make(true),{...options,diff:true,previous,anchor:4});
+  assert.equal(page.diff,true);
+  assert.match(page.text,/Next step[\s\S]*Name" \[focused\][\s\S]*Search[\s\S]*Pick/);
+  assert.ok([...page.refs.values()].some(r=>r.backendDOMNodeId===4));
+}
+
 console.log('SNAPSHOT_AND_SITES_OK');

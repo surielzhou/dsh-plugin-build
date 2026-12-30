@@ -1,7 +1,7 @@
 // Opt-in smoke. Run "node test/form-e2e.mjs" or add "--pairs=3".
 // Use "--cursor" alone for the two-page text fixture.
 // "--oracle" tests the benchmark collector. "--batch" tests the checkbox prototype.
-// "--plan" tests the plan runner on an isolated loopback page.
+// "--plan" tests the plan runner. "--blind" tests reported interactions on isolated loopback pages.
 // Only the transport and DSH service registrations are stubbed. The Host,
 // AX tree, DOM, input dispatch and form event log all run for real. No existing
 // profile, extension, DSH instance, browser socket or external site is needed.
@@ -21,8 +21,9 @@ const controlOnly = process.argv.includes('--control');
 const oracleOnly = process.argv.includes('--oracle');
 const batchOnly = process.argv.includes('--batch');
 const planOnly = process.argv.includes('--plan');
-const local = oracleOnly || batchOnly || planOnly;
-assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly, planOnly].filter(Boolean).length <= 1, 'Select one smoke mode');
+const blindOnly = process.argv.includes('--blind');
+const local = oracleOnly || batchOnly || planOnly || blindOnly;
+assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly, planOnly, blindOnly].filter(Boolean).length <= 1, 'Select one smoke mode');
 const fixture = cursorOnly ? 'cursor.html' : 'form-e2e.html';
 const html = await readFile(new URL('./fixtures/' + fixture, import.meta.url), 'utf8');
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -55,7 +56,7 @@ async function withPage(fn) {
       const { id, result, error } = JSON.parse(packet);
       const request = pending.get(id);
       if (!request) continue;
-      if (error) request.reject(Error(error.message));
+      if (error) request.reject(Object.assign(Error(error.message), {code:'CDP_COMMAND_FAILED'}));
       else request.resolve(result);
     }
   });
@@ -109,8 +110,16 @@ async function registerHost(cdp, counts, origin) {
   const tools = new Map();
   const agent = { session: { id: 'form-fixture' } };
   let guard, policy, seq = 0;
+  const evalFixture = blindOnly && process.argv.every(arg=>!arg.startsWith('--case=') || arg==='--case=navigation');
+  let approved = false;
+  const approval = evalFixture && { async request({toolName,displayReason}) {
+    if (approved || toolName !== 'chrome_eval' || !displayReason.en.includes('Local navigation fixture')
+        || !displayReason.en.includes(origin)) return 'rejected';
+    approved=true;
+    return 'allowed-once';
+  } };
   mock.method(BridgeServer.prototype, 'start', async function () {
-    this.getCapabilities = () => ({});
+    this.getCapabilities = () => ({eval:evalFixture});
     this.hasConnection = () => true;
     this.request = async (method, payload, options) => {
       if (method === 'tabs.list') {
@@ -135,7 +144,7 @@ async function registerHost(cdp, counts, origin) {
     global: { get: () => state, set: async value => { state = value; } }, close: async () => {},
   }) };
   apply({
-    get: key => key === 'storageDomain' ? storage ?? null : null, effect: start => start(),
+    get: key => key === 'storageDomain' ? storage ?? null : key==='approval' ? approval : null, effect: start => start(),
     on: (event, fn) => { if (event === 'tools/pre-execute') policy = fn; },
     tools: { register: tool => tools.set(tool.name, tool), guard: fn => { guard = fn; } },
     systemPrompt: { section() {} }, agents: { list: () => [] },
@@ -163,6 +172,13 @@ async function registerHost(cdp, counts, origin) {
   const claim = await call('chrome_tabs', { action: 'claim', tabId: 1 });
   if (cursorOnly) assert.deepEqual(JSON.parse(JSON.stringify(claim)), claim, 'claim must be lossless JSON');
   return {
+    navigateFixture() {
+      assert.ok(evalFixture && origin?.startsWith('http://127.0.0.1:'));
+      return call('chrome_eval',{
+        summary:'Local navigation fixture', awaitPromise:true,
+        expression:"new Promise(() => {sessionStorage.setItem('evalCount',Number(sessionStorage.getItem('evalCount'))+1); location.href='/wizard.html?to=eval'})",
+      });
+    },
     snapshot(args = {}) { counts.snapshot++; return call('chrome_snapshot', args); },
     act(args) { counts.act++; return call('chrome_act', args); },
   };
@@ -462,7 +478,7 @@ async function verifyLocal(cdp, counts) {
   let oracle;
   const server = createServer((req, res) => {
     if (oracle?.handler(req, res)) return;
-    if ((batchOnly || planOnly) && req.url.split('?')[0] === '/wizard.html') {
+    if ((batchOnly || planOnly || blindOnly) && req.url.split('?')[0] === '/wizard.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
     } else res.writeHead(404).end();
   });
@@ -482,6 +498,17 @@ async function verifyLocal(cdp, counts) {
   }
   try {
     const host = await registerHost(cdp, counts, origin);
+    if (blindOnly) {
+      const selection = process.argv.find(arg => arg.startsWith('--case='))?.slice(7);
+      const cases = ['choices','navigation','editor','spa'];
+      if (selection !== undefined) assert.ok([...cases,'sample'].includes(selection), 'Unknown blind case');
+      for (const name of selection ? [selection] : cases) {
+        await open('/wizard.html');
+        const test = await import('./blind-' + name + '.mjs');
+        await test['verify' + name[0].toUpperCase() + name.slice(1)]({ host, cdp, counts, evaluate, ref, open });
+      }
+      return;
+    }
     if (planOnly) {
       await open('/wizard.html');
       const { verifyPlan } = await import('./plan-e2e.mjs');

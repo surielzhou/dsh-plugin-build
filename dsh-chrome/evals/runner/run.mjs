@@ -24,7 +24,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v30 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v31 --repeats 3 --require-clean`,
   ].join('\n');
 }
 

@@ -29,6 +29,7 @@ export function snapshotPresentationMeta(_args, value) {
     truncatedBy: value?.truncatedBy ?? null,
     elementCount: value?.elementCount ?? null,
     snapshotId: value?.snapshotId ?? null,
+    ...(value?.settleState && { settleState: value.settleState }),
     ...(value?.reads && {
       reads: value.reads, characters: value.text.length, continued: value.continued,
       partial: value.partial, diff: value.diff,
@@ -43,6 +44,8 @@ export function actPresentationMeta(_args, value) {
     action: value?.action ?? null,
     ...(value?.observation && { observation: snapshotPresentationMeta(null, value.observation) }),
     ...(value?.settled && { settled: true }),
+    ...((value?.editorVerified || (value?.verified && value?.editor)) && { editorVerified: true }),
+    ...(value?.navigated && { navigated: true }),
     ...(value?.batch && { batch: value.batch }),
     url: value?.url ?? null,
     title: value?.title ?? null,

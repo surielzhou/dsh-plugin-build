@@ -138,6 +138,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
       case 'Runtime.evaluate': return { result: { result: {
         value: params.params.expression === 'location.href' ? target.url
           : params.params.expression.includes('document.body ? document.body.innerText') ? (page.text ?? 'Sample text')
+          : params.params.expression.includes('function observeQuiet') ? 'quiet'
           : params.params.expression.includes('function testCondition') ? page.ready : { ...target, ready: 'complete' },
       } } };
       case 'Runtime.releaseObjectGroup': return {};
@@ -212,6 +213,9 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
   assert.match(snapshot.text, /\[e1\]/);
   return { act, actTool: tools.get('chrome_act'), call, claim, trace, db, page, tab, runSitesCommand };
 }
+
+await (await import('./blind-host.mjs')).verifyBlindHost(setup, A, B);
+if (process.argv.includes('--blind-only')) process.exit(0);
 
 // #93: opt in separately from L1's 60 s budget. Use one tab per mode so both
 // views age on the same real clock. The default suite tests the exact boundary.
@@ -2520,6 +2524,69 @@ for (const mode of ['text', 'ax']) {
   }
   await assert.rejects(call('chrome_snapshot', cursors[0]), { code: 'STALE_STATE' });
   for (const args of cursors.slice(1)) assert.ok((await call('chrome_snapshot', args)).continued);
+}
+
+// Same-document DOM churn never refreshes the frozen AX contents.
+// Distinct failures keep the same machine code and precise recovery hints.
+{
+  const {page,call,claim} = await setup();
+  const snap = args => call('chrome_snapshot',{maxChars:500,...args});
+  page.nodes = controls(70);
+  const old = await snap();
+  page.nodes = controls(1);
+  const next = await snap({cursor:old.cursor});
+  assert.match(next.text,/Field 1\d/);
+  assert.equal(next.reads.full,0);
+  const stale = (cursor,message) => assert.rejects(snap({cursor}),{code:'STALE_STATE',message});
+  await stale(old.cursor,/already used/);
+  await stale('unknown-cursor',/no matching/);
+  await claim();
+  await stale(next.cursor,/claimed again/);
+  page.nodes = controls(70);
+  const replaced = await snap();
+  const renewed = await snap();
+  await stale(replaced.cursor,/newer snapshot/);
+  page.loaderId = 'changed';
+  await stale(renewed.cursor,/document or URL/);
+  const expiring = await snap();
+  const expiringAt = Date.now()+61000;
+  const clock = mock.method(Date,'now',()=>expiringAt);
+  try { await stale(expiring.cursor,/60 second lifetime/); }
+  finally { clock.mock.restore(); }
+}
+
+// DOM quiet is a bounded observation aid. Explicit conditions take
+// precedence. A dropped grant or an abort stops before the AX read.
+for (const mode of ['explicit','timeout','revoke','cancel']) {
+  const {page,call,runSitesCommand} = await setup();
+  const abort = new AbortController();
+  let checks = 0, presses = 0;
+  page.ready = true;
+  page.requests.length = 0;
+  page.onStep = async (step,args,_,options) => {
+    if (args?.type === 'mousePressed') presses++;
+    if (step!=='Runtime.evaluate' || !args.expression.includes('function observeQuiet')) return;
+    checks++;
+    assert.ok(options.timeoutMs<=800);
+    if (mode==='revoke') await runSitesCommand('block '+A);
+    if (mode==='cancel') abort.abort();
+    if (mode==='timeout') throw Object.assign(Error('delayed'),{code:'TIMEOUT'});
+  };
+  const result = call('chrome_act',{action:'click',ref:'e1',observe:'diff',
+    ...(mode==='explicit' && {waitFor:{text:'done'}})},abort.signal);
+  if (mode==='revoke' || mode==='cancel') {
+    await assert.rejects(result,{code:mode==='revoke'?'POLICY_BLOCKED':'CANCELLED'});
+    assert.ok(!page.requests.some(method=>method.endsWith('AXTree')));
+  } else {
+    const {observation} = await result;
+    if (mode==='timeout') {
+      assert.equal(observation.settleState,'busy');
+      assert.match(observation.text,/quiet could not be confirmed/);
+      assert.equal(observation.reads.full,1);
+    } else assert.equal(observation.settleState,undefined);
+  }
+  assert.equal(presses,1);
+  assert.equal(checks,Number(mode!=='explicit'));
 }
 
 mock.restoreAll();

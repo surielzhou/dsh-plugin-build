@@ -22,9 +22,10 @@ const INTERACTIVE = new Set([
 ]);
 const CONTEXT = new Set(['main', 'form', 'dialog', 'alertdialog', 'label', 'LabelText', 'heading', 'alert', 'status']);
 const SHELL = new Set(['navigation', 'banner', 'complementary', 'contentinfo']);
+const POPUPS = new Set(['dialog', 'alertdialog', 'listbox', 'menu']);
 const DOCUMENTS = new Set(['RootWebArea', 'WebArea', 'document']);
-const GROUP_ROLES = new Set(['group', 'form', 'region', 'dialog', 'listbox', 'radiogroup', 'main', 'toolbar']);
-const PRIORITY = { dialog: 0, content: 1, regular: 2, link: 3, shell: 4 };
+const GROUP_ROLES = new Set(['group', 'form', 'region', 'dialog', 'alertdialog', 'tabpanel', 'listbox', 'radiogroup', 'main', 'toolbar']);
+const PRIORITY = { dialog: 0, popup: 1, content: 2, regular: 3, link: 4, shell: 5 };
 const STATE_KEYS = ['checked', 'selected', 'expanded', 'disabled', 'pressed', 'required', 'invalid', 'focused'];
 const EXPECTED = new Map([
   ['checkbox', 'checked'], ['radio', 'checked'], ['switch', 'checked'], ['menuitemcheckbox', 'checked'],
@@ -69,7 +70,7 @@ function markers(role, attributes) {
 
 // Walk iteratively so deeply nested or cyclic documents cannot overflow the
 // call stack. A partial read can include disconnected neighbors.
-function orderedNodes(nodes, { within, partial, prioritize, groupId }) {
+function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
   const byId = new Map(nodes.map(n => [n.nodeId, n]));
   const target = within == null ? [] : nodes.filter(n => n.backendDOMNodeId === within);
   if (within != null && (target.length !== 1 || target[0].ignored)) {
@@ -90,9 +91,11 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId }) {
       seen.add(node.nodeId);
       const role = node.role?.value;
       if (!node.ignored) {
-        if (['dialog', 'alertdialog', 'listbox'].includes(role)) item.rank = PRIORITY.dialog;
+        if (role === 'dialog' || role === 'alertdialog' || node.properties?.some(p => p.name === 'modal' && p.value?.value === true)) {
+          item.rank = PRIORITY.dialog;
+        } else if (POPUPS.has(role)) item.rank = Math.min(item.rank, PRIORITY.popup);
         else if (role === 'form' || role === 'main') item.rank = Math.min(item.rank, PRIORITY.content);
-        else if (SHELL.has(role)) item.rank = PRIORITY.shell;
+        else if (SHELL.has(role) && item.rank > PRIORITY.popup) item.rank = PRIORITY.shell;
         else if (role === 'link' && item.rank === PRIORITY.regular) item.rank = PRIORITY.link;
         ordered.push(item);
       }
@@ -100,18 +103,45 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId }) {
       const group = !node.ignored && GROUP_ROLES.has(role) && node.backendDOMNodeId != null;
       const ancestor = group ? node.backendDOMNodeId : item.groupId;
       const groupRole = group ? role : item.groupRole;
+      // Display context need not be an addressable AX group. Keep the
+      // original groupId for scoped queries and checkbox recommendations.
+      const context = !node.ignored && (GROUP_ROLES.has(role) || SHELL.has(role) || POPUPS.has(role)) ? item : item.context;
       for (let i = ids.length - 1; i >= 0; i--) {
-        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor, groupRole });
+        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor, groupRole, context });
       }
     }
   }
   visit(root);
   if (within == null && (partial || !ordered.length)) for (const node of nodes) visit(node);
-  if (prioritize) ordered.sort((a, b) => a.rank - b.rank);
+  // Sort before the cache budget is applied. A dialog appended after a
+  // long table must still be accessible on page one. Keep the DOM order
+  // for equal ranks and for small ordinary documents.
+  if (prioritize || large || ordered.some(item => item.rank <= PRIORITY.popup)) {
+    const focused = ordered.find(({node}) => !DOCUMENTS.has(node.role?.value) &&
+      node.properties?.some(p => p.name === 'focused' && p.value?.value === true));
+    const group = focused?.context;
+    for (const item of ordered) {
+      const role = item.node.role?.value;
+      const container = item === group;
+      const nearby = group != null && item.context === group;
+      const control = INTERACTIVE.has(role) && role !== 'link';
+      const relevant = control || CONTEXT.has(role) || POPUPS.has(role) ||
+        item.node.properties?.some(p => p.name === 'editable');
+      if (container) item.activeGroup = true;
+      if (container || item === focused || (nearby && relevant)) item.active = true;
+      if (item.rank === PRIORITY.dialog) item.order = container || item === focused ? 0 : relevant ? 1 : 2;
+      else if (container || item === focused) item.order = 3;
+      else if (nearby && relevant) item.order = 4;
+      else if (item.rank === PRIORITY.popup) item.order = relevant ? 5 : 6;
+      else if (large && item.rank < PRIORITY.shell && relevant) item.order = 7;
+      else item.order = 8 + item.rank;
+    }
+    ordered.sort((a,b) => a.order - b.order);
+  }
   return ordered;
 }
 
-function project({ node, parent, depth, groupId, groupRole }, interactiveOnly, collapsed, batch) {
+function project({ node, parent, depth, groupId, groupRole, rank, activeGroup }, interactiveOnly, collapsed, batch) {
   const role = truncate(clean(node.role?.value), 40);
   const name = clean(node.name?.value);
   if (role === 'InlineTextBox' || ((role === 'StaticText' || role === 'statictext')
@@ -122,7 +152,7 @@ function project({ node, parent, depth, groupId, groupRole }, interactiveOnly, c
   // the local-observation check and allow a wider read.
   const interactive = INTERACTIVE.has(role) || (!DOCUMENTS.has(role) && !CONTEXT.has(role)
     && !SHELL.has(role) && (props.get('focusable') === true || props.get('editable') != null));
-  if (interactiveOnly && !interactive && !CONTEXT.has(role) && !collapsed) return;
+  if (interactiveOnly && !interactive && !CONTEXT.has(role) && !POPUPS.has(role) && !collapsed && !activeGroup) return;
   const password = role.toLowerCase() === 'password' || node.inputType === 'password'
     || props.get('type') === 'password' || props.get('inputType') === 'password'
     || props.get('protected') === true || props.get('password') === true;
@@ -134,6 +164,8 @@ function project({ node, parent, depth, groupId, groupRole }, interactiveOnly, c
     nodeId: node.nodeId, backendDOMNodeId: node.backendDOMNodeId, depth: Math.min(depth, 8),
     ...(groupId != null && groupId !== node.backendDOMNodeId && { groupId }),
     role: role || 'node', name: truncate(name, 200), value: truncate(value, 160),
+    ...(rank <= PRIORITY.popup && { popup: true }),
+    ...(activeGroup && { activeGroup: true }),
     ...(known && { checked: checked === true || checked === 'true' }),
     ...(batch && known && node.backendDOMNodeId != null
       && ['form', 'region'].includes(groupRole)
@@ -159,6 +191,7 @@ function difference(rows, previous, anchor, fullNodes) {
   const keep = new Set();
   let matched = false;
   let center = -1;
+  let focus = -1;
   for (const [i, row] of rows.entries()) {
     const id = row.backendDOMNodeId;
     const was = before.get(id);
@@ -167,18 +200,21 @@ function difference(rows, previous, anchor, fullNodes) {
     if (was) matched = true;
     const changed = was ? was.signature !== signature(row) : previous.complete && id != null;
     const target = anchor != null && anchor === id;
-    if (changed || target || row.focused || ['alert', 'status', 'dialog', 'alertdialog', 'listbox'].includes(row.role)) {
+    if (changed || target || row.focused || row.activeGroup || row.popup || ['alert', 'status'].includes(row.role)) {
       keep.add(i);
+      if (row.focused) focus = i;
       if (target || center < 0 || (row.focused && rows[center].backendDOMNodeId !== anchor)) center = i;
     }
   }
   if (!matched) return null;
   if (center < 0) center = Math.max(0, rows.findIndex(row => row.interactive));
   if (rows.length) keep.add(center);
-  for (const step of [-1, 1]) {
-    let controls = 0;
-    for (let i = center + step; rows[i] && controls < 2; i += step) {
-      if (rows[i].interactive) { keep.add(i); controls++; }
+  for (const origin of focus >= 0 && focus !== center ? [center, focus] : [center]) {
+    for (const step of [-1, 1]) {
+      let controls = 0;
+      for (let i = origin + step; rows[i] && controls < 2; i += step) {
+        if (rows[i].interactive) { keep.add(i); controls++; }
+      }
     }
   }
   if (fullNodes) for (const node of fullNodes) before.delete(node.backendDOMNodeId);
@@ -190,10 +226,12 @@ function difference(rows, previous, anchor, fullNodes) {
 
 /** Prepare a bounded projection independent of the source tree and live refs. */
 export function prepareAx(input, { within = null, previous, diff = false, anchor, partial = false, groupId, batch = false,
+  maxNodes = 400, maxChars = 12000,
   interactiveOnly = diff && !!previous?.scope.interactiveOnly } = {}) {
   const nodes = Array.isArray(input) ? input : [];
   const scope = { within, interactiveOnly };
-  const ordered = orderedNodes(nodes, { within, partial, groupId, prioritize: interactiveOnly || diff });
+  const large = nodes.length > Math.min(maxNodes, Math.max(12, maxChars / 80));
+  const ordered = orderedNodes(nodes, { within, partial, groupId, prioritize: interactiveOnly || diff, large });
   const collapseShell = interactiveOnly && within == null
     && ordered.some(({ node }) => ['main', 'form', 'dialog', 'alertdialog'].includes(node.role?.value));
   const projected = [];
@@ -210,7 +248,7 @@ export function prepareAx(input, { within = null, previous, diff = false, anchor
     return true;
   };
   for (const item of ordered) {
-    const collapsed = collapseShell && item.rank === PRIORITY.shell;
+    const collapsed = collapseShell && item.rank === PRIORITY.shell && (!item.active || SHELL.has(item.node.role?.value));
     if (collapsed && !SHELL.has(item.node.role?.value)) continue;
     const row = project(item, interactiveOnly, collapsed, batch);
     if (row && !append(row)) break;

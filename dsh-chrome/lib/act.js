@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { ChromeBridgeError } from './errors.js';
 import { checkTargets, batchFailure } from './check-targets.js';
+import { probeEditor, replaceEditor } from './editor.js';
 import { editField } from './editable.js';
 import { pinTarget } from './plan-targets.js';
 import { findOption, prepareFields, chooseOption, fillFailure, fillFields, hitTest, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
@@ -407,6 +408,7 @@ function canType(pressEnter, afterInput, text, clear) {
   // Chrome's segmented native editors do not accept Input.insertText.
   // Reject before focus or clear, even when no Enter was requested.
   if (this.localName === 'input' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(this.type)) return 'native-date';
+  if (this.localName === 'input' && !['text','search','email','password','number','url','tel'].includes(this.type)) return 'non-text';
   if (!pressEnter) return true;
   if (window !== window.top || !this.isConnected || this.ownerDocument !== document || this.form
     || this.localName !== 'input' || !['text', 'search'].includes(this.type)
@@ -557,7 +559,16 @@ export async function runChromeAct(options, page) {
     const text = typeof args.text === 'string' ? args.text : '';
     const { objectId } = await resolveRefObject(refCall, refs, ref);
     const before = await rootFrame(call);
+    if (args.clear === true && !args.pressEnter) {
+      if (typeof args.text !== 'string') throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Provide replacement text.');
+      const replaced = await replaceEditor({ refCall, writeRef, objectId, text, releaseGroup, settle: async result => {
+        if (!args.waitFor) await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
+        return finish(result, before);
+      } });
+      if (replaced) return replaced;
+    }
     const safe = await callOn(refCall, objectId, String(canType), !!args.pressEnter, false);
+    if (safe === 'non-text') throw new ChromeBridgeError('INVALID_ACTION', 'No write sent. Use a text field for type.');
     if (safe !== true) throw new ChromeBridgeError('INVALID_ACTION', safe === 'native-date'
       ? 'No write sent. Native date/time controls do not support type. Inspect the widget with chrome_snapshot.'
       : 'No write sent. pressEnter requires a standalone text/search input without form or option selection. Refresh refs with chrome_snapshot. For text entry alone omit pressEnter.');
@@ -740,6 +751,11 @@ async function runPlan(options, page) {
       checkTarget(entry.url);
       return { history: entry };
     }
+    if (action === 'type' && step.clear) {
+      const node = await resolve(ref);
+      const editor = await probeEditor({ refCall: call, objectId: node, objectGroup });
+      if (editor) return { node, editor };
+    }
     const pins = [];
     for (const id of fields?.map(f => f.ref) ?? (ref ? [ref] : [])) {
       const node = await resolve(id);
@@ -786,6 +802,16 @@ async function runPlan(options, page) {
           await clickElement({ refCall: call, release: page.release, signal, onDispatch }, node, { verify: verifyStep });
           if (!(await read()).matched) changed();
         }
+      } else if (prepared[i].editor) {
+        const before = step.waitFor && await options.checkPage();
+        await replaceEditor({ refCall: call, writeRef: (m,p) => call(m,p,undefined,onDispatch),
+          objectId: node, text: step.text, editor: prepared[i].editor, settle: async result => {
+            if (before) await waitForCondition({ call, currentPage: options.checkPage, before,
+              waitFor: step.waitFor, deadline: Date.now() + (step.waitFor.timeoutMs ?? 5000), signal,
+              isUrlAuthorized: options.isUrlAuthorized });
+            else await settleAfterAction(call, await rootFrame(call), options.timeouts.navigationMs, signal, options.isUrlAuthorized);
+            return result;
+          } });
       } else if (action === 'type') {
         const before = step.waitFor && await options.checkPage();
         const input = [step.text, !!step.clear];
@@ -815,7 +841,7 @@ async function runPlan(options, page) {
         ? (item.dispatched ? 'verified' : 'skipped') : 'completed';
       await options.onBatchProgress(receipt());
     }
-    return { plan: true, batch: receipt() };
+    return { plan: true, batch: receipt(), ...(prepared.some(step => step.editor) && { editorVerified: true }) };
   } catch (error) {
     if (active?.status === 'unattempted') active.status = 'failed';
     if (active && ['failed', 'unknown'].includes(active.status)) await options.onBatchProgress(receipt()).catch(() => {});

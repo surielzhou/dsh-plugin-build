@@ -45,7 +45,7 @@
 
 ## Not yet specified
 
-- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。待同一提交跑 smoke-v29、baseline-v30 和 [form-v5](../../evals/FORM-BENCHMARK.md) 默认 C/D 对照，另跑 `mixed`。复核自然采用、真实决策轮次、成本、耗时及失败恢复，待独立评审再决定放行。
+- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。待同一提交跑 smoke-v30、baseline-v31 和 [form-v6](../../evals/FORM-BENCHMARK.md) 默认 C/D 对照，另跑 `mixed`。复核自然采用、真实决策轮次、成本、耗时及失败恢复，待独立评审再决定放行。
 - 是否调整观察默认值，取决于同一设置下的成对正式评测。
 
 - baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。

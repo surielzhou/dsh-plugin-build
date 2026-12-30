@@ -1,30 +1,67 @@
 /** Build an observation off to the side. No tab or ref state changes on a failed read. */
-import { randomUUID } from 'node:crypto';
+import { hash, randomUUID } from 'node:crypto';
 import { prepareAx, prepareText, renderPage } from './snapshot.js';
 import { ChromeBridgeError } from './errors.js';
+import { settleSpa } from './settle.js';
 
 const CURSOR_TTL = 60000;
 const SESSION_BYTES = 4 * 1024 * 1024;
 
-function staleCursor() {
-  throw new ChromeBridgeError('STALE_STATE', 'This continuation expired. Take a fresh, focused chrome_snapshot.');
+// Keep short-lived reasons only. No references, frozen content, or tokens
+// survive eviction, and no other session can query the history.
+const expired = new WeakMap();
+const reasons = {
+  consumed: 'already used; follow the latest cursor',
+  replaced: 'a newer snapshot replaced the frozen view',
+  reclaimed: 'the tab was claimed again',
+  invalidated: 'the snapshot was invalidated',
+  document: 'the document or URL changed',
+  timeout: 'the 60 second lifetime from the first page elapsed',
+  evicted: 'the session cache limit was reached',
+  tab: 'the cursor belongs to another tab',
+  unknown: 'no matching continuation in this session',
+};
+
+export function expireContinuation(entry, reason) {
+  const page = entry.continuation;
+  if (!page) return;
+  entry.continuation = null;
+  const now = Date.now();
+  const history = page.history;
+  if (!history) return;
+  if (history.size >= 32) history.delete(history.keys().next().value);
+  history.set(hash('sha256', page.token), {
+    reason: page.expires <= now ? 'timeout' : reason, until: now + CURSOR_TTL,
+  });
 }
 
-function checkCursor(entry, cache, token, frame) {
-  if (!cache || cache !== entry.continuation || cache.token !== token || cache.expires <= Date.now()
-      || cache.version !== entry.snapshotVersion || !entry.loaderId || entry.loaderId !== frame.loaderId
-      || entry.url !== frame.url + (frame.urlFragment ?? '')) staleCursor();
+function checkCursor(state, entry, cache, token, frame) {
+  let reason;
+  if (!cache || cache.token !== token) {
+    const record = expired.get(state)?.get(hash('sha256',token));
+    reason = record?.until > Date.now() ? record.reason : 'unknown';
+    for (const tab of state.tabs.values()) if (tab.continuation?.token === token) reason = 'tab';
+  } else if (cache.expires <= Date.now()) reason = 'timeout';
+  else if (cache.version !== entry.snapshotVersion) reason = 'invalidated';
+  else if (!entry.loaderId || entry.loaderId !== frame.loaderId ||
+      entry.url !== frame.url + (frame.urlFragment ?? '')) reason = 'document';
+  if (!reason) return;
+  if (cache?.token === token) expireContinuation(entry, reason);
+  throw new ChromeBridgeError('STALE_STATE', 'Cannot continue: ' + reasons[reason] +
+    '. Use the current cursor or take a fresh, focused chrome_snapshot.');
 }
 
 // One frozen view per tab. Entries, unlike refs, are never copied to a replacement claim.
 function cachePage(state, entry, page) {
   entry.continuation = page;
   if (!page) return;
+  if (!expired.has(state)) expired.set(state, new Map());
+  page.history = expired.get(state);
   let bytes = page.view.bytes;
   const others = [];
   for (const tab of state.tabs.values()) {
     if (tab === entry || !tab.continuation) continue;
-    if (tab.continuation.expires <= Date.now()) tab.continuation = null;
+    if (tab.continuation.expires <= Date.now()) expireContinuation(tab, 'timeout');
     else {
       bytes += tab.continuation.view.bytes;
       others.push(tab);
@@ -33,7 +70,7 @@ function cachePage(state, entry, page) {
   for (const tab of others.sort((a, b) => a.continuation.expires - b.continuation.expires)) {
     if (bytes <= SESSION_BYTES) break;
     bytes -= tab.continuation.view.bytes;
-    tab.continuation = null;
+    expireContinuation(tab, 'evicted');
   }
 }
 
@@ -80,6 +117,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
     if (entry.snapshotId && (!samePage || entry.loaderId !== frame.loaderId || entry.url !== verified.tab.url)) {
       // A stale token alone is harmless. A confirmed reload also retires
       // the old page in Host state and in the error audit.
+      expireContinuation(entry, 'document');
       retire();
     }
     if (!samePage) {
@@ -93,19 +131,29 @@ export async function observePage({ state, entry, binding, args, verify, retire,
     throw new ChromeBridgeError('STALE_REF', 'The container ref is stale. Retry chrome_snapshot without within, or use a container from the latest observation.');
   }
   const prior = diff && baseline?.loaderId === frame.loaderId && baseline.url === first.tab.url ? baseline : null;
+  let settle;
+  if (baseline?.settle) {
+    settle = await settleSpa({binding, tabId, url: first.tab.url, signal, timeoutMs: settings.actionTimeoutMs,
+      dispatchedAt: baseline.dispatchedAt});
+    checked();
+    verified = await verify(frame);
+    guardDocument();
+    if (settle === 'changed') throw new ChromeBridgeError('STALE_STATE', 'Document changed while observing the action.');
+  }
   let view;
   if (args.cursor) {
-    checkCursor(entry, continuation, args.cursor, frame);
+    checkCursor(state, entry, continuation, args.cursor, frame);
     view = continuation.view;
   } else if (args.mode !== 'text') {
     const projection = {
+      maxNodes: settings.snapshotMaxNodes, maxChars,
       interactiveOnly: args.interactiveOnly, within: within ?? prior?.previous?.scope.within,
       previous: prior?.previous, diff, anchor: prior?.anchor,
     };
     // For a labeled field the immediate parent may only contain that
     // one field. Query the nearest known group to recover its siblings.
     // A flat partial tree cannot prove membership in an explicit container.
-    if (prior?.anchor && projection.within == null) {
+    if (prior?.anchor && projection.within == null && settle !== 'widen' && settle !== 'busy') {
       reads.partial++;
       const nodes = prior.groupId
         ? await readAx('Accessibility.queryAXTree', { backendNodeId: prior.groupId })
@@ -146,8 +194,12 @@ export async function observePage({ state, entry, binding, args, verify, retire,
     maxNodes: settings.snapshotMaxNodes, maxChars, startRef: state.nextRef,
     offset: continuation?.offset ?? 0, cursor: token,
   });
+  if (settle === 'busy' && view.mode === 'ax') {
+    page.text = '[DOM was still updating or quiet could not be confirmed. Check state before another write.]\n' + page.text;
+  }
   const { tab } = verified;
   const snapshotId = randomUUID();
+  expireContinuation(entry, continuation ? 'consumed' : 'replaced');
   state.nextRef += page.elementCount;
   entry.snapshotVersion++;
   entry.snapshotId = snapshotId;
@@ -165,6 +217,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
     ok: true, snapshotId, tabId, url: tab.url, title: tab.title, mode: view.mode,
     text: page.text, truncated: page.truncated, truncatedBy: page.truncatedBy ?? null,
     elementCount: page.elementCount, cursor: page.cursor ?? null, reads,
+    ...(['quiet','widen','busy'].includes(settle) && {settleState:settle}),
     continued: Boolean(continuation), diff: Boolean(page.diff),
     partial: Boolean(continuation || view.partial || view.scope?.interactiveOnly || view.scope?.within || view.diff),
   };

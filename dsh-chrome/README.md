@@ -42,7 +42,7 @@
 - 扩展 popup：连接状态、重新连接、debugger 被取消后的 Resume，以及 5 个能力开关（默认全关；`history`/`upload`/`download`/`eval`/`cdp` 均已接入 Host 决策）。
 - **M3 高风险五件套**（始终注册，能力开关关闭时 `CAPABILITY_DISABLED`）：
   - `chrome_history`：搜索浏览历史（query / from / to / maxResults）；需要 History 开关，每次经 `ctx.approval` 单独确认。
-  - `chrome_eval`：在所属 tab 执行 JavaScript（expression / awaitPromise / returnByValue）；结果 bounded JSON，执行后旧 ref 失效。
+  - `chrome_eval` 在已认领标签执行 JavaScript。请用 `summary` 简述动作、目标和副作用（单行，最多 120 个字符，不含敏感信息）。插件把说明、整段表达式的潜在写入及网络风险放在审批请求开头，仍需每次审批。旧调用缺少摘要时明确标注，未命中规则也不能证明只读。执行后旧 ref 失效。
   - `chrome_cdp`：单条 CDP method；需要 Complete CDP 开关 + 每次确认 + 当前站点授权；allowlist 只含安全域（Accessibility/Audits/Console/CSS/DOM/DOMDebugger/DOMSnapshot/Emulation/Fetch/IO/Input/Inspector/Log/Network/Overlay/Page/Performance/Runtime/Tracing/WebAudio）；cookie/storage/target 等危险域或方法总是 `CDP_METHOD_NOT_ALLOWED`，结果 bounded。
   - `chrome_upload`：`tabId?` + snapshot 的 `ref` + `files: string[]`（必须是已存在的绝对文件路径）；审批卡显示全部绝对路径；实际调用 CDP `DOM.setFileInputFiles`，可用后旧 ref 失效。需 Upload 开关 + 当前站点授权 + 每次审批。
   - `chrome_download`：`action: "download"` 时接受绝对 http(s) `url` 与可选纯文件名 `name`；目标 URL 的 origin 必须先过 blocklist + 站点授权（与读取/导航同一站点边界），并需 Download 开关 + 每次审批。Chrome `downloads.download` 完成后由 Host 移入 `$DSH_HOME/chrome-bridge/downloads/` 并返回最终路径；`action: "list"` 仅列管理目录内文件，不接受目录/任意目标路径。
@@ -71,6 +71,14 @@
 在同一文档中，`observe:diff` 保留前次控件过滤条件，指定过 `within` 时直接按原容器过滤全树。其余局部 AX 读取最多等 1.5 秒。超时后重新校验当前文档和站点授权，仍有效时按原范围改读一次全树。差异观察的全树或文本读取每次最多 5 秒，均受已有更短超时限制。写入不会重发。若最终观察失败，先用 `chrome_snapshot` 确认页面和已写入项。
 
 [本地四步向导验证和复测清单](evals/FORM-E2E.md)区分隔离浏览器对照与正式 Agent 评测。
+
+### 盲评场景的操作边界
+
+- 编辑完整代码文档时用 `type`、`clear:true` 和明确给出的 `text`，单步与 `batch.steps` 均可。仅在目标能唯一绑定到公开的 Monaco 或 CodeMirror 模型时替换并逐字核对。编辑器的可见行或隐藏输入不能证明全文正确。模型无法确定、只读、共用或发生替换时停止。`fill` 仅用于普通字段。实测使用同构接口页面，真实产品的编辑器还需复测。
+- 同源点击触发路由更新时检查当前标签和主帧。观察被导航中断时至多重读一次。`chrome_eval` 派发后若执行上下文被导航销毁，核对新 URL 后可返回 `navigated:true` 与 `resultKnown:false`。它们仅证明页面跳转，不能据此确认工单创建或保存成功。先查页面，避免重复操作。
+- 大表单优先展示弹层与当前活动区域。普通 DOM 变化后，可以在有效期内续读同一文档的冻结内容。再次快照、写入、重载、重领、淘汰或游标已用时，按返回原因处理。
+- 单步及批次最后一步的动作后观察可在没有指定 `waitFor` 时短暂等待 SPA 变化。页面持续忙碌时返回 `settleState:busy`，此时应按可验证的业务条件继续检查。已知结果文本、选择器时优先显式指定条件。
+- 站点与脚本许可仅授权对应技术操作。仅要求检查时，无权取消、申请、提交或改变业务范围。跨工具授权由 DSH 负责，见[分工及验证范围](evals/BLIND-BENCHMARK.md)。
 
 ### 批次操作
 
@@ -171,9 +179,9 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 
 [表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。[第二轮真实 C/D](evals/experiments/form-v2/README.md) 36/36 通过。双勾选为 3、4、3 轮，未达到每次至多两轮的要求。
 
-[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。下一轮 [form-v5](evals/FORM-BENCHMARK.md) C/D 和清单 v29 统一使用[`31fd55a`](https://github.com/surielzhou/dsh-plugin-build/commit/31fd55a5a4746fc3e41ea0878d956759547473e8)（[验证记录](STATUS.md#verification)），先核对实际加载位置及首轮工具数。
+[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。下一轮 [form-v6](evals/FORM-BENCHMARK.md)、[盲评对照](evals/BLIND-BENCHMARK.md)和清单 v30 共用[本轮候选](STATUS.md#verification)。
 
-[评测入口](evals/README.md)提供当前 v29 清单的校验、[L1 批量运行](evals/reports/smoke-form-v29-l1.md)、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v30 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

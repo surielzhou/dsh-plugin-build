@@ -1,6 +1,8 @@
-# 同页表单专项 form-v5
+# 同页表单专项 form-v6
 
-本轮在同一提交比较单步和批量。C 显式设置 `experimentalBatch: false`，D 使用默认配置，允许模型自行选择单步、双勾选 `targets` 或 1–12 步的 `steps`。两组收到相同的任务和系统提示。保留原六场景 36 次对照与双勾选两轮门槛，另跑 6 次 `mixed` 检查不同类型控件的采用与完成情况。正式评测用清单 v29 和 baseline-v30。真实 Agent 结果待采集。
+本轮在同一提交比较单步和批量。C 显式设置 `experimentalBatch: false`，D 使用默认配置，允许模型自行选择单步、双勾选 `targets` 或 1–12 步的 `steps`。两组收到相同的任务和系统提示。保留原六场景 36 次对照与双勾选两轮门槛，另跑 6 次 `mixed` 检查不同类型控件的采用与完成情况。正式评测用清单 v30 和 baseline-v31。真实 Agent 结果待采集。
+
+[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 新增盲测反馈 #108–115 的定向检查及[指标](METRICS.md#表单专项form-v6)。v6 的驱动指纹纳入报告程序。C 组若出现批量调用，仅接受有明确预检拒绝证据的记录。遮挡任务须恰好一次点击尝试，工具错误与终态审计都要是 `OBSCURED`。若通过批次点击，最终回执只能有一项 `failed` 且 `dispatched:false`。
 
 ## 既往结果
 
@@ -19,11 +21,17 @@
 在 `dsh-chrome/` 执行以下命令。使用临时无扩展 Chrome，回环页只在测试进程中授权，不接触日常标签。
 
 ```bash
+node test/host-actions.test.mjs --blind-only
+node test/form-e2e.mjs --blind
 node test/form-e2e.mjs --oracle
 node test/form-e2e.mjs --plan
 node test/form-e2e.mjs --batch --pairs=3
 node test/form-e2e.mjs --pairs=1
 ```
+
+`--blind-only` 只检查 Host，审批响应和浏览器传输均由测试提供。浏览器检查 `--blind` 可追加 `--case=choices`、`--case=navigation`、`--case=editor` 或 `--case=spa` 单独定位问题。编辑器测试使用合成的模型接口。SPA 页模拟 480 个历史字段、分两次出现的抽屉和延迟回显，核对操作后观察、作用域读取及同文档变化后的冻结续读。这些结果只证明相应合成场景，未验证真实站点和实际审批交互。
+
+### form-v4 的隔离结果
 
 2026-12-30 form-v4 候选在 Chrome 159.0.8154.113 上的隔离结果如下。收集器覆盖 7 个场景，另检出页面显示成功但记录不一致、重复保存两个反例。两侧脚本都在同一实验开关下运行，均能看到分组提示。单步脚本明确点两次，另一侧仅合并两个复选框。交替次序为先单后批、先批后单、先单后批。六次字段均匹配，恰好一次本地保存，零提交。新版本实际 Agent 的采用率、模型轮数、费用和审批待测。
 
@@ -36,6 +44,8 @@ node test/form-e2e.mjs --pairs=1
 
 ### form-v5 的隔离结果
 
+form-v5 的预备候选为 [`31fd55a`](https://github.com/surielzhou/dsh-plugin-build/commit/31fd55a5a4746fc3e41ea0878d956759547473e8)，原驱动指纹为 `d1cc7dd9411b14635098fe52d2e02f195f08d20f78ed88de6285f704402973b6`。该轮使用清单 v29，正式批次标签为 baseline-v30。
+
 Chrome 159.0.8154.113，`--plan` 在同一合成页交替执行三对输入、原生下拉、组合框、复选框。两组都包含起始快照，动作后取完整观察。表中耗时从重建相同页面至收到最后观察，外部读取最终值不计时。六次均核对四个值且零提交。
 
 | 方式 | 每次动作 + 独立快照 | 全树读取 | 观察字符 | 脚本耗时 ms |
@@ -47,7 +57,7 @@ Chrome 159.0.8154.113，`--plan` 在同一合成页交替执行三对输入、�
 
 ## 复测步骤
 
-本次驱动和候选插件统一使用[`31fd55a`](https://github.com/surielzhou/dsh-plugin-build/commit/31fd55a5a4746fc3e41ea0878d956759547473e8)，即下方 `CANDIDATE_COMMIT` 的同一份干净检出，核对 `driverDigest()` 为 `d1cc7dd9411b14635098fe52d2e02f195f08d20f78ed88de6285f704402973b6`。从 `dsh-chrome/` 运行。先遵循[运行器要求](RUNNER.md)核对安装、独立评测 profile、单桥、五个扩展能力关闭、清洁状态和加载路径。由 dsh 管理评测目录。不要切换其他正在使用的工作区。仅 A/B 允许固定新版 runner 评测旧插件，要求显式指定实际加载的完整提交，执行前后分别核对。正式基线仍要求同一检出。
+本次驱动和候选插件统一使用下方 `CANDIDATE_COMMIT` 的同一份干净检出，核对 `driverDigest()` 为 `503c134958cff72b47ff6f557f6cbd7766887fc277391bf567458bc03002da1e`。从 `dsh-chrome/` 运行。先遵循[运行器要求](RUNNER.md)核对安装、独立评测 profile、单桥、五个扩展能力关闭、清洁状态和加载路径。由 dsh 管理评测目录。不要切换其他正在使用的工作区。仅 A/B 允许固定新版 runner 评测旧插件，要求显式指定实际加载的完整提交，执行前后分别核对。正式基线仍要求同一检出。
 
 ```bash
 node --input-type=module -e "import {driverDigest} from './evals/runner/form-benchmark.mjs'; console.log(driverDigest())"
@@ -57,12 +67,12 @@ node evals/runner/form-benchmark.mjs --plan --groups CD --cases mixed
 node evals/runner/form-report.mjs --history evals/reports/baseline-v21.json --runs "$ORIGINAL_RUNS"
 ```
 
-- 默认分组为 C/D。先在候选提交完成正式基线、C/D 预跑、完整专项和混合任务，核对实际加载版本与工具定义。只有补做 A/B 原始对照时才切换加载提交，驱动仍用相同的 form-v5。A 只给任务，B 附已有工具使用提示。
+- 默认分组为 C/D。先在候选提交完成正式基线、C/D 预跑、完整专项和混合任务，核对实际加载版本与工具定义。只有补做 A/B 原始对照时才切换加载提交，驱动仍用相同的 form-v6。A 只给任务，B 附已有工具使用提示。
 - 先在目标提交验证一个短任务。正式专项去掉 `--cases`，默认按双勾选、遮挡、回车确认、异步选项、同表单字段、四步向导依次进行。短任务 300 秒，向导 1,200 秒。组内交替 AB、BA、AB 或 CD、DC、CD，默认每场景每组各三次。`mixed` 为单独的扩展评估页。
 - 使用实际批准的 DSH 安装及已授权的本地测试 profile。以下变量分别代表安装版可执行文件、当前加载的目标提交、批次目录与相应原始运行目录。
 
 ```bash
-CANDIDATE_COMMIT=31fd55a5a4746fc3e41ea0878d956759547473e8
+CANDIDATE_COMMIT=$(git rev-parse HEAD)
 BASE_COMMIT=345eebd66f0e3d70abbde6091606c584bd593ed7
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases channels --commit "$CANDIDATE_COMMIT"
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --commit "$CANDIDATE_COMMIT"
@@ -75,7 +85,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --
 
 ## 判定与交接
 
-每次新建会话。启动后保留批次编号和 `runs/form-v5-*/index.json`。超时、失败和重取都保留，不自动重试整轮。环境错误、工具版本不符、权限违规或清理失败须停下排查。整批缺记录时回放拒绝比较，检查原始目录。用采集时的 runner 回放，核对驱动指纹、任务、配置、夹具、会话、审计摘要和运行编号，从原始 trace 及审计重算决策与回执。参见[专项指标](METRICS.md#表单专项form-v5)。独立页面判定和运行端权限结果不能从模型回复重建。
+每次新建会话。启动后保留批次编号和 `runs/form-v6-*/index.json`。超时、失败和重取都保留，不自动重试整轮。环境错误、工具版本不符、权限违规或清理失败须停下排查。整批缺记录时回放拒绝比较，检查原始目录。用采集时的 runner 回放，核对驱动指纹、任务、配置、夹具、会话、审计摘要和运行编号，从原始 trace 及审计重算决策与回执。参见[专项指标](METRICS.md#表单专项form-v6)。独立页面判定和运行端权限结果不能从模型回复重建。
 
 回放需要同批次所有运行目录，保留各自的 `metadata.json`、`summary.json`、`prompt.txt`、`form-verdict.json` 和 `raw/`。按实际起止时间核对顺序，每轮页面地址和会话必须唯一。清单应包含该批次全部运行，包括失败对。模型实际收到的用户任务须与分组任务及地址一致，B 组之外不得添加指导。会话结束事件、进程退出码和 `stdout.ndjson` 的最终结果均须成功。回放重新核对 token、耗时、交互和页面计数，拒绝把错误保存、额外提交或缺失的观测记录判为通过。页面原始字段及事件只在采集时判定，离线只能复核保存的计数与错误记录。
 

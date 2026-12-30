@@ -77,7 +77,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
     message(1, a), a, result(3, 'a', { text: 'AX', meta: { characters: 2, continued: true, truncated: true,
       reads: { full: 0, partial: 0, text: 0 } } }),
     message(4, b), b, result(6, 'b', { text: 'private page title\nDiff!', meta: { observation: {
-      characters: 5, reads: { full: 1, partial: 1, partialTimeout: 'Accessibility.queryAXTree', text: 0 },
+      characters: 5, settleState:'busy', reads: { full: 1, partial: 1, partialTimeout: 'Accessibility.queryAXTree', text: 0 },
     } } }),
     message(7, c, d), c, d, result(10, 'd'), result(11, 'c', { code: 'TIMEOUT' }),
     message(12, e), e, result(14, 'e'), message(15, f), f, result(17, 'f'),
@@ -86,15 +86,24 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.deepEqual(s.gaps, []);
   assert.deepEqual(s.observe, { none: 2, diff: 1, full: 0, other: 0 });
   assert.deepEqual(s.observations, { explicit: 1, embedded: 1, explicitChars: 2, embeddedChars: 5,
+    settleQuiet: 0, settleWiden: 0, settleBusy: 1,
     continued: 1, truncated: 1, retruncated: 1, full: 1, partial: 1, partialTimeouts: 1, text: 0 });
   assert.deepEqual(s.waits, { explicit: 2, embedded: 1, explicitMs: 300, embeddedMs: 100,
     fixed: 1, condition: 1, fixedMs: 300, conditionMs: 100, fixedRequestedMs: 10,
+    planFixed: 0, planCondition: 0, planFixedRequestedMs: 0, planEmbedded: 0,
     timeouts: 1, fixedTimeouts: 1, conditionTimeouts: 0, embeddedTimeouts: 0 });
   assert.deepEqual(s.screenshots, { total: 2, viewport: 1, fullPage: 1, ms: 200,
     state: 1, layout: 0, other: 0, unclassified: 1,
     stateMs: 100, layoutMs: 0, otherMs: 0, unclassifiedMs: 100 });
   assert.equal(s.stepToReplyMs, null);
   assert.doesNotMatch(JSON.stringify(s), /private/);
+  for (const [state,key] of [['widen','settleWiden'],['quiet','settleQuiet']]) {
+    events[5].data.meta.observation.settleState=state;
+    assert.equal(summarizeDecisions(events).observations[key],1);
+  }
+  events[5].data.meta.observation.settleState='private';
+  assert.deepEqual(summarizeDecisions(events).gaps,['invalid_observation']);
+  delete events[5].data.meta.observation.settleState;
   events[5].data.meta.observation.reads.partialTimeout = 'private';
   assert.deepEqual(summarizeDecisions(events).gaps, ['invalid_observation']);
   events[2].data.meta.characters = 100;
@@ -104,6 +113,62 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.equal(bad.observations.explicitChars + bad.observations.embeddedChars, 0);
   events[5].data.meta = {};
   assert.ok(summarizeDecisions(events).gaps.includes('mismatched_observation'));
+}
+
+// Count completed waits from step receipts separately from the timing of the
+// enclosing call. A missing result, an unattempted step or an error message
+// containing a claim of success is never positive selection evidence.
+{
+  const steps = [{ action:'choose', ref:'e1', option:'private', waitFor:{ text:'private' } },
+    {action:'wait', ms:30}, {action:'wait', for:'private', ms:5000},
+    {action:'select', ref:'e2', values:['private']}, {action:'wait', ms:100}, {action:'choose',ref:'e3'}];
+  const items = ['verified','completed','completed','unknown','unattempted','unattempted']
+    .map((status,i)=>({status,dispatched:i===0 || i===3}));
+  const a = call(2, 'a', {action:'batch',steps});
+  const b = call(3, 'b', {action:'choose',option:'private'});
+  const c = call(4, 'c', {action:'select',values:['private']});
+  const d = call(5, 'd', {action:'type',text:'private'});
+  const e = call(6, 'e', {action:'click'});
+  const interrupted = result(7,'a',{code:'TIMEOUT'});
+  interrupted.data.error.info={batch:{items}};
+  const events = [message(1,a,b,c,d,e),a,b,c,d,e,interrupted,
+    result(8,'c'),result(9,'d',{meta:{editorVerified:true}}),
+    result(10,'b',{code:'OBSCURED',meta:{navigated:true,editorVerified:true}}),
+    result(11,'e',{meta:{navigated:true}})];
+  const s = summarizeDecisions(events);
+  assert.deepEqual(s.gaps,[]);
+  assert.deepEqual(s.signals,{ chooseSucceeded:1,chooseFailed:1,chooseUnknown:0,
+    selectSucceeded:1,selectFailed:0,selectUnknown:1,obscured:1,editorVerified:1,navigated:1,
+    evalCalls:0,evalWithSummary:0,evalSummaryRate:null });
+  assert.deepEqual([s.waits.planFixed,s.waits.planFixedRequestedMs,s.waits.planCondition,s.waits.planEmbedded],
+    [1,30,1,1]);
+  assert.equal(s.waits.fixedMs,0);
+  assert.equal(summarizeDecisions([message(1,c),c]).signals.selectSucceeded,0);
+  assert.doesNotMatch(JSON.stringify(s),/private/);
+}
+
+// An attempted evaluation remains in the denominator even when denied.
+// Aggregate by calls, never by averaging per-session fractions.
+{
+  const run = summaries => {
+    const events = summaries.flatMap((summary,i)=>{
+      const id = String(i), seq=i*3+1;
+      const evalCall=call(seq+1,id,{summary,expression:'private'},'chrome_eval');
+      return [message(seq,evalCall),evalCall,result(seq+2,id,{code:i?'POLICY_BLOCKED':undefined,meta:{navigated:true}})];
+    });
+    const whole=summarizeDecisions(events);
+    assert.deepEqual(whole.gaps,[]);
+    return {group:'D',scenario:'mixed',whole,phase:whole};
+  };
+  const results=[run(['private']),run([null,'  ','private'])];
+  const out=compare({results});
+  assert.equal(results[1].whole.signals.evalSummaryRate,1/3);
+  assert.equal(out.groupTotals.D.signals.evalCalls,4);
+  assert.equal(out.groupTotals.D.signals.navigated,2);
+  assert.equal(out.groupTotals.D.signals.evalWithSummary,2);
+  assert.equal(out.groupTotals.D.signals.evalSummaryRate,0.5);
+  assert.equal(out.comparisons[0].groups.D.phase.signals.evalSummaryRate,0.5);
+  assert.doesNotMatch(JSON.stringify(out),/private/);
 }
 
 // "Verified" and "skipped" are different, and errors without presentation
@@ -296,8 +361,12 @@ for (const actionClass of ['act.back','act.forward','act.click','act.batch']) {
 
   const slow = {...results[0],scenario:'wizard',e2eMs:241000,whole:{...whole,chromeMs:240500},ok:false,outcome:'fail'};
   const {groupTotals} = compare({results:[...results,slow]});
-  assert.deepEqual(groupTotals.A,{runs:4,e2eMs:244000,tokens:200,chromeCalls:20,chromeTimeouts:8,
+  const {waits,observations,signals,...core}=groupTotals.A;
+  assert.deepEqual(core,{runs:4,e2eMs:244000,tokens:200,chromeCalls:20,chromeTimeouts:8,
     chromeMs:242000,stepToReplyMs:500,slowest:{scenario:'wizard',repeat:1,e2eMs:241000}});
+  assert.equal(waits.fixedRequestedMs,2000);
+  assert.equal(observations.explicitChars,8);
+  assert.equal(signals.evalSummaryRate,null);
   assert.equal(groupTotals.B.e2eMs,3000);
   const missing = compare({results:[...results,{...slow,e2eMs:null,tokens:null}]}).groupTotals.A;
   assert.deepEqual([missing.e2eMs,missing.tokens,missing.slowest],[null,null,null]);

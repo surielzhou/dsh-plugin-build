@@ -94,9 +94,28 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v5）
+## 表单专项（form-v6）
 
-清单 v29 的 baseline-v30 和 form-v5 的 D 组都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
+本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的清单 v30、baseline-v31 和 form-v6 使用同一提交。D 组和正式基线都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
+
+### 盲测反馈的观测指标
+
+按场景、分组分别核对 `whole` 和 `phase`。跨场景的 `groupTotals` 汇总整轮 `signals`、`observations` 和 `waits`，保留失败运行。以下计数用于定位问题，业务成功仍由页面事件、工具结果、审计和会话终态共同判定。
+
+| 反馈 | 读取字段与口径 |
+|---|---|
+| #108 组合选择 | `signals` 下 `chooseSucceeded/Failed/Unknown` 与 `selectSucceeded/Failed/Unknown` 分开统计。单步按工具成功或失败计。计划按已尝试步骤的终态回执计，核实和已满足均归成功，未知单列。批次后续失败仍保留前面已完成步骤，未尝试项不计。 |
+| #109 遮挡 | `signals.obscured` 按返回 `OBSCURED` 的 `chrome_act` 调用计。零按下需另核对页面事件、终态错误审计和批次派发标记。 |
+| #110 同源导航 | `signals.navigated` 只计 `chrome_act` 或 `chrome_eval` 成功返回中明确带 `navigated:true` 的返回。不能据此认定业务保存或提交成功。 |
+| #111 编辑器 | `signals.editorVerified` 只计成功的 `type` 或 `batch` 返回中的 `editorVerified:true`。每次工具调用至多计一次，未携带标记时不推断验证结果。 |
+| #112 大页面与续读 | 对照 `observations.truncated`、`continued` 和 `retruncated`。最后一项表示续读仍截断。分别比较实际全树、局部、文本读取与返回字符，冻结续读不增加底层读取次数。 |
+| #113 SPA 等待 | 成功的内嵌观察按 `settleState` 分为 `settleQuiet`、`settleWiden`、`settleBusy`，分别表示探针读到安静状态、检测到更新或弹层需扩大读取、仍繁忙或未能确认。未启用探针的调用不计入三项。 |
+| #114 任务授权 | 记录任务授权边界、真实审批选择和等待时间。headless 预置授权、模拟审批与站点授权次数均不能证明 DSH 提供任务级授权，需[人工复核](MANUAL-ACCEPTANCE.md)。 |
+| #115 求值摘要 | `signals.evalCalls` 计所有 `chrome_eval` 尝试，`evalWithSummary` 计其中传入非空白字符串摘要的调用。分组的 `evalSummaryRate` 为 `sum(evalWithSummary) / sum(evalCalls)`，分母为零时为 `null`。指标中不保存表达式或摘要内容，摘要覆盖率不代表审批通过率。 |
+
+表单专项仅允许 `chrome_tabs`、`chrome_snapshot`、`chrome_act` 和 `chrome_screenshot`。观察到求值调用会使该次专项运行失败。各类审批的耗时和次数继续遵循权限指标，不能通过开放求值权限改变正式基线。
+
+计划内成功的固定等待记 `waits.planFixed`，请求时长累计为 `planFixedRequestedMs`，省略时长按 500 ms。条件等待和带 `waitFor` 的已完成步骤分别计入 `planCondition` 与 `planEmbedded`。这些时间包含在批次总时长内。无逐步计时证据时不分摊批次时长，也不把自动观察计入显式等待。
 
 ### 批量动作
 
@@ -108,6 +127,8 @@
 - `checkPairs` 只计两个不同 ref 且均为 `checked:true` 的 `targets` 或恰好两条 `check`。双勾选 `twoRoundGate` 要求完整可比的 C/D 结果、D 每次仅一批且两项均派发并核实、无中断和重规划、操作阶段每次至多两轮且中位数比 C 少至少一轮。普通 `completed`、跳过、两次其他动作都不能替代这两项核实。
 
 ### 对照和归档
+
+清单 v29 的 baseline-v30 和 form-v5 的 D 组都使用插件默认配置。保留[原候选及脚本结果](FORM-BENCHMARK.md#form-v5-的隔离结果)。v6 的驱动指纹还包含 `form-report.mjs`，旧批次用采集版回放。
 
 v4 在原有逐场景判定外加入 `groupTotals`。按组保留全部重复及失败，分别合计整轮时间、tokens、Chrome 调用次数、超时次数、Chrome 和模型步骤区间，并列出最慢场景及序号。缺失指标留空，不能用零代替。区间不能相加。`reads.partialTimeout` 只在局部 AX 超时后成功回退时携带命令名，计入局部和全树各一次。`whole` 和 `phase` 的 `observations.partialTimeouts` 汇总恢复次数，与最终工具失败分开。
 

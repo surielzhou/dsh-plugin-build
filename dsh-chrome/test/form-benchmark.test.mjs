@@ -158,6 +158,12 @@ assert.equal(ok.whole.firstInputTokens,17);
 assert.equal(ok.whole.chromeDecisions,3);
 assert.equal(ok.phase.chromeDecisions,2);
 assert.equal(ok.phase.stepToReplyMs,20);
+assert.equal(ok.phase.signals.obscured,1);
+// A preflight denial cannot stand in for a real hit test.
+const noHit=structuredClone(data);
+noHit.audit=noHit.audit.filter(a=>a.actionClass!=='act.click' || a.decision==='error');
+noHit.audit.at(-1).decision='deny';
+assert.equal(assess(noHit).ok,false);
 assert.ok(!JSON.stringify(ok).includes('private system'));
 for (const patch of [{group:'D'},{startUrl:'wrong'},{verdict:{ok:false}}, {audit:[]},
   {audit:audit.slice(1)}, {audit:audit.map(a=>({...a,sessionId:'other'}))},
@@ -350,6 +356,18 @@ for (const key of ['steps','targets']) {
 const blocked=assess(sample({...mixedJob,scenario:'overlay'},{steps:[{action:'click',ref:'e3'}],
   batchFailure:'OBSCURED',items:[{status:'failed',dispatched:false}]}));
 assert.deepEqual(blocked.failures,[]);
+assert.equal(blocked.phase.signals.obscured,1);
+const pressed=assess(sample({...mixedJob,scenario:'overlay'},{steps:[{action:'click',ref:'e3'}],
+  batchFailure:'OBSCURED',items:[{status:'unknown',dispatched:true}]}));
+assert.ok(pressed.failures.includes('overlay-not-blocked'));
+// Successful execution in the control arm contradicts its tool declaration.
+const leaked=sample(jobs[0]);
+const execution=sample(jobs[1]);
+const header = e=>e.type==='request/header';
+execution.events[execution.events.findIndex(header)] = leaked.events.find(header);
+execution.group='C';
+Object.assign(execution.summary,runtimeMetadata(execution.events));
+assert.ok(assess(execution).failures.includes('unexpected-batch'));
 const refusedPlan=assess(sample(mixedJob,{steps:mixedSteps,batchFailure:'STALE_REF'}));
 assert.deepEqual(refusedPlan.failures,[]);
 assert.equal(refusedPlan.phase.batch.unattempted,3);
@@ -406,12 +424,17 @@ try {
   assert.equal(group.phase.batch.mixedCompleted,3);
   assert.equal(group.phase.batch.verified,9);
   assert.equal(group.phase.batchSteps.type,3);
+  assert.equal(group.phase.signals.selectSucceeded,3);
+  assert.equal(group.phase.signals.selectFailed,0);
   assert.equal(gate(replay({steps:checks})),true);
   assert.equal(gate(replay({steps:mixedSteps.slice(1)})),false);
   assert.equal(gate(replay({steps:[checks[0],checks[0]]})),false);
   assert.equal(gate(replay({steps:checks,items:[verified,{status:'skipped',dispatched:false}]})),false);
   const success=replay();
   assert.equal(gate(success),true);
+  const tampered=structuredClone(success);
+  tampered.results[0].whole.signals.editorVerified++;
+  assert.throws(()=>verifyIndex(tampered,tmp.path),/metrics differ/);
   assert.throws(()=>verifyIndex(success,tmp.path,{other:{}}),/Unknown screenshot run/);
   assert.throws(()=>verifyIndex(success,tmp.path,{[success.results[0].runId]:{9999:'state'}}),/Unknown screenshot seq/);
   assert.throws(()=>verifyIndex({...success,provenance:control},tmp.path),/same checkout/);

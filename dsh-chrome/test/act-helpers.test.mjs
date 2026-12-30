@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { actionInvalidatesRefs, keyDescriptor, normalizeModifiers, modifierMask, runChromeAct } from '../lib/act.js';
+import { findOption } from '../lib/form-actions.js';
 
 assert.deepEqual(normalizeModifiers(['Alt', 'ctrl', 'Meta', 'Shift']), ['Alt', 'Control', 'Meta', 'Shift']);
 assert.equal(modifierMask(['Alt', 'Control', 'Meta', 'Shift']), 15);
@@ -208,7 +209,7 @@ function formPage() {
     request, args, action: args.action, refs, tabId: 1,
     timeouts: { toolDefaultMs: 2000, attachMs: 2000, navigationMs: 2000 }, ...options,
   });
-  return { act, events, document, inputs, objects, frame, Input, Select, released, request };
+  return { act, events, document, inputs, objects, frame, Input, Select, released, request, context };
 }
 
 // #96: rejected writes should identify the narrowest supported recovery.
@@ -526,6 +527,42 @@ for (const mode of ['ambiguous', 'normal', 'collapsed', 'recycled', 'submit']) {
     if (mode === 'normal') assert.equal(box.value, option.innerText);
   }
   assert.equal(objects.size, 2);
+}
+
+// Search text alone cannot distinguish a suggestion from a committed choice.
+// Exercise the in-page verifier directly to avoid a separate timeout per case.
+for (const mode of ['search', 'autocomplete', 'nested', 'replacement-search', 'selected']) {
+  const { document, inputs: [box, option], Input, context } = formPage();
+  box.attrs = { role: 'combobox', 'aria-controls': 'list', 'aria-expanded': 'true' };
+  const wrapped = mode === 'nested' || mode === 'replacement-search';
+  const editor = wrapped ? new Input('editor') : box;
+  if (wrapped) {
+    box.localName = 'div';
+    box.querySelectorAll = () => [editor];
+  } else if (mode === 'autocomplete') box.attrs['aria-autocomplete'] = 'list';
+  else box.type = 'search';
+  option.attrs = { role: 'option', 'aria-selected': 'false' };
+  option.localName = 'div';
+  option.innerText = 'Blue';
+  option.list = {
+    getAttribute: key => key === 'role' ? 'listbox' : null,
+    querySelectorAll: () => [option],
+  };
+  document.getElementById = () => option.isConnected ? option.list : null;
+  const inspect = runInNewContext('(' + findOption + ')', context).bind(box);
+  const before = inspect('check', 'Blue', 'combobox', option);
+  if (mode === 'replacement-search') {
+    editor.isConnected = false;
+    const replacement = new Input('next');
+    replacement.type = 'search';
+    replacement.value = 'Blue';
+    box.querySelectorAll = () => [replacement];
+  } else editor.value = 'Blue';
+  box.attrs['aria-expanded'] = 'false';
+  option.isConnected = mode === 'selected';
+  if (option.isConnected) option.attrs['aria-selected'] = 'true';
+  assert.equal(inspect('verify', 'Blue', 'combobox', option, before === 'match' ? false : before),
+    mode === 'selected', mode);
 }
 
 // #85 / #91: the 5s search budget and post-action wait are independent.

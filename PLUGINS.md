@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 候选[`31fd55a`](https://github.com/surielzhou/dsh-plugin-build/commit/31fd55a5a4746fc3e41ea0878d956759547473e8)默认启用混合批次，[L1 18/18](dsh-chrome/evals/reports/smoke-form-v29-l1.md)。隔离四步表单含快照 5 → 2 次，[盲测复核](dsh-chrome/docs/research/chrome-interaction-review.md)与 [form-v5](dsh-chrome/evals/FORM-BENCHMARK.md) 已就绪，待 dsh 和 Gemini 验证 | 2026-12-30 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 已实现[盲评](dsh-chrome/evals/BLIND-BENCHMARK.md) #108–#113 和 #115 的插件改动。待 DSH 核验 #114、#115 及同版本复测 | 2026-12-30 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -22,7 +22,7 @@
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
 - **当前进度**　[真实评测复核](dsh-chrome/evals/experiments/form-v2/README.md)确认向导 6/6、批量采用 3/3。已修订双勾选回执、审计误判、额外 MCP 上下文和跨运行时回放。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　dsh 在[唯一候选](dsh-chrome/STATUS.md#verification)核对插件和工具清单，执行 [v29](dsh-chrome/evals/casesets/v29.json)、baseline-v30、form-v5 全量与 mixed。Gemini 复核执行边界、审计和实际对照。
+- **下一步**　dsh 在[唯一候选](dsh-chrome/STATUS.md#verification)核对插件和工具清单，执行 [v30](dsh-chrome/evals/casesets/v30.json)、baseline-v31、[form-v6](dsh-chrome/evals/FORM-BENCHMARK.md) 全量与 mixed。Gemini 复核执行边界、审批和实际对照。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team

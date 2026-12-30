@@ -179,7 +179,7 @@ export function hitTest(x, y) {
     hit = child;
   }
   const role = hit?.getAttribute('role') || hit?.localName;
-  const independent = 'a[href],button,input,select,textarea,summary,[contenteditable=true],[role=button],[role=link],[role=option],[role=checkbox],[role=radio],[role=combobox],[role=switch],[role=menuitem]';
+  const independent = 'a[href],button,input,select,textarea,summary,[contenteditable]:not([contenteditable=false]),[role=button],[role=link],[role=option],[role=checkbox],[role=radio],[role=combobox],[role=switch],[role=menuitem]';
   // Follow the composed path through slots and open shadow roots. Stop at
   // an independent control before accepting an enclosing host as the hit.
   for (let node = hit; node; node = node.assignedSlot || node.parentElement || node.getRootNode?.().host) {
@@ -196,7 +196,7 @@ export function hitTest(x, y) {
       && [null, 'textbox', 'searchbox'].includes(node.getAttribute('role'))
       && !node.closest(':disabled,[aria-disabled=true],[aria-hidden=true],[inert],a[href],button,[list]')
       && !node.matches('[aria-controls],[aria-owns],[form]')
-      && target.querySelectorAll('input,textarea,[contenteditable=true]').length === 1) continue;
+      && target.querySelectorAll('input:not([type=hidden]),textarea,[contenteditable]:not([contenteditable=false])').length === 1) continue;
     if (node.matches(independent) || (node.localName === 'label' && node.control)) break;
   }
   return { role };
@@ -253,14 +253,33 @@ export function findOption(mode, wanted, expectedRole, pinned, before) {
   }
   if (matches.length > 1) return 'ambiguous';
   const option = matches[0];
-  const editors = direct || this.localName === 'input' ? [] : this.querySelectorAll('input,textarea,[contenteditable=true]');
-  const displayed = editors.length ? editors.length === 1 && editors[0].localName === 'input'
-    && ['text', 'search'].includes(editors[0].type) && visible(editors[0]) && label(editors[0].value) === wanted
-    : !direct && (label(this.value) === wanted || label(this.innerText) === wanted);
-  const tags = () => Array.from(this.children)
-    .filter(node => node.matches('span:not([role]),div:not([role]),[role=listitem]') && visible(node)
-      && !node.querySelector('input,textarea,button,a[href],[role],[contenteditable]'))
-    .map(node => label(node.innerText)).filter(Boolean);
+  const wrapped = !direct && this.localName !== 'input';
+  const editors = wrapped ? this.querySelectorAll('input:not([type=hidden]),textarea,[contenteditable]:not([contenteditable=false])') : [];
+  const editor = wrapped ? editors[0] : direct ? null : this;
+  const search = editor && (editor.type === 'search' || editor.getAttribute('role') === 'searchbox'
+    || [editor, this].some(node => ['list', 'both', 'inline'].includes(node.getAttribute('aria-autocomplete'))));
+  const displayed = editor ? editors.length <= 1 && editor.localName === 'input' && ['text', 'search'].includes(editor.type)
+    && visible(editor) && label(editor.value) === wanted : !direct && label(this.innerText) === wanted;
+  // Read only labels inside passive wrappers. Do not include a chip's remove
+  // button, a live status message, the filter input or an inline popup.
+  const tags = () => {
+    const labels = [];
+    const walk = (node, depth) => {
+      if (depth > 12) return false;
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3 && depth) {
+          const text = label(child.textContent);
+          if (text) labels.push(text);
+        } else if (child.nodeType === 1 && child.matches('span,div,ul,ol,li') && !child.hasAttribute('aria-live')
+          && [null, 'list', 'listitem', 'group', 'presentation', 'none'].includes(child.getAttribute('role'))
+          && !child.isContentEditable && visible(child) && child.checkVisibility({ checkOpacity: true })) {
+          if (!walk(child, depth + 1)) return false;
+        }
+      }
+      return true;
+    };
+    return walk(this, 0) ? labels : null;
+  };
   if (mode === 'verify') {
     // The search text may already equal the requested label. It cannot
     // prove that this option was actually selected. A virtual list can
@@ -273,10 +292,17 @@ export function findOption(mode, wanted, expectedRole, pinned, before) {
       if (pinned.isConnected || this.getAttribute('aria-expanded') !== 'false') return false;
       const after = tags();
       const expected = new Set([...before.tags, wanted]);
-      return expected.size === before.tags.length + 1 && after.length === expected.size
+      return expected.size === before.tags.length + 1 && after?.length === expected.size
         && after.every(tag => expected.delete(tag));
     }
-    return !before && displayed && (!editors.length || (this.getAttribute('aria-expanded') === 'false' && !pinned.isConnected));
+    if (before?.editor) {
+      // A search field may merely echo the suggestion while the list closes.
+      // A nested input needs a newly rendered display, or selection evidence
+      // from the original option above. A true input combobox owns its value.
+      if (before.search || search || before.displayed || !displayed) return false;
+      return !wrapped || (!before.editor.isConnected && !pinned.isConnected && this.getAttribute('aria-expanded') === 'false');
+    }
+    return !before && !editor && displayed;
   }
   if (mode === 'open') {
     if (direct) return 'listbox';
@@ -288,6 +314,7 @@ export function findOption(mode, wanted, expectedRole, pinned, before) {
     if (option !== pinned || option.getAttribute('aria-selected') === 'true') return 'stale';
     // Keep the pre-click labels inside this CDP object group, never in the response.
     if (!direct && option.closest('[role=listbox]').getAttribute('aria-multiselectable') === 'true') return { tags: tags() };
+    if (editor) return { editor, search, displayed };
     return displayed ? 'same-label' : 'match';
   }
   if (option.getAttribute('aria-selected') === 'true') return 'selected';
@@ -358,13 +385,30 @@ export function prepareFields(...nodes) {
   if (window !== window.top || new Set(fields).size !== fields.length) return false;
   if (!form || fields.some(node => formOf(node) !== form)) return 'no-shared-form';
   const plan = fields.map(node => ({ node, type: node.type, name: node.name, id: node.id }));
+  // An input proxy can accept a value without changing its editor's document.
+  // Recheck on focus and between fields, including an editor mounted mid-fill.
+  function plain(node) {
+    const style = getComputedStyle(node);
+    const rect = node.getBoundingClientRect();
+    if (node.editContext || style.visibility !== 'visible' || rect.width <= 2 || rect.height <= 2
+      || parseFloat(style.width) <= 2 || parseFloat(style.height) <= 2
+      || node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return false;
+    if (node.localName !== 'textarea') return true;
+    for (let root = node.parentElement; root; root = root.parentElement) {
+      if (root.CodeMirror?.getInputField?.() === node) return false;
+    }
+    const views = window.monaco?.editor?.getEditors?.();
+    if (Array.isArray(views) && views.some(view => view.getDomNode()?.contains(node))) return false;
+    const EditorView = window.CodeMirror?.EditorView ?? window.EditorView;
+    return !EditorView?.findFromDOM?.(node)?.contentDOM?.contains(node);
+  }
   function current(field) {
     const node = field.node;
     return form.isConnected && node.isConnected && node.ownerDocument === document && formOf(node) === form
       && (node.localName === 'textarea' || (node.localName === 'input' && ['text', 'email', 'search', 'url', 'tel'].includes(node.type)))
       && node.type === field.type && node.name === field.name && node.id === field.id && !node.readOnly
-      && !node.closest(':disabled,[aria-disabled=true],[inert],[role=combobox],[list]') && node.getClientRects().length
-      && getComputedStyle(node).visibility === 'visible';
+      && !node.closest(':disabled,[aria-disabled=true],[aria-readonly=true],[hidden],[aria-hidden=true],[inert],[role=combobox],[list]')
+      && node.getClientRects().length && plain(node);
   }
   return plan.every(current) && { plan, current };
 }
