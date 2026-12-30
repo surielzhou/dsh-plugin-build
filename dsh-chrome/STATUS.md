@@ -155,6 +155,8 @@
 
 ### #98 第三轮复核及同分支修订（2026-12-30）
 
+- **唯一待测提交** [`d2302b0`](https://github.com/surielzhou/dsh-plugin-build/commit/d2302b056237fcabd9cbff5c1ec28269ab2c5a96)。在干净检出运行 `node evals/runner/run.mjs --caseset v28 --only-bucket l1_script --label smoke-form-v28-l1`，批次 `smoke-form-v28-l1__2026-12-30T01-59-15-887Z__32760` 通过 18/18。[Markdown](evals/reports/smoke-form-v28-l1.md) · [JSON](evals/reports/smoke-form-v28-l1.json)。这批仅运行候选脚本。外部插件目录预检为 `8deb562`，使用任一侧提交都无法通过混用版本的 C/D 检查。dsh 复测须统一到上述候选。归档提交仅补报告和说明。
+
 - DeepSeek Harness 会话、[PR 回报](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203)与实际加载均为 `73fe786`。dsh 报告 smoke-v27 33/33。`node evals/runner/replay.mjs --label baseline-v28 --runs "$ORIGINAL_RUNS"` 回放 45 个 Agent 会话、168 条断言一致，授权落盘状态不能离线还原。按采集版驱动复算 [form-v3](evals/experiments/form-v3/README.md) 预跑、完整批次和截图标注。按新审计规则复查同批 36/36 相符。C、D 原始工具指纹不同，实验差异归一化后一致。
 - `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.1 的 `test/host-actions.test.mjs --installed-dsh` 返回 `DSH_BUNDLE_OK` 和 `HOST_ACTIONS_OK`。合成局部 AX 超时检验有组与无组回退、换文档、撤权、取消、全树再超时和单次写入。另验 `within` 不带出相邻控件、`interactiveOnly` 空树不读整页正文。没有复现原始 Chrome 卡顿。
 - 隔离 Chrome 159 的 `node test/form-e2e.mjs` 分别带 `--batch --pairs=3`、`--pairs=1`、`--oracle`、`--cursor` 通过。双勾选 3 → 2 次，向导 11 + 2 → 10 + 2，每次仅正确保存一次。实页提示引用与目标对应，错误保存和重复保存被拒绝。游标 690 字符、2 次快照、1 次文本读取。
