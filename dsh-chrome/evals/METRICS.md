@@ -94,7 +94,9 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v2）
+## 表单专项（form-v3）
+
+v3 保留 v2 的任务和两轮门槛。C、D 在采集和回放时都要求 runner 与实际加载插件来自同一干净检出和提交。原始 A/B 可使用不同的已声明基点。只读超时允许只有授权审计，引用校验的零写入拒绝允许先授权再拒绝。写入失败、进度或错误码缺证仍不可通过。批量失败按真实 `{name, code}` 错误及最后一条错误审计恢复回执。[v2 归档](experiments/form-v2/README.md)仍由其原驱动判定。
 
 [首批 form-v1](experiments/form-v1/README.md) 保留原始口径。v2 按场景核对双方运行条件与顺序，每组至少三次。`whole` 和 `phase` 分别汇总决策、调用、模型和 Chrome 区间耗时、固定与条件等待、超时、截图用途与耗时、独立与内嵌观察及字符。耗时区间可能重叠。双勾选在预检被拒且审计匹配、无派发证据时只计一次失败尝试。已执行的失败须有错误审计，批量进度须与最终回执一致。
 
@@ -103,6 +105,8 @@
 `auditDigest` 用于核对原始审计。`comparisonSettings` 包含运行权限和完整工具定义，仅消去 D 组新增的 `targets`、动作枚举 `batch` 和精确匹配的动作提示后缀。同一场景各组须保持系统提示摘要一致，候选和对照另核对模型、预设、任务内容、夹具、超时和交替顺序。专项比较只判断候选动作的采用与效果，正式收益仍受同口径配对约束。
 
 ## 报告
+
+跨运行时回放时，`Math.log` 和 `Math.exp` 可使 `aggregate.positive.geomeanCaseMeanTokens` 相差一个相邻浮点值。仅对此派生字段允许 1 ULP，且两者须为正有限数。原始 token、每条运行、用例均值、其它汇总和正式判定阈值仍精确核对。
 
 - **无加权综合分**。用 hard gates + 各维度指标并排；baseline 与 candidate 同 caseset 时给 `candidate - baseline` 的绝对差/相对差、n 和 case 级明细。
 - 机器可读：`evals/runs/<run-id>/summary.json`（本地，gitignored）或 `reports/*.json` 摘要，字段至少包含：

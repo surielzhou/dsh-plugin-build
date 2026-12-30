@@ -19,7 +19,7 @@ const message = (seq, ...calls) => ({
 const result = (seq, id, { text = '', meta, code } = {}) => ({
   type: 'tool/result', seq, time: seq * 100, data: {
     message: { toolCallId: id, isError: Boolean(code), content: [{ type: 'text', text }] },
-    meta, ...(code && { error: { code } }),
+    meta, ...(code && { error: { name:'ChromeBridgeError', code } }),
   },
 });
 const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 25, data: { turn: 1, step } });
@@ -148,6 +148,8 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   for (const code of ['INVALID_ARGS','STALE_REF','SITE_NOT_AUTHORIZED']) {
     const events = [{type:'session',id:'root'}, message(1,a), a, result(3,'a',{code}), message(4,b), b, result(6,'b')];
     const deny = {sessionId:'root',callId:'a',tool:'chrome_act',actionClass:'act.batch',decision:'deny',reasonCode:code};
+    events[3].data.error.name='ChromePolicy';
+    const allow = {sessionId:'root',callId:'a',tool:'chrome_act',actionClass:'act.batch',decision:'allow'};
     const s = summarizeDecisions(events, {audit:[deny]});
     assert.deepEqual(s.gaps,[]);
     assert.equal(s.chromeErrors,1);
@@ -156,8 +158,13 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
     assert.equal(s.batch.unattempted,2);
     assert.equal(s.batch.dispatched,0);
     assert.equal(s.batch.replanned,1);
+    // Host can first authorize the site, then reject obsolete references.
+    if (code==='STALE_REF') assert.deepEqual(summarizeDecisions(events,{audit:[allow,deny]}),s);
     for (const audit of [[], [{...deny,sessionId:'other'}], [{...deny,reasonCode:'OTHER'}],
-      [{...deny,decision:'error'}], [{...deny,decision:'allow'},deny], [deny,{...deny,decision:'progress'}]]) {
+      [{...deny,decision:'error'}], [allow,{...deny,reasonCode:'OTHER'}],
+      [{...allow,actionClass:'act.click'},deny], [{...allow,batch:{items:[]}},deny],
+      [allow,{...allow,decision:'progress'},deny], [allow,{...allow,decision:'error'},deny],
+      [allow,allow,deny], [deny,{...deny,decision:'progress'}]]) {
       const lost = summarizeDecisions(events,{audit});
       assert.ok(lost.gaps.includes('incomplete_batch_receipt'));
       assert.equal(lost.batch.unattempted,0);

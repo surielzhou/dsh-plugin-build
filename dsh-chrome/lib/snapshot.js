@@ -59,6 +59,11 @@ function markers(role, attributes) {
     } else if (['mixed', 'grammar', 'spelling'].includes(value)) states.push(`[${key}=${value}]`);
     else if (EXPECTED.get(role) === key) states.push(`[${key}=?]`);
   }
+  if (role === 'combobox') {
+    if (['plaintext', 'richtext', true].includes(attributes.get('editable'))) states.push('[editable]');
+    const popup = attributes.get('hasPopup');
+    if (popup === 'listbox' || popup === 'menu') states.push('[popup=' + popup + ']');
+  }
   return states.join(' ');
 }
 
@@ -120,12 +125,14 @@ function project({ node, parent, depth, groupId }, interactiveOnly, collapsed) {
   const password = role.toLowerCase() === 'password' || node.inputType === 'password'
     || props.get('type') === 'password' || props.get('inputType') === 'password'
     || props.get('protected') === true || props.get('password') === true;
+  const checked = role === 'checkbox' ? props.get('checked') : undefined;
   const value = password ? '' : clean(props.get('valuetext')) || clean(node.value?.value);
   if (!interactive && !name && !INTERESTING_ROLES.has(role) && !CONTEXT.has(role) && (role || !value)) return;
   return {
     nodeId: node.nodeId, backendDOMNodeId: node.backendDOMNodeId, depth: Math.min(depth, 8),
     ...(groupId != null && groupId !== node.backendDOMNodeId && { groupId }),
     role: role || 'node', name: truncate(name, 200), value: truncate(value, 160),
+    ...([true, false, 'true', 'false'].includes(checked) && { checked: checked === true || checked === 'true' }),
     states: collapsed ? '[children omitted; use within]' : markers(role, props),
     interactive, focused: interactive && props.get('focused') === true,
   };
@@ -260,7 +267,8 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
       chars += line.length + 1;
       if (row.removed) continue;
       const { role, name, nodeId, backendDOMNodeId, groupId } = row;
-      refs.set(ref, { ref, role, name, nodeId, backendDOMNodeId, ...(groupId != null && { groupId }) });
+      refs.set(ref, { ref, role, name, nodeId, backendDOMNodeId, ...(groupId != null && { groupId }),
+        ...(typeof row.checked === 'boolean' && { checked: row.checked }) });
       if (backendDOMNodeId != null) delivered.push({ id: backendDOMNodeId, role, name, signature: signature(row) });
     }
   }

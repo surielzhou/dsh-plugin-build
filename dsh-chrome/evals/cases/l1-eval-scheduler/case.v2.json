@@ -1,0 +1,13 @@
+{
+  "id": "l1-eval-scheduler",
+  "version": 2,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 批量评测重试与清理",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/eval-scheduler.test.mjs",
+  "timeoutMs": 60000
+}

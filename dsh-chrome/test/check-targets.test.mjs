@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { checkTargets, validateTargets } from '../lib/check-targets.js';
+import { checkTargets, confirmedBatchRefs, validateTargets } from '../lib/check-targets.js';
 import { ChromeBridgeError } from '../lib/errors.js';
 
 const targets = [{ ref: 'e1', checked: true }, { ref: 'e2', checked: true }];
+// A reordered AX read must name the exact same delivered nodes. A page
+// string, a duplicate node or a later conflicting read cannot certify them.
+{
+  const prior = [1, 2].map(id=>({backendDOMNodeId:id, name:'Field '+id, role:'checkbox', checked:id===1}));
+  const fresh = prior.map((n,i)=>({...n,ref:'e'+(i+4)}));
+  const match = rows => confirmedBatchRefs(prior, new Map(rows.map(n=>[n.ref,n])));
+  assert.deepEqual(match([...fresh].reverse()), ['e4','e5']);
+  assert.equal(match(fresh.slice(1)), undefined);
+  assert.equal(match([...fresh, {...fresh[0],ref:'e6'}]), undefined);
+  for (const change of [{checked:false},{checked:undefined},{name:'Changed'},{role:'link'},{backendDOMNodeId:9}]) {
+    assert.equal(match([{...fresh[0], ...change}, fresh[1]]), undefined);
+  }
+}
+
 for (const invalid of [
   undefined, targets[0], [], [targets[0]], [...targets, targets[0]], [targets[0], targets[0]],
   ...[null, {}, { ref: 'e3' }, { ref: 'b', checked: true }, { ref: 'e3', checked: 1 },

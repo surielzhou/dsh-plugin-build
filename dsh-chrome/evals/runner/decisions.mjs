@@ -12,6 +12,14 @@ const isId = value => typeof value === 'string' && value.length > 0;
 const increment = (bucket, key) => { bucket[key] = (bucket[key] ?? 0) + 1; };
 const formCounts = () => ({ attempts: 0, rejected: 0, succeeded: 0, refetches: 0, invalidArgs: 0, invalidAction: 0 });
 
+// DSH reports cache hits separately from uncached input. Count both
+// components even when comparing warm and cold requests.
+export function inputWithCache(usage) {
+  const { inputTokens, cacheReadTokens = 0, cacheWriteTokens = 0 } = usage ?? {};
+  return [inputTokens, cacheReadTokens, cacheWriteTokens].every(isCount)
+    ? inputTokens + cacheReadTokens + cacheWriteTokens : null;
+}
+
 function parseArgs(raw) {
   try {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -53,12 +61,23 @@ function addObservation(stats, kind, obs, message, gaps) {
   if (obs.continued && obs.truncated) stats.retruncated++;
 }
 
-// A stale ref or lost grant can occur after dispatch too. Only a matching
-// pre-execution denial, with no allow/progress/error, proves zero writes.
+// A site grant can precede the document check. Only a matching terminal
+// deny (optionally preceded by that allow) proves a pre-execution refusal.
+export function isPreflightDenial(entries, code, tool, kind) {
+  const deny = entries?.at(-1);
+  if (!isId(code) || deny?.decision !== 'deny' || deny.reasonCode !== code ||
+      deny.tool !== tool || deny.actionClass !== kind || deny.batch) return false;
+  if (entries.length === 1) return true;
+  const before = entries[0];
+  return entries.length === 2 && tool === 'chrome_act' &&
+    ['act.click','act.type','act.select','act.choose','act.fill','act.batch','act.scroll'].includes(kind) &&
+    before.decision === 'allow' && !before.reasonCode && !before.batch &&
+    before.tool === tool && before.actionClass === kind && before.tabId === deny.tabId &&
+    before.connectionEpoch === deny.connectionEpoch && (before.origin === deny.origin || kind === 'act.click');
+}
+
 export function isBatchPreflight(entries, code) {
-  const denial = entries?.[0];
-  return entries?.length === 1 && denial?.tool === 'chrome_act' && denial.actionClass === 'act.batch'
-    && denial.decision === 'deny' && isId(code) && denial.reasonCode === code && !denial.batch;
+  return isPreflightDenial(entries, code, 'chrome_act', 'act.batch');
 }
 
 function addBatch(stats, targets, items, failed, preflight, gaps) {
@@ -152,13 +171,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
         continue;
       }
       messages.set(key, signature);
-      if (summary.assistantMessages++ === 0 && isCount(data?.usage?.inputTokens)) {
-        const { inputTokens, cacheReadTokens = 0, cacheWriteTokens = 0 } = data.usage;
-        // DSH reports cache hits separately. Uncached input alone varies with the warm cache.
-        if (isCount(cacheReadTokens) && isCount(cacheWriteTokens)) {
-          summary.firstInputTokens = inputTokens + cacheReadTokens + cacheWriteTokens;
-        }
-      }
+      if (summary.assistantMessages++ === 0) summary.firstInputTokens = inputWithCache(data?.usage);
       const start = stepStarts.get(step);
       if (isCount(start) && isCount(time) && start <= time) times.model.push([start, time]);
       if (blocks.length) decisions.push(seq);

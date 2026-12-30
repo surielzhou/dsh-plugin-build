@@ -1,6 +1,6 @@
 {
   "id": "l1-form-benchmark",
-  "version": 4,
+  "version": 5,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 表单对照及放行判定",

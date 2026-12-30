@@ -79,7 +79,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   const continuation = args.cursor && entry.continuation;
   const within = args.within === undefined ? undefined : entry.refs?.get(args.within)?.backendDOMNodeId;
   if (args.within !== undefined && (!within || frame.loaderId !== entry.loaderId || entry.url !== first.tab.url)) {
-    throw new ChromeBridgeError('STALE_REF', 'The requested container is not in the current document.');
+    throw new ChromeBridgeError('STALE_REF', 'The container ref is stale. Retry chrome_snapshot without within, or use a container from the latest observation.');
   }
   const diff = args.observe === 'diff';
   const prior = diff && baseline?.loaderId === frame.loaderId && baseline.url === first.tab.url ? baseline : null;

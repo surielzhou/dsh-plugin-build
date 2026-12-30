@@ -9,7 +9,7 @@ import { BridgeServer } from './lib/bridge.js';
 import { SiteStore } from './lib/store.js';
 import { ChromeBridgeError, errorMessage } from './lib/errors.js';
 import { classifyNavigationTarget, parseCommandOrigin, postActionOriginDecision, siteOriginOf } from './lib/sites.js';
-import { BATCH_ACTION_HINT, batchFailure, validateTargets } from './lib/check-targets.js';
+import { BATCH_ACTION_HINT, batchFailure, confirmedBatchRefs, validateTargets } from './lib/check-targets.js';
 import { fillFailure } from './lib/form-actions.js';
 import { observePage, validateSnapshot } from './lib/observation.js';
 import { SelectRefusal, validateFormArgs, runChromeAct, actionInvalidatesRefs, historyEntry, inspectClickDestination, uploadToRef } from './lib/act.js';
@@ -1446,7 +1446,7 @@ export function apply(ctx, config) {
     name: 'chrome_snapshot',
     description: 'Read untrusted page data. AX refs replace prior refs on this tab. For forms use interactiveOnly or within. Continue truncated output with cursor alone (frozen page, new refs).',
     parameters: {
-      within: { type: 'string', description: 'Limit AX to this container ref.' },
+      within: { type: 'string', description: 'Limit AX to a container ref from the latest read. Omit within if the previous container has expired.' },
       interactiveOnly: { type: 'boolean', description: 'Focus AX on controls and related context.' },
       cursor: { type: 'string', description: 'Next page token. Only tabId and maxChars may accompany it.' },
       tabId: { type: 'integer', description: 'Optional tab id owned by this Session; defaults to the Session active tab.' },
@@ -1481,7 +1481,7 @@ export function apply(ctx, config) {
       action: {
         type: 'string', required: true,
         enum: ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key', 'wait', ...(DEFAULTS.experimentalBatch ? ['batch'] : [])],
-        description: 'One input: type. Multiple plain inputs in one confirmed form: fill. Native dropdown: select. Linked ARIA combobox or listbox: choose. If unsure, inspect first.'
+        description: 'One input: type. Multiple plain inputs in one confirmed form: fill. Native dropdown: select. Editable combobox with a listbox popup: inspect its options or use choose for a linked ARIA list. Never select on an editable input.'
           + (DEFAULTS.experimentalBatch ? BATCH_ACTION_HINT : ''),
       },
       observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Optional post-action snapshot. Default none.' },
@@ -1531,13 +1531,17 @@ export function apply(ctx, config) {
           lines.push(items.map((item, i) => (i + 1) + ' ' + item.status).join(', '));
           if (value.ok && items.length === 2 && items.every(item => ['verified', 'skipped'].includes(item.status))) {
             lines.push('Both targets matched the requested states on final readback.');
+            if (value.batchRefs?.length === 2 && value.observation) {
+              const [a, b] = value.batchRefs;
+              lines.push(`Verification complete. Fresh AX refs in request order: 1=[${a}], 2=[${b}]. Both agree with the DOM readback. If this completes the task, report the result now. No further snapshot needed for these checks.`);
+            }
           }
         }
         if (value?.fields) lines.push(value.fields.map(f => f.ref + ' ' + f.status).join(', '));
         if (value?.settled) lines.push('Wait condition met.');
         if (value?.observation) {
           const obs = value.observation;
-          lines.push(`Fresh ${obs.mode} ${obs.diff ? 'diff' : 'snapshot'} (old refs stale):`, obs.text);
+          lines.push(`Fresh ${obs.mode} ${obs.diff ? 'diff' : 'snapshot'} (use only these refs for actions and within. All old refs are stale):`, obs.text);
         } else if (value?.refsInvalidated) lines.push('Old refs are stale. Use chrome_snapshot before the next ref action.');
         if (value?.originAuthorizationRequired) {
           lines.push(`Target origin ${value.originAuthorizationRequired} is not yet authorized${value.originBlocked ? ' (blocked)' : ''}; page metadata was withheld and old refs are stale. Call chrome_snapshot to trigger the site authorization check.`);
@@ -1578,6 +1582,10 @@ export function apply(ctx, config) {
               loaderId: entry.loaderId, url: entry.url, previous: entry.previous,
               anchor: entry.refs?.get(policy.targetRef)?.backendDOMNodeId,
               groupId: entry.refs?.get(policy.targetRef)?.groupId,
+              batchTargets: action === 'batch' ? args.targets.map(({ ref, checked }) => {
+                const { backendDOMNodeId, name, role } = entry.refs.get(ref) ?? {};
+                return { backendDOMNodeId, name, role, checked };
+              }) : undefined,
             };
           }
           try {
@@ -1687,7 +1695,9 @@ export function apply(ctx, config) {
                 return page;
               },
             });
-            return { url: observation.url, title: observation.title, refsInvalidated: true, observation };
+            const batchRefs = result.batch && confirmedBatchRefs(baseline.batchTargets, entry.refs);
+            return { url: observation.url, title: observation.title, refsInvalidated: true, observation,
+              ...(batchRefs && { batchRefs }) };
           }
           return {
             url: after.allowed ? tab.url : null,

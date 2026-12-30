@@ -141,10 +141,23 @@ function replayAgent(summary, metadata, dir, definition, agentAssertions, inspec
   return { assertions: checks.length, failures: failures.length, violations: violations.length };
 }
 
+// Positive finite doubles have consecutive bit patterns in numeric order.
+function adjacentPositiveDoubles(a, b) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return false;
+  const [x, y] = new BigUint64Array(new Float64Array([a, b]).buffer);
+  return x + 1n === y || y + 1n === x;
+}
+
 function compareArchive(report, summaries) {
   // Compare the reporter's persisted representation, including per-run
   // failures, usage, hard gates and the aggregate over scripts and agents.
   const rebuilt = persisted(buildReport(report.label, summaries, { batchId: report.batchId }));
+  // Math.log/exp can round differently in Electron and standalone Node.
+  // Allow one ULP only for this derived statistic. Its inputs stay exact.
+  const archivedMean = report.aggregate?.positive?.geomeanCaseMeanTokens;
+  if (adjacentPositiveDoubles(rebuilt.aggregate.positive.geomeanCaseMeanTokens, archivedMean)) {
+    rebuilt.aggregate.positive.geomeanCaseMeanTokens = archivedMean;
+  }
   checkFields('report.', rebuilt, report, ['schemaVersion', 'label', 'batchId', 'commit', 'gitClean', 'caseset',
     'runsCount', 'runs', 'model', 'preset', 'toolSettings', 'provenance', 'outcomes', 'buckets',
     'hardGates', 'hardGateViolationRuns', 'aggregate', 'dataQualityGaps']);

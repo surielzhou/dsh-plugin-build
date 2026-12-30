@@ -27,6 +27,7 @@
 
 ## Decisions so far
 
+- 2026-12-30 [10 · 双勾选复核](issues/10-batch-execution.md)在 [form-v2](../../evals/experiments/form-v2/README.md)采用 3/3，决策 3、4、3 轮。保留两轮门槛和独立页面校验，继续隔离验证。
 - 2026-12-30 [10 · 双勾选试验](issues/10-batch-execution.md)在[首次真实对照](../../evals/experiments/form-v1/README.md)仅 1/3 采用，两轮门槛未过。维持默认关闭，不进入混合字段阶段。
 - [09 · 长表单动作](issues/09-form-e2e-optimization.md) 可显式等待和观察。限定同一表单内的普通字段，排除批量动作与提交。默认不增加读取。
 
@@ -41,7 +42,7 @@
 
 ## Not yet specified
 
-- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。[form-v2](../../evals/FORM-BENCHMARK.md) 待验证日期确认修复、双勾选采用率和回执复核是否减少额外决策。
+- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。[form-v3](../../evals/FORM-BENCHMARK.md) 待验证交叉核对后的回执和新引用是否减少额外快照。
 - 是否调整观察默认值，取决于同一设置下的成对正式评测。
 
 - baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。

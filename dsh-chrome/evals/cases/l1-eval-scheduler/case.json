@@ -1,6 +1,6 @@
 {
   "id": "l1-eval-scheduler",
-  "version": 2,
+  "version": 3,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 批量评测重试与清理",

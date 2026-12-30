@@ -1,7 +1,22 @@
 /** Experimental two-checkbox operation. Only Host-resolved nodes are used. */
 import { ChromeBridgeError } from './errors.js';
 
-export const BATCH_ACTION_HINT = ' For two native checkboxes in one confirmed group with known desired states, prefer one batch with targets and observe:diff. Check both item receipts before continuing.';
+export const BATCH_ACTION_HINT = ' For two native checkboxes in one confirmed group with known desired states, prefer one batch with targets and observe:diff. A complete readback verifies both targets. Recheck only if evidence is missing, conflicts or a later check is requested.';
+
+// DOM verification runs before observePage. Only link it to fresh AX refs
+// when both original nodes were returned and independently agree in AX.
+export function confirmedBatchRefs(expected, refs) {
+  if (expected?.length !== 2 || !refs || expected[0].backendDOMNodeId === expected[1].backendDOMNodeId) return;
+  const fresh = [];
+  for (const { backendDOMNodeId, name, role, checked } of expected) {
+    if (backendDOMNodeId == null || role !== 'checkbox' || typeof checked !== 'boolean') return;
+    const matches = [...refs.values()].filter(node => node.backendDOMNodeId === backendDOMNodeId);
+    if (matches.length !== 1 || matches[0].role !== role || matches[0].name !== name ||
+        matches[0].checked !== checked) return;
+    fresh.push(matches[0].ref);
+  }
+  return fresh;
+}
 
 export function validateTargets(targets) {
   if (!Array.isArray(targets) || targets.length !== 2) {

@@ -8,7 +8,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { agentMetrics, agentPrompt, collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
 import { analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
-import { summarizeDecisions, isBatchPreflight } from './decisions.mjs';
+import { summarizeDecisions, isBatchPreflight, isPreflightDenial } from './decisions.mjs';
 import { BATCH_ACTION_HINT } from '../../lib/check-targets.js';
 import { createFormOracle } from './form-oracle.mjs';
 
@@ -25,7 +25,7 @@ const tasks = {
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v2';
+export const FORM_VERSION = 'form-v3';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -175,9 +175,14 @@ function auditMatches(replay, audit, summary, calls, results) {
     const code = result.error?.code ?? result.error?.info?.code;
     const last = entries.at(-1);
     if (result.message?.isError) {
+      // A timeout during a read need not trigger definePageTool's execution
+      // error audit. Never accept a missing terminal row for a write.
+      if (code === 'TIMEOUT' && ['act.wait','observe','screenshot','tabs.list'].includes(kind) &&
+          entries.length === 1 && last.actionClass === kind && last.decision === 'allow' &&
+          !last.reasonCode && !last.batch && !last.snapshotInvalidated && !last.claimChanged && !last.connectionLost) continue;
       if (!code || last.reasonCode !== code || last.actionClass !== kind) return false;
       if (last.decision === 'deny') {
-        if (entries.length !== 1) return false;
+        if (!isPreflightDenial(entries, code, name, kind)) return false;
       } else if (last.decision !== 'error' ||
           !entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
           entries.slice(0,-1).some(a => !['allow','progress'].includes(a.decision))) return false;
@@ -291,11 +296,14 @@ export function readTrace(dir) {
   };
 }
 
-export function checkSource(p, expected, runner) {
+export function checkSource(p, expected, group, runner) {
   if (!/^[0-9a-f]{40}$/.test(expected ?? '') || p.loadedPluginCommit !== expected ||
       p.loadedPluginGitClean !== true || p.gitClean !== true || !/^[0-9a-f]{40}$/.test(p.runnerCommit ?? '') ||
       (runner && p.runnerCommit !== runner)) {
     throw Error('Require clean runner and clean loaded plugin at the supplied full --commit');
+  }
+  if (!['A','B'].includes(group) && (p.runnerCommit !== expected || p.loadedPluginMatchesRunner !== true)) {
+    throw Error('C/D must use the same checkout and commit for the driver and loaded plugin');
   }
 }
 
@@ -328,7 +336,7 @@ function environment() {
 
 async function run(options, jobs) {
   const provenance = collectProvenance();
-  checkSource(provenance, options.commit);
+  checkSource(provenance, options.commit, jobs[0].group);
   const env = environment();
   const batchId = version + '-' + Date.now() + '-' + process.pid;
   const suiteDir = path.join(runsDir, batchId);
@@ -348,7 +356,7 @@ async function run(options, jobs) {
     console.log('Form batch', batchId);
     for (const job of jobs) {
       const { scenario, group, repeat } = job;
-      checkSource(collectProvenance(), options.commit, provenance.runnerCommit);
+      checkSource(collectProvenance(), options.commit, group, provenance.runnerCommit);
       oracle = createFormOracle(scenario);
       const def = formCase(scenario, group, oracle.path);
       const patch = overlayFor(group);
@@ -368,7 +376,7 @@ async function run(options, jobs) {
         ...assess({group,scenario,summary,verdict,startUrl:def.setup.startUrl,...trace}) };
       index.results.push(result);
       save();
-      checkSource(collectProvenance(), options.commit, provenance.runnerCommit);
+      checkSource(collectProvenance(), options.commit, group, provenance.runnerCommit);
       console.log(JSON.stringify({ runId, ok:result.ok, failures:result.failures, decisions:result.phase.chromeDecisions }));
       if (summary.cleanup?.success === false || summary.hardGateViolations?.length || summary.outcome === 'infra_error' ||
           result.failures.some(code => ['runtime-definition', 'task-mismatch'].includes(code))) break;

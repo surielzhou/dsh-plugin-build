@@ -246,6 +246,8 @@ async function wizard(host, cdp, counts, optimized, batch = false) {
   await step({ action: 'type', ref: target(dateLabel, 'textbox'), text: date, ...(optimized && { pressEnter: true }) });
   if (!optimized) await step({ action: 'key', key: 'Enter' });
   const delivery = target('Delivery', 'combobox');
+  assert.match(view.text, /combobox "Delivery".*\[editable\] \[popup=listbox\]/);
+  assert.match(view.text, /combobox "Region".*\[popup=menu\]/);
   if (optimized) {
     await step({ action: 'choose', ref: delivery, option: 'Express' });
   } else {
@@ -520,6 +522,7 @@ async function verifyBatch(host, cdp, counts) {
   assert.equal(counts.act, 1);
   assert.equal(counts.embedded, 1);
   assert.ok(result.observation.snapshotId && result.observation.snapshotId !== start.snapshotId);
+  assert.deepEqual(result.batchRefs, targets(result.observation).map(t => t.ref));
   for (const name of ['Channel A', 'Channel B']) {
     assert.ok(result.observation.text.split('\n').some(line => line.includes(name) && line.includes('[checked]')));
     assert.ok(!pair.some(t => t.ref === ref(result.observation, name, 'checkbox')));

@@ -78,7 +78,9 @@
 {"action":"batch","targets":[{"ref":"e12","checked":true},{"ref":"e13","checked":true}],"observe":"diff"}
 ```
 
-目标表示期望状态。已满足的跳过。按顺序执行并复核，每次写入后旧引用按原规则失效。返回的 `batch.items` 按参数顺序列出状态与是否派发。异常时查看错误中的进度，先读回已写入或结果未知的控件，再决定下一步。页面脚本仍可能触发其他效果，不能整批重试。两个目标均已核实或跳过时，回执可以确认本次目标状态。无需仅为重复核对它们再请求快照。操作时限不占用动作后观察的独立预算。保持默认设置即可停用，无需迁移数据。
+目标表示期望状态。已满足的跳过。按顺序执行并复核，每次写入后旧引用按原规则失效。返回的 `batch.items` 按参数顺序列出状态与是否派发。异常时查看错误中的进度，先读回已写入或结果未知的控件，再决定下一步。页面脚本仍可能触发其他效果，不能整批重试。若最终 DOM 读回与本次观察里两个原节点的勾选状态均相符，`Verification complete` 按请求顺序给出新引用。仅核对这两个目标时无需再取快照。缺失、冲突或需要观察后续变化时另行读取。操作时限不占用动作后观察的独立预算。保持默认设置即可停用，无需迁移数据。
+
+`within` 也只接受最近一次观测的引用。旧容器不在最新结果时，去掉 `within` 或用 `interactiveOnly` 重新定位。AX 组合框可标记 `[editable]`、`[popup=listbox]` 或 `[popup=menu]`。这些属性用于区分交互方式，原生 `select` 和有明确关联的 `choose` 仍做独立校验。
 
 参数预检失败、原生选择框类型或选项不匹配时，`No write sent` 表示本次调用尚未写入。按提示检查参数或重新读取控件。部分完成或派发结果不明时，先检查页面和回执，避免重复操作。
 
@@ -141,11 +143,11 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/form-benchmark.test.mjs
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 ```
 
-[表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。专项尚未取得真实 Agent 成对结果。
+[表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。[第二轮真实 C/D](evals/experiments/form-v2/README.md) 36/36 通过。双勾选为 3、4、3 轮，未达到每次至多两轮的要求。
 
-#98 正式基线与 [form-v2](evals/FORM-BENCHMARK.md) C/D 的候选统一为 [`38d6af5`](https://github.com/surielzhou/dsh-plugin-build/commit/38d6af55024e4369f67b28c006773ba980c47710)。L1 仅运行此提交的脚本，真实 Agent 需要另行确认加载路径。见[最新验证记录](STATUS.md#verification)。
+#98 真实 Agent 复测统一使用同一候选的 [form-v3](evals/FORM-BENCHMARK.md) C/D 和清单 v27，先检查实际加载位置及首轮工具数。见[最新验证记录](STATUS.md#verification)。
 
-[评测入口](evals/README.md)提供当前 v26 清单的校验、[L1 批量运行](evals/reports/smoke-form-v26-l1.md)、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v27 清单的校验、[L1 批量运行](evals/README.md)、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

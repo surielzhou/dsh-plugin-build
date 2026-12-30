@@ -74,7 +74,7 @@ function checkMembership(index, root) {
 export function verifyIndex(index, root, annotations={}) {
   if (index.version !== FORM_VERSION || !index.jobs?.length || index.jobs.length !== index.results.length ||
       new Set(index.results.map(r=>r.runId)).size !== index.results.length) throw Error('Incomplete or duplicate experiment');
-  checkSource(index.provenance, index.provenance?.loadedPluginCommit);
+  checkSource(index.provenance, index.provenance?.loadedPluginCommit, index.jobs[0].group);
   if (index.driver !== driverDigest()) throw Error('Replay with the runner used to collect these events');
   if (!['chrome','dsh','node','platform','arch'].every(k=>typeof index.env?.[k] === 'string' && index.env[k].trim())) {
     throw Error('Missing form environment');

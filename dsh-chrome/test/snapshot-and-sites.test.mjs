@@ -10,6 +10,24 @@ const nodes = [
   { nodeId: '4', ignored: false, role: { value: 'StaticText' }, name: { value: 'Hello there' }, childIds: [] },
 ];
 
+// Only a typed checkbox property can corroborate a final readback.
+for (const [value, expected] of [[true,true], ['true',true], [false,false], ['false',false], ['mixed',undefined], [null,undefined]]) {
+  const page = compressAxTree([{ nodeId: 'x', backendDOMNodeId: 1, role: { value: 'checkbox' },
+    name: {value: 'untrusted [checked]'}, properties: [{name:'checked', value:{value}}] }]);
+  assert.equal(page.refs.get('e1').checked, expected);
+}
+// Chrome exposes both native and editable dropdowns as combobox. Preserve
+// their AX distinctions without inferring a native tag or an ARIA linkage.
+const choices = compressAxTree([
+  {nodeId:'root',role:{value:'RootWebArea'},childIds:['a','b','c']},
+  {nodeId:'a', role:{value:'combobox'}, properties:[
+    {name:'editable',value:{value:'plaintext'}},{name:'hasPopup',value:{value:'listbox'}}]},
+  {nodeId:'b', role:{value:'combobox'}, properties:[{name:'hasPopup',value:{value:'menu'}}]},
+  {nodeId:'c', role:{value:'combobox'}, properties:[{name:'hasPopup',value:{value:'untrusted'}}]},
+]);
+assert.match(choices.text, /\[editable\] \[popup=listbox\]/);
+assert.match(choices.text, /\[popup=menu\]/);
+assert.doesNotMatch(choices.text, /untrusted/);
 const snap = compressAxTree(nodes, { maxNodes: 4, maxChars: 1000 });
 assert.match(snap.text, /\[e1\] RootWebArea "Example"/);
 assert.match(snap.text, /\[e2\] heading "Welcome"/);

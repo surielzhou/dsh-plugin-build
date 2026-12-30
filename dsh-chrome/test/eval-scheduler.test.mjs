@@ -2,8 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkCleanupMarker, measuredAgentOutcome, recordCleanupLeak, runBatch } from '../evals/runner/run.mjs';
+import { requestFootprint, checkCleanupMarker, measuredAgentOutcome, recordCleanupLeak, runBatch } from '../evals/runner/run.mjs';
 
+// One global plugin can change the experiment without being called.
+assert.deepEqual(requestFootprint([
+  {type:'request/header', data:{header:{tools:['chrome_act','mcp__external__read','list_mcp_resources',
+    'read_mcp_resource','list_mcp_resource_templates'].map(name=>({name}))}}},
+  {type:'assistant/message',data:{usage:{inputTokens:21,cacheReadTokens:62,cacheWriteTokens:17}}},
+  {type:'assistant/message',data:{usage:{inputTokens:200}}},
+]), { tools:5, mcpTools:4, firstInputTokens:100 });
+assert.deepEqual(requestFootprint([]), { tools:null, mcpTools:null, firstInputTokens:null });
 const cases = ['a', 'b'].map(id => ({ id, kind: 'agent' }));
 const quiet = { log() {}, error() {} };
 async function simulate(outcomes) {

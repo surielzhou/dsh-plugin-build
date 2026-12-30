@@ -18,7 +18,7 @@
 
 ## 2. 分支、顺序和交付
 
-[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 的 `345eebd` 已完成 [#95](https://github.com/surielzhou/dsh-plugin-build/issues/95) 复测，清单 v21 的 [baseline-v22](../../evals/reports/baseline-v22.md) 通过 58/58。后续实现在依赖 #42 的 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 隔离，待 #42 合入后再改指 main。[首批真实专项](../../evals/experiments/form-v1/README.md)未通过两轮门槛，维持 P3 试验开关默认关闭。P4 暂缓，P5 仅接入判定逻辑，待新候选 [form-v2](../../evals/FORM-BENCHMARK.md) 及独立评审。
+[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的[第二轮真实专项](../../evals/experiments/form-v2/README.md)完成 36/36，双勾选未满足每次至多两轮。P3 试验默认关闭，P4 暂缓，P5 仅接入判定逻辑。待 [form-v3](../../evals/FORM-BENCHMARK.md) 和独立评审再决定。
 
 | 顺序 | 交付内容 | 开工条件与验收 | 开发估算 |
 |---|---|---|---:|

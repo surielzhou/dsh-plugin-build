@@ -1842,6 +1842,7 @@ for (const observe of ['none', 'diff']) {
     assert.equal(elapsed, 10001);
     assert.deepEqual(result.batch.items, [batchVerified, batchVerified]);
     assert.equal(Boolean(result.observation?.snapshotId), observe === 'diff');
+    assert.equal(Boolean(result.batchRefs), observe === 'diff');
     assert.deepEqual(presses, ['42', '43']);
   } finally { clock.mock.restore(); }
 }
@@ -1856,10 +1857,19 @@ for (const all of [false, true]) {
   assert.deepEqual(result.batch, { items: [all ? batchSkipped : batchVerified, batchVerified] });
   assert.deepEqual(presses, all ? ['43'] : ['42', '43']);
   assert.deepEqual(actTool.output.presentationMeta(args, result).batch, result.batch);
-  assert.match(actTool.output.render(args, result)[0].text, /verified[\s\S]*Both targets matched/);
+  const text = actTool.output.render(args, result)[0].text;
+  const delivered = [...result.observation.text.matchAll(/\[(e\d+)\] checkbox/g)].map(m => m[1]);
+  assert.equal(delivered.length, 2);
+  assert.deepEqual(result.batchRefs, delivered);
+  assert.ok(delivered.every(ref => args.targets.every(old => old.ref !== ref)));
+  assert.match(text, /verified[\s\S]*Both targets matched/);
+  assert.ok(text.includes('1=[' + delivered[0] + '], 2=[' + delivered[1] + ']'));
+  assert.match(text, /Verification complete[\s\S]*no further snapshot/i);
+  assert.match(text, /within.*old refs.*stale/i);
+  assert.doesNotMatch(actTool.output.render(args, { ...result, batchRefs: undefined })[0].text, /Verification complete/);
   for (const partial of [{ ...result, ok: false }, { ...result, batch: {
     items: [batchVerified, { status: 'unknown', dispatched: true }],
-  } }]) assert.doesNotMatch(actTool.output.render(args, partial)[0].text, /Both targets matched/);
+  } }]) assert.doesNotMatch(actTool.output.render(args, partial)[0].text, /Both targets matched|Verification complete/);
   assert.equal(result.refsInvalidated, true);
   assert.notEqual(result.observation.snapshotId, first.snapshotId);
   assert.equal((result.observation.text.match(/\[checked\]/g) ?? []).length, 2);

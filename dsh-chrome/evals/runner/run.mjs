@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
+import { inputWithCache } from './decisions.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import {
   pluginRoot, repoRoot, runsDir, casesDir, evalsDir, getDshHome,
@@ -23,7 +24,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v27 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v28 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -161,6 +162,18 @@ export function readModelInfo() {
     provider: block.match(/provider:\s*(\S+)/)?.[1] ?? null,
     model: block.match(/model:\s*(\S+)/)?.[1] ?? null,
     reasoningEffort: block.match(/reasoningEffort:\s*(\S+)/)?.[1] ?? null,
+  };
+}
+
+// Surface environmental cost even when no third-party tool was called.
+export function requestFootprint(records) {
+  const tools = records.find(e => e.type === 'request/header')?.data?.header?.tools;
+  const usage = records.find(e => e.type === 'assistant/message')?.data?.usage;
+  const mcp = /^(?:mcp__|list_mcp_resources$|read_mcp_resource$|list_mcp_resource_templates$)/;
+  return {
+    tools: Array.isArray(tools) ? tools.length : null,
+    mcpTools: Array.isArray(tools) ? tools.filter(t => mcp.test(t?.name)).length : null,
+    firstInputTokens: inputWithCache(usage),
   };
 }
 
@@ -625,6 +638,11 @@ export async function runAgentCase(caseDef, {
         }
       }
       Object.assign(metadata, runtimeMetadata(records));
+      metadata.requestFootprint = requestFootprint(records);
+      console.log('REQUEST_CONTEXT', runId, JSON.stringify(metadata.requestFootprint));
+      if (metadata.requestFootprint.mcpTools > 0) {
+        console.warn('WARN: extra MCP tools exposed. Check the eval overlay before comparing costs.');
+      }
       if (!metadata.toolSettings) gaps.push('runtime_metadata_unavailable');
       let descendants = [];
       let descendantsComplete = true;

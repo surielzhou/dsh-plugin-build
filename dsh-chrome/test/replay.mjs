@@ -160,6 +160,20 @@ try {
   }, /metrics.observations/);
   check(({ report }) => { delete report.runs[0].observations; }, /report.runs/);
   check(({ report }) => { delete report.aggregate.observations; }, /report.aggregate/);
+  // DSH and standalone Node can differ by one ULP in exp(mean(log(tokens))).
+  // The fixture uses six tokens, so adjacent doubles are 2^-50 apart.
+  const ulp = 2 ** -50;
+  for (const steps of [-2, -1, 1, 2]) {
+    check(({ report }) => {
+      report.aggregate.positive.geomeanCaseMeanTokens += steps * ulp;
+    }, Math.abs(steps) === 1 ? null : /report.aggregate/);
+  }
+  check(({ report }) => {
+    report.aggregate.positive.geomeanCaseMeanTokens += ulp;
+    report.aggregate.positive.meanTotalTokensPerPassedRun += ulp;
+  }, /report.aggregate/);
+  check(({ report }) => { report.aggregate.positive.totalTokens++; }, /report.aggregate/);
+  check(({ report }) => { delete report.aggregate.positive.geomeanCaseMeanTokens; }, /report.aggregate/);
   check(({ scriptMeta }) => { scriptMeta.commit = 'other'; }, /metadata.commit/, true);
   check(({ script }) => { script.exitCode = 1; }, /script outcome/, true);
   check(({ report }) => { report.caseset.id = 'v999999'; }, /caseset manifest/i);
