@@ -41,7 +41,17 @@ for (const step of [
   ...['Enter','ENTER','\r','\n','\x00','PRIVATE','__proto__'].map(value => ({...key, key: value})),
 ]) invalid([click, step]);
 
-const fake = Object.fromEntries([...plan.flatMap(Object.keys), 'tabId', 'steps', 'targets', 'observe']
+const next = { action:'click', locator:{ role:'button', name:'Continue' } };
+assert.deepEqual(validatePlan([click,next]), ['e1']);
+invalid([next]);
+for (const step of [
+  {...next, ref:'e2'}, {...next, clickCount:2}, {...next, button:'right'}, {...next, modifiers:['Alt']},
+  {...next, locator: {role:'link',name:'Open'}}, {...next, locator:{...next.locator,index:1}},
+  {...next, locator:{role:'button',name:' '}}, {...next,action:'type',text:'PRIVATE'},
+  {action:'paste',ref:'e1',text:''}, {action:'selectText',ref:'e1',text:'x',selectionType:'all'},
+  {action:'focus',ref:'e1',text:'x'}, {action:'setValue',ref:'e1',text:'x',clear:false},
+]) invalid([click, step]);
+const fake = Object.fromEntries([...plan.flatMap(Object.keys), 'tabId', 'steps', 'targets', 'observe', 'prefix','suffix','selectionType','expectedSelection']
   .map(k => [k, { type: 'string', description: 'single' }]));
 const { items } = planSchema(fake);
 assert.equal(items.additionalProperties, false);

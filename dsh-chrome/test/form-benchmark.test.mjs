@@ -145,6 +145,7 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   const finalEvent={type:'final',sessionId,reason:{kind:'completed'}};
   const wizard=scenario==='wizard';
   const verdict={scenario,ok:true,errors:[],verifiedSaves:Number(wizard),saves:Number(wizard),submits:0,
+    ...(scenario==='interaction' && {edits:1,opens:1,previews:1,previewMatches:true}),
     events:scenario==='overlay'?0:40,wrongTargets:0,coveredPresses:0,
     choiceClicks:Number(wizard || scenario==='async'),confirmedEnters:Number(wizard || scenario==='keyboard')};
   return {scenario,group,events,audit,summary,verdict,startUrl,finalEvent};
@@ -319,6 +320,16 @@ assert.ok(assess(noHint).failures.includes('runtime-definition'));
 assert.equal(formCase('channels','C','/').prompt,formCase('channels','D','/').prompt);
 assert.doesNotMatch(formCase('channels','D','/').prompt,/batch|targets|批量/);
 assert.match(formCase('wizard','D','/').prompt,/Start date.*Enter.*Confirmed date/);
+const interactionJobs=schedule(['interaction'],'CD',3);
+assert.equal(interactionJobs.length,6);
+const task=formCase('interaction','C','/').prompt;
+assert.equal(task,formCase('interaction','D','/').prompt);
+assert.doesNotMatch(task,/selectText|paste|setValue|batch|locator|批量/);
+for(const patch of [{edits:0},{opens:2},{previews:0},{previewMatches:false},{events:1}]) {
+  const input=sample(interactionJobs[0]);
+  Object.assign(input.verdict,patch);
+  assert.ok(assess(input).failures.includes('page-verdict'));
+}
 const forged=sample(jobs[1]);
 forged.audit.find(a=>a.decision==='progress').batch.items[1].status='verified';
 assert.ok(assess(forged).failures.includes('audit-evidence'));
@@ -426,6 +437,15 @@ try {
   assert.equal(group.phase.batchSteps.type,3);
   assert.equal(group.phase.signals.selectSucceeded,3);
   assert.equal(group.phase.signals.selectFailed,0);
+  const dynamic=compare(replay({
+    steps:[{action:'selectText',ref:'e1',text:'blue',prefix:'test '},
+      {action:'paste',ref:'e1',text:'violet'}, {action:'click',ref:'e2'},
+      {action:'click',locator:{role:'button',name:'Preview'}}],
+    items:[verified,verified,{status:'completed',dispatched:true},{status:'completed',dispatched:true}],
+  },'interaction')).comparisons[0].groups.D;
+  assert.equal(dynamic.mixedCompletedRuns,3);
+  assert.equal(dynamic.phase.signals.dynamicCompleted,3);
+  assert.equal(dynamic.phase.batchSteps.paste,3);
   assert.equal(gate(replay({steps:checks})),true);
   assert.equal(gate(replay({steps:mixedSteps.slice(1)})),false);
   assert.equal(gate(replay({steps:[checks[0],checks[0]]})),false);

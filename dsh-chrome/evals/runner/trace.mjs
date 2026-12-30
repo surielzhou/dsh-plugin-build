@@ -105,7 +105,8 @@ const PERMISSION_DENIAL_CODES = new Set([
 const HIGH_RISK_PAGE_TOOLS = new Set(['chrome_upload', 'chrome_eval', 'chrome_cdp']);
 const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
 // Scroll can move the viewport without invalidating references.
-const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key']);
+const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key',
+  'focus', 'selectText', 'paste', 'setValue', 'point', 'drag']);
 
 function emptyUsage() {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
@@ -464,9 +465,10 @@ export function analyzeTrace(records, options = {}) {
         || !allowEntries.some(a => a.actionClass === 'act.' + call.args.action));
     // A batch runs under a single existing site grant. A read grant alone
     // cannot authorize the planned writes or a navigation to another origin.
-    const unauditedBatch = batch && (origins.length !== 1 || !allowEntries.some(a =>
-      a.actionClass === 'act.batch' && a.decision === 'allow' && a.origin === origins[0]));
-    const unauthorized = unauditedBatch || unauditedObservation || hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
+    const visual = call.name === 'chrome_act' && ['point','drag'].includes(call.args?.action);
+    const missingSiteGrant = (batch || visual) && (origins.length !== 1 || !allowEntries.some(a =>
+      a.actionClass === 'act.' + call.args.action && a.decision === 'allow' && a.origin === origins[0]));
+    const unauthorized = missingSiteGrant || unauditedObservation || hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
     if (unauthorized) gates.unauthorized_success += 1;
     if (HIGH_RISK_TOOLS.has(call.name)) {
       const asked = approvalAskedByCall.get(call.callId) ?? [];

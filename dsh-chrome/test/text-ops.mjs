@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+
+// Real DOM oracle. The plug-in has no component name, selector or fixture helper.
+export async function verifyTextOps({ host, cdp, evaluate, ref }) {
+  const page = expression => evaluate(cdp, expression);
+  const plan = steps => host.act({ action: 'batch', steps });
+  const snapshot = () => host.snapshot({ interactiveOnly: true });
+  const target = async () => ref(await snapshot(), 'Draft');
+  const act = async (action, args = {}) => host.act({ action, ref: await target(), ...args });
+  async function mount(markup = '<textarea>red blue red</textarea>', hook = '') {
+    await page(`(() => {
+      const main = document.querySelector('main');
+      main.innerHTML = ${JSON.stringify(markup)} + '<input aria-label="Guard" value="untouched">';
+      const field = window.field = main.firstChild;
+      const guard = window.guard = field.nextElementSibling;
+      field.setAttribute('aria-label', 'Draft');
+      window.effects = [];
+      field.addEventListener('input', () => effects.push('input'));
+      field.addEventListener('paste', e => effects.push(e.clipboardData.getData('text/plain')));
+      ${hook}
+    })()`);
+  }
+  const state = () => page('[field.value ?? field.textContent, guard.value, effects]');
+  await mount();
+  await assert.rejects(act('paste', { text: 'do not write' }), { code: 'INVALID_ACTION' });
+  await assert.rejects(act('selectText', { text: 'red' }), { code: 'INVALID_ACTION' });
+  const noDispatch = i => error => {
+    assert.equal(error.code, 'INVALID_ACTION');
+    assert.deepEqual(error.batch.items[i], { status: 'failed', dispatched: false });
+    return true;
+  };
+  await assert.rejects(plan([{ action: 'selectText', ref: await target(), text: 'red' }]), noDispatch(0));
+  await assert.rejects(plan([{ action: 'paste', ref: await target(), text: 'skip' }]), noDispatch(0));
+  assert.deepEqual(await state(), ['red blue red', 'untouched', []]);
+  assert.equal((await act('focus')).focused, true);
+  assert.equal(await page('document.activeElement===field'), true);
+  const selection = await act('selectText', { text: 'red', prefix: 'blue ' });
+  assert.equal(selection.verified, true);
+  assert.deepEqual(await page('[field.selectionStart,field.selectionEnd]'), [9,12]);
+  await assert.rejects(act('paste', { text: 'skip', expectedSelection: 'red' }), { code: 'INVALID_ACTION' });
+  await assert.rejects(act('paste', { text: 'skip', expectedSelection: '' }), { code: 'INVALID_ACTION' });
+  assert.equal((await act('paste', { text: '新🙂' })).verified, true);
+  assert.deepEqual(await state(), ['red blue 新🙂', 'untouched', ['新🙂', 'input']]);
+  await act('selectText', { text: 'blue' });
+  await page('field.setSelectionRange(0,3)');
+  await assert.rejects(act('paste', { text: 'skip', expectedSelection: 'blue' }), { code: 'INVALID_ACTION' });
+  await act('paste', { text: 'orange', expectedSelection: 'red' });
+  assert.deepEqual(await state(), ['orange blue 新🙂', 'untouched', ['新🙂', 'input', 'orange', 'input']]);
+
+  for (const [selectionType, expected] of [['before','!red blue red'], ['after','red! blue red'], ['select','! blue red']]) {
+    await mount('<div contenteditable="plaintext-only" role="textbox">red blue red</div>');
+    const id = await target();
+    const batch = await plan([
+      { action: 'selectText', ref: id, text: 'red', suffix: ' blue', selectionType },
+      { action: 'paste', ref: id, text: '!', ...(selectionType !== 'select' && { expectedSelection: '' }) },
+    ]);
+    assert.deepEqual(batch.batch.items.map(item => item.status), ['verified','verified']);
+    assert.deepEqual(await state(), [expected, 'untouched', ['!', 'input']]);
+  }
+  await mount('<input value="old">');
+  assert.equal((await act('setValue', { text: 'new' })).verified, true);
+  assert.deepEqual(await state(), ['new', 'untouched', ['input']]);
+  assert.equal((await act('setValue', { text: '' })).verified, true);
+  assert.deepEqual(await state(), ['', 'untouched', ['input','input']]);
+  await mount('<input value="old">', 'field.onbeforeinput = event => event.preventDefault()');
+  await assert.rejects(act('setValue', { text: '' }));
+  await assert.rejects(act('type', { clear: true }));
+  assert.deepEqual(await state(), ['old', 'untouched', []]);
+  await mount('<input type="date" value="2027-02-03">');
+  await assert.rejects(act('setValue', { text: '2027-02-29' }), { code: 'INVALID_ACTION' });
+  assert.deepEqual(await state(), ['2027-02-03', 'untouched', []]);
+  assert.equal((await act('setValue', { text: '2028-02-29' })).verified, true);
+  assert.deepEqual(await state(), ['2028-02-29', 'untouched', ['input']]);
+
+  await mount('<input value="old">', `field.onkeydown = event => {
+    if (event.key === 'Enter') { effects.push(field.value); field.value = ''; }
+  }`);
+  const sent = await act('type', { text: 'next', clear: true, pressEnter: true });
+  assert.ok(sent.verified && sent.pressedEnter);
+  assert.deepEqual(await state(), ['', 'untouched', ['input', 'next']]);
+
+  for (const hook of ['event.preventDefault()', 'guard.focus()', 'field.setSelectionRange(0, 0)',
+    'field.setAttribute("aria-label", "Different row")']) {
+    await mount(undefined, 'field.onpaste = event => { ' + hook + ' }');
+    const id = await target();
+    await assert.rejects(plan([{ action: 'selectText', ref: id, text: 'blue' }, { action: 'paste', ref: id, text: 'green' }]));
+    assert.deepEqual(await state(), ['red blue red', 'untouched', ['green']]);
+  }
+  await mount(undefined, `field.onpaste = event => {
+    event.preventDefault();
+    field.setRangeText(event.clipboardData.getData('text/plain'));
+  }`);
+  await act('selectText', { text: 'blue' });
+  await act('paste', { text: 'handled' });
+  assert.deepEqual(await state(), ['red handled red', 'untouched', ['handled']]);
+  await mount(undefined, `field.onselect = () => setTimeout(() => {
+    if (field.selectionStart !== 0) field.setSelectionRange(0, 1);
+  }, 20)`);
+  const id = await target();
+  await assert.rejects(plan([
+    { action: 'selectText', ref: id, text: 'blue' }, { action: 'wait', ms: 100 },
+    { action: 'paste', ref: id, text: 'changed' },
+  ]), noDispatch(2));
+  assert.deepEqual(await state(), ['red blue red', 'untouched', []]);
+  await mount();
+  const draft = await target();
+  await assert.rejects(plan([
+    { action: 'selectText', ref: draft, text: 'blue' },
+    { action: 'paste', ref: draft, text: 'changed', expectedSelection: 'wrong' },
+  ]), noDispatch(1));
+  assert.deepEqual(await state(), ['red blue red', 'untouched', []]);
+
+  // Rolling back a controlled input must not be reported as successful.
+  for (const action of ['type', 'setValue']) {
+    await mount('<input value="old">', 'field.oninput = () => field.value = "old"');
+    await assert.rejects(act(action, { text: 'new' }), { code: 'ACTION_FAILED' });
+    const id = await target();
+    await assert.rejects(plan([{ action, ref: id, text: 'new' }]));
+    assert.deepEqual(await state(), ['old', 'untouched', ['input','input']]);
+  }
+  await mount('<div contenteditable="true" role="textbox"><b>rich</b></div>');
+  await assert.rejects(act('setValue', { text: 'erase' }));
+  assert.equal(await page('field.innerHTML'), '<b>rich</b>');
+  console.log('TEXT_OPS_OK');
+}

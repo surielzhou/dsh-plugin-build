@@ -287,8 +287,8 @@ Host 通过 `defineTool` 注册九个 `chrome_*` 工具。一次调用只接受�
 |---|---|---|
 | `chrome_tabs` | action union：`list`；`create {url?, active?}`；`claim {tabId}`；`release {tabId}`；`activate {tabId}`；`close {tabId}`；`group {tabId,title?,color?}`；`mark {tabId, mark: 'deliverable'\|'handoff'}` | tab 元数据/列表；claim 后加入 Session 归属；新建 tab 归 Session |
 | `chrome_snapshot` | `{tabId?, mode?, maxChars?, interactiveOnly?, within?, cursor?}`。默认 AX，`text` 读取可见文本。聚焦和范围仅用于 AX。续读只允许再传 `tabId` 和 `maxChars` | `{snapshotId, tabId, url, title, mode, text, truncated, truncatedBy, elementCount, cursor, reads, continued, partial, diff}` |
-| `chrome_screenshot` | `{tabId?, fullPage?: boolean}`；按需返回图片附件 | 图片附件 + `{tabId, url, title, width, height}` |
-| `chrome_act` | `navigate{url}`、`back`、`forward`、`reload`、`click{ref,button?,modifiers?,clickCount?}`、`type{ref,text,clear?,pressEnter?}`、`select{ref,values}`、`choose{ref,option}`、`fill{fields:[{ref,text,clear?}]}`、`scroll{ref?,deltaX?,deltaY?}`、`key{key,modifiers?}`、`wait{ms?/for?}`。可传 `tabId`、`observe`，交互动作另可传 `waitFor` | 操作结果含 `ok`、`tabId`，按授权及调用参数返回地址、标题、字段进度、`refsInvalidated` 及 `observation` |
+| `chrome_screenshot` | `{tabId?, fullPage?: boolean, interactive?: boolean}`；按需返回图片附件 | 图片附件 + `{tabId, url, title, width, height}` |
+| `chrome_act` | `navigate{url}`、`back`、`forward`、`reload`、`click{ref,button?,modifiers?,clickCount?}`、`type{ref,text,clear?,pressEnter?}`、`focus`、`selectText`、`paste`、`setValue`、`point`、`drag`、`batch`、`select{ref,values}`、`choose{ref,option}`、`fill{fields:[{ref,text,clear?}]}`、`scroll{ref?,deltaX?,deltaY?}`、`key{key,modifiers?}`、`wait{ms?/for?}`。可传 `tabId`、`observe`，交互动作另可传 `waitFor` | 操作结果含 `ok`、`tabId`，按授权及调用参数返回地址、标题、字段进度、`refsInvalidated` 及 `observation` |
 | `chrome_history` | `{query?, from?, to?, maxResults?}`（高风险：开关 + 每次确认） | history 条目（bounded） |
 | `chrome_upload` | `{tabId?, ref, files:string[]}`（绝对路径；审批显示） | `{filesSet}` |
 | `chrome_download` | 下载能力入口：列/等待当前下载并返回桥管理目录内路径；不接受模型指定任意落盘路径（高风险） | 下载条目/路径 |
@@ -302,7 +302,7 @@ Host 通过 `defineTool` 注册九个 `chrome_*` 工具。一次调用只接受�
 - 默认截断 `12000` 字符 / `400` 节点，明确 `truncated: true` 并给 hint（用 `mode:'text'`/缩小范围/截图）；`maxChars` 可调但有硬上限。
 - `chrome_screenshot` 不进默认快照；按需（或截图附件受路由支持时）；图片不内联进模型文本历史。
 
-### 8.1.1 长表单候选增量（PR #42，待验收）
+### 8.1.1 长表单增量（PR #42，已合入）
 
 `chrome_snapshot` 可传 `interactiveOnly`、容器 `within` 或独立的 `cursor`。AX 明示勾选、选中、展开等状态，缺失不能推断为否。续读冻结内容，重新核验权限、连接、标签归属、文档和版本，仅为已展示行分配新引用。每标签至多一份续读缓存，60 秒内有效。AX 最多 4096 行，单份按 1 MiB 预算、每 Session 合计按 4 MiB 预算淘汰。文本冻结前缀最多 262,144 个 UTF-16 码元，超过上限时仅能续读缓存内的内容。读到末尾提示改用 AX 聚焦控件。重新认领不继承游标。
 
@@ -312,9 +312,21 @@ Host 通过 `defineTool` 注册九个 `chrome_*` 工具。一次调用只接受�
 
 `click/type/key/select/choose/fill` 完成后才计算 `waitFor` 的独立等待预算，默认 5 秒，最多 60 秒。文本、选择器与 DOM 静默条件三选一。`observe` 默认 `none`，`full` 和 `diff` 在原动作队列内重新核验文档与许可，按同一调用号单独审计读取。先使旧引用失效，再生成新快照。局部视图附带邻近控件的新引用，缺项不证明删除。新观察不能接管并发发布的版本。失败时用原错误码提示已尝试的写入，先读回结果。示例见[使用说明](../../README.md#长表单操作)。
 
-#### 隔离验证中的候选行为
+### 8.1.2 通用交互候选（PR #98）
 
-[设计票 10](../../.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md)保持开放。默认九工具的动作列表不含 `batch`。`Config.experimentalBatch=true` 为 `chrome_act` 增加一个动作，限 `targets` 中恰好两个不同的 `{ref,checked:boolean}`，另可传 `tabId` 和 `observe`。只在既有持续授权下运行，不为一组写操作申请一次性权限。禁用时移除动作和参数，直接调用也要拒绝。
+[单步和批次的文本操作](../../README.md#通用交互)共用焦点、选区、派发与读回。原生日期和时间可用 `setValue`。全文替换仅限能核实完整内容的目标。选区按唯一原文和相邻上下文确定，紧随其后的粘贴需保持原目标与范围。粘贴不经系统剪贴板。读取结果不代表页面保存成功。普通点击在中心被非交互层挡住时先尝试同一目标内其他位置，悬停后不能改选其他点。
+
+单步点击、文本操作、按键和选择或填写在有快照和持续授权时默认请求同源 `diff`。`point` 和 `drag` 无需已有 AX 快照也可自动观察。显式 `none` 关闭。其他单步继续按 8.1.1 处理。
+
+`interactive:true` 只接受视口截图。返回的 `viewId` 在 30 秒内可用一次。`point` 与 `drag` 仅限有持续授权的单步操作。检查标签、文档、认领、连接、版本、视口、截图、可见命中位置和原目标身份。拖动须留在同一绘图表面，按下后发生变化时尝试安全释放，派发结果不能证明绘制成功。
+
+#### 同页批次
+
+[设计票 10](../../.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md)保持开放。九工具内 `chrome_act` 默认提供 `batch`，`experimentalBatch:false` 同时关闭两种入口。两者互斥，均要求已有持续站点权限。
+
+`steps` 限 1–12 步、30 秒，默认仅在末尾观察一次。预检整批参数、绑定同一快照中的显式引用。前序有显式引用时，允许后续 `click` 或 `check` 指定初始不存在的唯一 `locator:{role,name}`。精确查询最多等待 2.5 秒，绑定首次找到的节点，派发前复核。禁止动态输入、链接和显式提交。遇到不确定结果停止，不重放。逐项回执见[批次操作](../../README.md#批次操作)。
+
+`targets` 限恰好两个不同的 `{ref,checked:boolean}`，另可传 `tabId` 和 `observe`。
 
 首写前核对两个原生复选框的原始节点、表单、分组、可见性、确定状态及可操作性。要求最近的 section 和显式分组一致，且位于同一个实际表单，或同属一个具名 section 并均无表单。保留引用表只供当前队列槽内检查。执行预算从进入槽位开始，最多 10 秒，独立的输入释放和清理另计。每项在悬停后及按下前复核。任一失败停止后续派发，完成后再核对两项目标。站点与文档不得在末次读取时改变。
 

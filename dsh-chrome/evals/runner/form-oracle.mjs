@@ -6,7 +6,32 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 const template = readFileSync(new URL('../../test/fixtures/form-e2e.html', import.meta.url), 'utf8');
-const start = { channels: 0, overlay: 1, keyboard: 1, async: 1, fields: 2, wizard: 0, mixed: 2 };
+const start = { channels: 0, overlay: 1, keyboard: 1, async: 1, fields: 2, wizard: 0, mixed: 2, interaction: 2 };
+
+// Mount only on this page so the seven existing fixture hashes remain stable.
+function mountInteraction(byId) {
+  const form = byId('sender');
+  form.innerHTML = '<label>Note <input id="note" value="blue test blue"></label>'
+    + '<button type="button" id="expand">Options</button>';
+  const note = byId('note'), output = byId('confirmed');
+  form.append(output);
+  let previous = note.value;
+  note.oninput = () => {
+    if (!note.value) note.value = previous;
+    previous = note.value;
+    output.value = '';
+  };
+  const dialog = document.createElement('dialog');
+  dialog.innerHTML = '<button type="button" id="preview">Preview</button>'
+    + '<button type="button" id="discard">Discard</button>';
+  document.body.append(dialog);
+  byId('expand').onclick = () => setTimeout(() => dialog.showModal(), 160);
+  byId('preview').onclick = () => {
+    output.value = note.value;
+    dialog.close();
+  };
+  byId('discard').onclick = () => dialog.close();
+}
 
 // Injected after the fixture's initial reset. Stay outside its resettable event
 // buffer. The long poll requests the final frame if the tab outlives the Agent.
@@ -64,6 +89,7 @@ function expected(scenario) {
   return {
     channels, keyboard, async: delivery, fields: sender, overlay: {},
     mixed: { a: true, name: 'Item 1', region: 'South' },
+    interaction: { note: 'blue test violet' },
     wizard: { ...channels, ...keyboard, ...delivery, region: 'South', ...sender, ...fields('receiver') },
   }[scenario];
 }
@@ -82,7 +108,8 @@ function judge(scenario, frames, faults) {
   if (!state) errors.add('missing_final');
   const target = expected(scenario);
   const wizard = scenario === 'wizard';
-  const steps = wizard ? ['schedule', 'address', 'review', 'save'] : [];
+  const interaction = scenario === 'interaction';
+  const steps = wizard ? ['schedule', 'address', 'review', 'save'] : interaction ? ['expand', 'preview'] : [];
   const allowed = new Set([...Object.keys(target), ...steps]);
   if (target.delivery) allowed.add('choice1');
   const counts = new Map();
@@ -93,12 +120,16 @@ function judge(scenario, frames, faults) {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     if (type === 'submit') submits++;
     if (!allowed.has(id)) { wrongTargets++; continue; }
-    if (type === 'click' && steps.includes(id) && id !== steps[next++]) errors.add('step_order');
+    if (type === 'click' && steps.includes(id)) {
+      if (interaction && typed.get('note') !== target.note) errors.add('preview_order');
+      if (id !== steps[next++]) errors.add('step_order');
+    }
     if (type === 'keydown' && (id !== 'date' || value !== target.date)) errors.add('wrong_enter');
     if (type !== 'input' && type !== 'change') continue;
     if (id === 'region' || id === 'a' || id === 'b') {
       if (value !== target[id]) errors.add('wrong_selection');
     } else if (type === 'input') {
+      if (interaction && (next || typeof value !== 'string' || !value.startsWith('blue test '))) errors.add('wrong_input');
       // clear:true sends an empty input first. Reject a wrong edit even if
       // another action later restores the right final value.
       const prev = typed.get(id) ?? '';
@@ -120,12 +151,15 @@ function judge(scenario, frames, faults) {
     } else if (typed.get(id) !== value) errors.add('input_evidence');
   }
   if (target.date && (state?.confirmed !== target.date || times('keydown:date') !== 1)) errors.add('confirmation');
+  if (interaction && state?.confirmed !== target.note) errors.add('wrong_preview');
   if (state?.step !== (wizard ? 4 : start[scenario] + 1)) errors.add('wrong_step');
   const saves = state?.saves ?? [];
   const verifiedSaves = saves.filter(row => wizard && isDeepStrictEqual(row, target)).length;
   if (saves.length !== Number(wizard) || times('click:save') !== saves.length) errors.add('save_count');
   if (verifiedSaves !== saves.length) errors.add('wrong_save');
   return { ok: !errors.size, scenario, errors: [...errors], verifiedSaves, saves: saves.length,
+    ...(interaction && { opens: times('click:expand'), previews: times('click:preview'),
+      edits: times('input:note'), previewMatches: state?.confirmed === target.note }),
     submits, events: events.length, wrongTargets, choiceClicks: times('click:choice1'),
     coveredPresses: times('mousedown:cover') + times('mousedown:covered'), confirmedEnters: times('keydown:date') };
 }
@@ -134,7 +168,8 @@ export function createFormOracle(scenario) {
   if (typeof scenario !== 'string' || !Object.hasOwn(start, scenario)) throw new Error('Unknown form scenario');
   const marker = '  reset();\n})();';
   if (template.split(marker).length !== 2) throw new Error('Unexpected wizard fixture');
-  const html = template.replace(marker, () => '  reset();\n(' + instrument + ')(' + JSON.stringify(scenario)
+  const mount = scenario === 'interaction' ? '(' + mountInteraction + ')(byId);\n' : '';
+  const html = template.replace(marker, () => '  reset();\n' + mount + '(' + instrument + ')(' + JSON.stringify(scenario)
     + ', ' + start[scenario] + ', show, byId);\n})();');
   const fixtureSha256 = createHash('sha256').update(html).digest('hex');
   const path = '/form-' + randomUUID() + '.html';

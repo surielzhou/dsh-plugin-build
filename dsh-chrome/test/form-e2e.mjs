@@ -22,8 +22,15 @@ const oracleOnly = process.argv.includes('--oracle');
 const batchOnly = process.argv.includes('--batch');
 const planOnly = process.argv.includes('--plan');
 const blindOnly = process.argv.includes('--blind');
-const local = oracleOnly || batchOnly || planOnly || blindOnly;
-assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly, planOnly, blindOnly].filter(Boolean).length <= 1, 'Select one smoke mode');
+const extras = {
+  '--text-ops': ['text-ops', 'verifyTextOps'],
+  '--visual-ops': ['visual-ops', 'verifyVisualOps'],
+  '--interaction-sample': ['interaction-sample', 'verifyInteractionSample'],
+  '--dynamic': ['dynamic', 'verifyDynamic'],
+};
+const mode = process.argv.filter(arg => Object.hasOwn(extras, arg));
+const local = oracleOnly || batchOnly || planOnly || blindOnly || mode.length > 0;
+assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly, planOnly, blindOnly, ...mode].filter(Boolean).length <= 1, 'Select one smoke mode');
 const fixture = cursorOnly ? 'cursor.html' : 'form-e2e.html';
 const html = await readFile(new URL('./fixtures/' + fixture, import.meta.url), 'utf8');
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -143,8 +150,11 @@ async function registerHost(cdp, counts, origin) {
   const storage = origin && { open: async () => ({
     global: { get: () => state, set: async value => { state = value; } }, close: async () => {},
   }) };
+  const attachments = { async saveImage({data}) {
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20), mediaType: 'image/png' };
+  } };
   apply({
-    get: key => key === 'storageDomain' ? storage ?? null : key==='approval' ? approval : null, effect: start => start(),
+    get: key => key === 'attachments' ? attachments : key === 'storageDomain' ? storage ?? null : key==='approval' ? approval : null, effect: start => start(),
     on: (event, fn) => { if (event === 'tools/pre-execute') policy = fn; },
     tools: { register: tool => tools.set(tool.name, tool), guard: fn => { guard = fn; } },
     systemPrompt: { section() {} }, agents: { list: () => [] },
@@ -179,6 +189,7 @@ async function registerHost(cdp, counts, origin) {
         expression:"new Promise(() => {sessionStorage.setItem('evalCount',Number(sessionStorage.getItem('evalCount'))+1); location.href='/wizard.html?to=eval'})",
       });
     },
+    screenshot(args = {}) { counts.screenshot = (counts.screenshot || 0) + 1; return call('chrome_screenshot', args); },
     snapshot(args = {}) { counts.snapshot++; return call('chrome_snapshot', args); },
     act(args) { counts.act++; return call('chrome_act', args); },
   };
@@ -476,9 +487,11 @@ async function guards(host, cdp, counts) {
 
 async function verifyLocal(cdp, counts) {
   let oracle;
+  const assets = mode[0] === '--interaction-sample' && (await import('./interaction-sample.mjs')).interactionAsset;
   const server = createServer((req, res) => {
+    if (assets && assets(req, res)) return;
     if (oracle?.handler(req, res)) return;
-    if ((batchOnly || planOnly || blindOnly) && req.url.split('?')[0] === '/wizard.html') {
+    if ((batchOnly || planOnly || blindOnly || mode.length) && req.url.split('?')[0] === '/wizard.html') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
     } else res.writeHead(404).end();
   });
@@ -498,6 +511,14 @@ async function verifyLocal(cdp, counts) {
   }
   try {
     const host = await registerHost(cdp, counts, origin);
+    if (mode.length) {
+      counts.screenshot = 0;
+      await open('/wizard.html');
+      const [file, method] = extras[mode[0]];
+      const test = await import('./' + file + '.mjs');
+      await test[method]({ host, cdp, counts, evaluate, ref, open });
+      return;
+    }
     if (blindOnly) {
       const selection = process.argv.find(arg => arg.startsWith('--case='))?.slice(7);
       const cases = ['choices','navigation','editor','spa'];
@@ -534,11 +555,12 @@ async function verifyLocal(cdp, counts) {
       }
     } else {
       const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
-      for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save', 'mixed-plan', 'mixed']) {
-        const scenario = test.endsWith('-save') ? 'wizard' : test === 'mixed-plan' ? 'mixed' : test;
+      for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save',
+        'mixed-plan', 'mixed', 'interaction-plan', 'interaction', 'interaction-clear']) {
+        const scenario = test.endsWith('-save') ? 'wizard' : test.replace(/-(plan|clear)$/, '');
         oracle = createFormOracle(scenario);
         await open(oracle.path);
-        await exerciseOracle(host, cdp, counts, test === 'mixed-plan' ? test : scenario);
+        await exerciseOracle(host, cdp, counts, test.endsWith('-save') ? scenario : test);
         if (test === 'bad-save') {
           await evaluate(cdp, 'formEvidence().saves[0].sender2 = "inconsistent"');
           assert.equal(await evaluate(cdp, 'document.getElementById("result").value'), 'Saved locally');
@@ -548,7 +570,7 @@ async function verifyLocal(cdp, counts) {
           await host.act({ action: 'click', ref: ref(page, 'Save locally', 'button') });
         }
         const verdict = await oracle.settle();
-        const expectedError = { 'bad-save': 'wrong_save', 'repeat-save': 'save_count' }[test];
+        const expectedError = { 'bad-save': 'wrong_save', 'repeat-save': 'save_count', 'interaction-clear':'wrong_input' }[test];
         assert.equal(verdict.ok, !expectedError, JSON.stringify(verdict));
         if (expectedError) assert.ok(verdict.errors.includes(expectedError));
         console.log(test, JSON.stringify(verdict));
@@ -580,6 +602,26 @@ async function exerciseOracle(host, cdp, counts, scenario) {
       ref: ref(view, 'sender ' + (i + 1), 'textbox'), text: 'Item ' + (i + 1), clear: true,
     }));
     await host.act({ action: 'fill', fields });
+  } else if (scenario.startsWith('interaction')) {
+    const view = await host.snapshot({ interactiveOnly: true });
+    const note = ref(view, 'Note', 'textbox');
+    if (scenario === 'interaction-plan') {
+      const result = await host.act({ action: 'batch', steps: [
+        {action:'selectText', ref:note, text:'blue', prefix:'test '},
+        {action:'paste', ref:note, text:'violet'},
+        {action:'click', ref:ref(view, 'Options', 'button')},
+        {action:'click', locator:{role:'button', name:'Preview'}},
+      ] });
+      assert.deepEqual(result.batch.items.map(item => item.status), ['verified','verified','completed','completed']);
+    } else {
+      if (scenario === 'interaction-clear') {
+        await assert.rejects(host.act({action:'setValue',ref:note,text:''}), {code:'ACTION_FAILED'});
+        assert.equal(await evaluate(cdp, 'document.getElementById("note").value'), 'blue test blue');
+      }
+      await host.act({action:'setValue',ref:await find('Note','textbox'),text:'blue test violet'});
+      await host.act({action:'click',ref:await find('Options','button'),waitFor:{text:'Preview'}});
+      await click('Preview', 'button');
+    }
   } else if (scenario === 'mixed-plan') {
     const view = await host.snapshot({ interactiveOnly: true });
     const answer = await host.act({ action: 'batch', steps: [

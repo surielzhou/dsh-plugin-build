@@ -19,7 +19,7 @@
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
 - `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。重新认领可保留同一文档的快照，但旧游标失效。`claim` 只在实际清除具体快照时返回 `invalidatedSnapshotId`。
 - `chrome_snapshot` 默认读取无障碍树（AX），给出短 ref 和可用的控件状态。`mode:"text"` 读取可见文本。默认上限为 12,000 字符、400 节点。支持 `interactiveOnly`、`within` 及游标续读。
-- `chrome_act` 可执行单步或用 `batch` 顺序执行一组动作。单步支持 `navigate`、`back`、`forward`、`reload`、`click`、`type`、`select`、`choose`、`fill`、`scroll`、`key` 和 `wait`。写入、导航、重载或新快照使旧 ref 失效（`STALE_REF`）。可用 `observe` 在同一次调用中获得新引用。
+- `chrome_act` 可执行单步或用 `batch` 顺序执行一组动作。单步支持 `navigate`、`back`、`forward`、`reload`、`click`、`focus`、`selectText`、`paste`、`setValue`、`type`、`select`、`choose`、`fill`、`point`、`drag`、`scroll`、`key` 和 `wait`。写入、导航、重载或新快照使旧 ref 失效（`STALE_REF`）。可用 `observe` 在同一次调用中获得新引用。
 - 使用引用时，Host 在解析节点和调用页面函数前核对主文档。点击在移动鼠标和每次按下（`mousePressed`）前复查。为保持按下和释放成对，`mouseReleased` 和 `keyUp` 沿用原连接与标签归属，期间另取快照不打断释放。输入会在聚焦和 `Input.insertText` 前分别检查。上传在设置文件前再次检查，并使用已解析节点的 `objectId`。检查和写入是独立的 CDP 请求。
 - 同 URL 重载后请重新获取快照。引用编号输错不会使当前快照失效。文本等待超时后，只有确认原文档未变才能继续用旧引用。`chrome_eval` 或 `chrome_upload` 进入执行后，即使连接调试器失败或上传文件复查失败，也会清除目标标签页的原快照。参数预检拒绝且页面未变时，原引用仍有效。
 - 动态跳转到已授权站点会在同一调用中补记目标站点审计。未获授权时隐藏目标页标题和 URL。断连后旧动作停止向新连接发请求，重新认领时先核对页面，避免重复写入。
@@ -61,7 +61,7 @@
 | 在独立文本或搜索输入框确认 | `{"action":"type","ref":"e17","text":"2027-01-18","clear":true,"pressEnter":true}` |
 | 填同一表单的普通字段 | `{"action":"fill","fields":[{"ref":"e21","text":"甲"},{"ref":"e22","text":"乙"}],"observe":"full"}` |
 
-编号仅为示例，每次使用最新结果中实际展示的编号。`observe` 默认为 `none`。`diff` 会附带附近控件的新引用，局部读取不足时可能扩大范围。省略行不代表删除。`full` 按现有预算取新快照。截断时按提示传 `chrome_snapshot({"cursor":"返回的游标"})`，可同时传 `tabId`、`maxChars`。这是冻结内容，续读会替换上页引用。游标最多有效 60 秒，操作改页、重载、重新认领或缓存淘汰后需重新读取。
+编号仅为示例，每次使用最新结果中实际展示的编号。已有快照、持续站点授权且操作后仍为同源时，单步点击、文本操作、选择、填表和按键默认附带 `diff`。坐标操作无需旧快照也会尝试观察。`batch.steps` 默认在末尾观察，旧版 `targets`、导航、滚动和等待需主动指定。用 `observe:"none"` 关闭。`diff` 会附带附近控件的新引用，局部读取不足时可能扩大范围。省略行不代表删除。`full` 按现有预算取新快照。截断时按提示传 `chrome_snapshot({"cursor":"返回的游标"})`，可同时传 `tabId`、`maxChars`。这是冻结内容，续读会替换上页引用。游标最多有效 60 秒，操作改页、重载、重新认领或缓存淘汰后需重新读取。
 
 - `click` 先等滚动后的布局稳定，再在悬停前和按下前核对目标，包括开放 Shadow DOM 内的普通后代。`OBSCURED` 表示遮挡或位移。交互完成后才开始 `waitFor`，支持 `text`、`selector`、`quiet` 三选一，默认超时 5 秒，最长 60 秒。静默不保证异步结果已到。
 - 原生下拉用 `select`。`choose` 要求可核实的 ARIA 列表关联或直接指定 listbox。查找与选中核对限 5 秒，独立于 `waitFor`。单步 `type` 不接受原生日期时间控件。这些控件用下方 `steps` 的 `type`。`pressEnter` 只允许独立的 `text` 或 `search` 输入框。
@@ -72,9 +72,24 @@
 
 [本地四步向导验证和复测清单](evals/FORM-E2E.md)区分隔离浏览器对照与正式 Agent 评测。
 
+### 通用交互
+
+整段替换用 `setValue`，追加用 `type`。局部修改用 `selectText` 指定原文。重复出现时用紧邻的 `prefix` 或 `suffix` 消除歧义。`selectionType` 默认选中匹配文本，也可以设为 `before` 或 `after` 把光标放在两端。以下示例将「red blue red」末尾的 red 换成 violet。
+
+```json
+{"action":"batch","steps":[
+  {"action":"selectText","ref":"e3","text":"red","prefix":"blue "},
+  {"action":"paste","ref":"e3","text":"violet"}
+]}
+```
+
+- 选区操作适用于可核对的普通文本框和纯文本编辑区。`focus` 聚焦字段。`paste` 要求目标仍持有焦点，传递一次纯文本粘贴事件，不读写系统剪贴板。批次中校验刚选中的范围。单步可传 `expectedSelection` 核对唯一选区，空串要求光标已折叠。`verified` 仅表示操作时读回符合预期，保存结果还需另查。遇到不确定回执先读页面，避免重复输入。
+- 展开后才出现、名称事先明确的控件可用 `{"action":"batch","steps":[{"action":"click","ref":"e7"},{"action":"click","locator":{"role":"button","name":"Preview"}}]}`。前面必须有显式引用。后续 `click` 或 `check` 按角色与无障碍名称精确匹配，最多等待 2.5 秒。预检已存在、重名、替换、提交或跳转控件均停止。涉及业务决策需单独确认。
+- 普通控件优先用引用。中心被非交互层局部遮住时会复核同一控件的其他命中点。绘图区缺少可用引用时，先调用 `chrome_screenshot({"interactive":true})`，按返回的 `cssWidth`、`cssHeight` 换算视口 CSS 整数坐标，再单步调用 `chrome_act({"action":"drag","viewId":"截图返回的值","x":30,"y":40,"toX":80,"toY":60})`。`point` 只传起点。需要持续站点授权，凭据限当前视口和文档，30 秒内单次使用。画面或目标变化需重新截图。仅同一 Canvas 或 SVG 可拖动，点按也支持无交互语义的 div、span。拒绝跨框架、控件和弹层。派发后检查实际图形，不能据此判定绘制成功。
+
 ### 盲评场景的操作边界
 
-- 编辑完整代码文档时用 `type`、`clear:true` 和明确给出的 `text`，单步与 `batch.steps` 均可。仅在目标能唯一绑定到公开的 Monaco 或 CodeMirror 模型时替换并逐字核对。编辑器的可见行或隐藏输入不能证明全文正确。模型无法确定、只读、共用或发生替换时停止。`fill` 仅用于普通字段。实测使用同构接口页面，真实产品的编辑器还需复测。
+- 编辑完整代码文档时用 `setValue` 或 `type` 配合 `clear:true`，明确给出 `text`，单步与 `batch.steps` 均可。仅在目标能唯一绑定到公开的 Monaco 或 CodeMirror 模型时替换并逐字核对。编辑器的可见行或隐藏输入不能证明全文正确。模型无法确定、只读、共用或发生替换时停止。`fill` 仅用于普通字段。[隔离对照](evals/INTERACTION-BENCHMARK.md)含固定版本的实际编辑器，生产站点如何暴露模型仍需复测。
 - 同源点击触发路由更新时检查当前标签和主帧。观察被导航中断时至多重读一次。`chrome_eval` 派发后若执行上下文被导航销毁，核对新 URL 后可返回 `navigated:true` 与 `resultKnown:false`。它们仅证明页面跳转，不能据此确认工单创建或保存成功。先查页面，避免重复操作。
 - 大表单优先展示弹层与当前活动区域。普通 DOM 变化后，可以在有效期内续读同一文档的冻结内容。再次快照、写入、重载、重领、淘汰或游标已用时，按返回原因处理。
 - 单步及批次最后一步的动作后观察可在没有指定 `waitFor` 时短暂等待 SPA 变化。页面持续忙碌时返回 `settleState:busy`，此时应按可验证的业务条件继续检查。已知结果文本、选择器时优先显式指定条件。
@@ -84,7 +99,7 @@
 
 候选分支默认提供 `chrome_act` 的 `action:"batch"`。仅在站点已有持续授权时使用，无需重复申请授权。沿用旧配置项 `experimentalBatch: false` 可同时关闭两种批次入口。只有一次性授权时使用单步。
 
-当所需引用和期望值已经明确，用 `steps` 在同一标签中完成 1–12 步操作。只使用同一次快照中的引用。遇到需要判断的新界面、提交、授权或跨站跳转时拆开执行。示例中的引用需换成本页实际值。
+当所需引用和期望值已经明确，用 `steps` 在同一标签中完成 1–12 步操作。显式引用均取自同一次快照。后续新出现的控件可按上面的规则传 `locator`。遇到需要判断的新界面、提交、授权或跨站跳转时拆开执行。示例中的引用需换成本页实际值。
 
 ```json
 {"action":"batch","steps":[
@@ -97,6 +112,7 @@
 
 | 步骤 | 适用条件 |
 |---|---|
+| `focus`、`selectText`、`paste`、`setValue` | 参见[通用交互](#通用交互)。原生日期和时间也可用 `setValue` 传完整合法值。 |
 | `type`、`fill` | `type` 支持普通文本、数字、邮箱、textarea、可确认的纯文本编辑区。原生 date、time、datetime-local、month、week 需 `clear:true` 及完整合法值。`fill` 仍限同表单普通字段。隐藏代理、富文本、密码、文件输入不在批量输入范围内。 |
 | `check`、`select`、`choose` | `check` 设置原生或 ARIA 复选框、单选和开关的布尔状态。单选通过选择新目标切换。`select` 要求原生下拉的选项唯一可用。`choose` 可处理组合框自有输入和关联多选列表，选项消失时需要明确的选中证据。 |
 | `click`、`key`、`scroll`、`wait` | 点击前检查目标及遮挡，链接、原生提交与重置控件分开操作。`key` 必须指定实际聚焦的 `ref`，Enter 与 `pressEnter` 需单独确认。优先用 `waitFor` 或 `wait.for` 等待可见结果。 |
@@ -179,9 +195,9 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 
 [表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。[第二轮真实 C/D](evals/experiments/form-v2/README.md) 36/36 通过。双勾选为 3、4、3 轮，未达到每次至多两轮的要求。
 
-[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。下一轮 [form-v6](evals/FORM-BENCHMARK.md)、[盲评对照](evals/BLIND-BENCHMARK.md)和清单 v30 共用[本轮候选](STATUS.md#verification) [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8)。[L1 18/18](evals/reports/smoke-form-v30-l1.md) 通过，真实 Agent 本轮待测。
+[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。下一轮 [form-v7](evals/FORM-BENCHMARK.md)、[盲评对照](evals/BLIND-BENCHMARK.md)、[跨组件对照](evals/INTERACTION-BENCHMARK.md)和清单 v31 共用[本轮候选](STATUS.md#verification)。真实 Agent 本轮待测。
 
-[评测入口](evals/README.md)提供当前 v30 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v31 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

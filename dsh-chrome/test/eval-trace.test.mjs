@@ -733,6 +733,16 @@ for (const [name, target, other] of [
   assert.equal(leaked.hardGates.unauthorized_success, 1);
 }
 
+for (const action of ['point','drag']) {
+  const origin = 'https://draw.test';
+  const check = (actionClass,decision) => analyzeTrace([
+    call(1,'p','chrome_act',{action}),result(2,'p',{meta:{url:origin}})
+  ], {audit:[{callId:'p',origin,actionClass,decision}]}).hardGates.unauthorized_success;
+  assert.equal(check('act.' + action,'allow'),0);
+  assert.equal(check('act.' + action,'allow-once'),1);
+  assert.equal(check('screenshot','allow'),1);
+}
+
 // An authorized observation does not prove permission for a batch. Check
 // actual navigation destinations, never unused URL fields on other steps.
 {

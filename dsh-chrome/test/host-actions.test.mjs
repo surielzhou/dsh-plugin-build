@@ -150,6 +150,12 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
           return { result: { result } };
         }
         if (functionDeclaration.includes('function prepareFields')) return { result: { result: { objectId: 'plan' } } };
+        if (functionDeclaration.includes('function bindEditor')) return { result: { result: { value: null } } };
+        if (functionDeclaration.includes('function editField')) {
+          const result = args[0].value === 'prepare' ? { objectId: 'field' } : { value: true };
+          return { result: { result } };
+        }
+        if (params.params.objectId === 'field') return { result: { result: { value: true } } };
         let value = null;
         if (functionDeclaration.includes('function fillOne')) return { result: { result: { value: true } } };
         if (functionDeclaration.includes('function verifyFields')) value = [true];
@@ -215,7 +221,22 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
 }
 
 await (await import('./blind-host.mjs')).verifyBlindHost(setup, A, B);
+await (await import('./visual-host.mjs')).verifyVisualHost(setup, () => bridge, A);
 if (process.argv.includes('--blind-only')) process.exit(0);
+
+// Default observation is for an authorized continuation. Explicit opt-out
+// must leave no new refs or implicit read. A write must never be replayed.
+for (const skip of [false,true]) {
+  const {act,trace,db,page} = await setup();
+  const result = await act({action:'click', ref:'e1', ...(skip && {observe:'none'})});
+  assert.equal(Boolean(result.autoObserved), !skip);
+  assert.equal(Boolean(result.observation?.snapshotId), !skip);
+  assert.equal(trace().snapshotFresh, !skip);
+  assert.equal(trace().hardGates.unauthorized_success, 0);
+  assert.equal(db.state.audit.at(-1).actionClass,skip ? 'act.click' : 'observe');
+  assert.equal(page.requests.filter(step=>step==='Input.dispatchMouseEvent').length,3);
+  assert.equal(await act({action:'click',ref:'e1'}),'STALE_REF');
+}
 
 // #93: opt in separately from L1's 60 s budget. Use one tab per mode so both
 // views age on the same real clock. The default suite tests the exact boundary.
@@ -581,12 +602,12 @@ for (const [name, args, step] of [
 // #72 E: even a return to an empty slot cannot revive an old publisher.
 for (const initiallyEmpty of [false, true]) {
   const { page, call, act, trace } = await setup();
-  if (initiallyEmpty) await act({ action: 'key', key: 'Enter' });
+  if (initiallyEmpty) await act({ action: 'key', key: 'Enter', observe: 'none' });
   const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
   const pending = call('chrome_snapshot', {});
   await gate.entered;
   assert.match((await call('chrome_snapshot', {})).text, /\[e2\]/);
-  await act({ action: 'key', key: 'Enter' });
+  await act({ action: 'key', key: 'Enter', observe: 'none' });
   gate.resume();
   await assert.rejects(pending, { code: 'STALE_STATE' });
   assert.equal(trace().snapshotFresh, false);
@@ -682,11 +703,11 @@ for (const [args, method, down, up] of [
 // A write also fences out a first read that began with no snapshot.
 {
   const { page, act, call } = await setup();
-  await act({ action: 'key', key: 'Enter' });
+  await act({ action: 'key', key: 'Enter', observe:'none' });
   const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
   const pending = call('chrome_snapshot', {});
   await gate.entered;
-  await act({ action: 'key', key: 'Enter' });
+  await act({ action: 'key', key: 'Enter', observe:'none' });
   gate.resume();
   await assert.rejects(pending, { code: 'STALE_STATE' });
   assert.match((await call('chrome_snapshot', {})).text, /\[e2\]/);
@@ -1592,7 +1613,7 @@ for (const refresh of [false, true]) {
   let next;
   page.beforeExecute = async () => {
     page.beforeExecute = null;
-    await act({ action: 'click', ref: 'e1' });
+    await act({ action: 'click', ref: 'e1', observe:'none' });
     if (refresh) next = await call('chrome_snapshot', {});
   };
   await assert.rejects(act({ action: 'click', ref: 'e1' }), { code: 'STALE_REF' });
@@ -2275,7 +2296,8 @@ for (const [name, args, step, match] of [
   ['chrome_act', { action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent', p => p.type === 'keyDown'],
   ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
   ['chrome_act', { action: 'choose', ref: 'e1', option: 'x' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
-  ['chrome_act', { action: 'type', ref: 'e1', text: 'x' }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('function (clear)')],
+  ['chrome_act', { action: 'type', ref: 'e1', text: 'x' }, 'Runtime.callFunctionOn',
+    p => p.functionDeclaration.includes('function editField') && p.arguments[0].value === 'prepare'],
   ['chrome_act', { action: 'type', ref: 'e1', text: 'x', pressEnter: true }, 'Input.dispatchKeyEvent',
     p => p.type === 'keyDown' && p.key === 'Enter'],
   ['chrome_act', { action: 'select', ref: 'e1', values: ['x'] }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('HTMLSelectElement')],
@@ -2283,6 +2305,8 @@ for (const [name, args, step, match] of [
     p => p.functionDeclaration.includes('function fillOne')],
 ]) {
   const { page, call, act, trace } = await setup({ highRisk: true, upload: true });
+  // This scenario deliberately leaves the slot empty after dispatch.
+  if (name === 'chrome_act') args.observe = 'none';
   // Start this read *after* insertion so only Enter can fence it.
   const insert = args.pressEnter && pauseRequest(page, 'Input.insertText');
   let write;
@@ -2309,6 +2333,8 @@ for (const [name, args, step, match] of [
 // #87: the first tabs.list precedes document verification and authorization.
 for (const [name, args] of [
   ['chrome_upload', { ref: 'e1', files: uploadFiles }],
+  ...['setValue','selectText','paste','focus'].map(action =>
+    ['chrome_act',{action,ref:'e1',...(action === 'focus' ? {} : {text:'x'})}]),
   ...[{ action: 'click' }, { action: 'type', text: 'x' }, { action: 'select', value: 'x' },
     { action: 'choose', option: 'x' }, { action: 'scroll' }].map(arg => ['chrome_act', { ...arg, ref: 'e1' }]),
   ['chrome_act', { action: 'fill', fields: [{ ref: 'e1', text: 'x' }] }],

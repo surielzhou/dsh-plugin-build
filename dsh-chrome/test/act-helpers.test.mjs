@@ -17,7 +17,7 @@ assert.equal(keyDescriptor('a', ['Control']).modifiers, undefined);
 assert.equal(keyDescriptor('a', ['Control']).mask, 2);
 assert.throws(() => keyDescriptor('NotAKey', []));
 
-for (const action of ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key']) {
+for (const action of ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key', 'focus', 'setValue', 'selectText', 'paste']) {
   assert.equal(actionInvalidatesRefs(action), true, action);
 }
 
@@ -92,6 +92,11 @@ for (const args of [
   { action: 'wait', waitFor: { quiet: 10 } },
   { action: 'key', waitFor: { text: 'appeared', quiet: 20 } },
   { action: 'type', waitFor: { selector: '#ok', timeoutMs: -1 } },
+  { action: 'setValue', ref: 'e1' },
+  { action: 'selectText', ref: 'e1', text: '', prefix: 'secret' },
+  { action: 'selectText', ref: 'e1', text: 'example', selectionType: 'everything' },
+  { action: 'paste', ref: 'e1', text: 'replacement', clear: true },
+  { action: 'focus', ref: 'e1', text: 'replacement' },
 ]) {
   await assert.rejects(runChromeAct({ action: args.action, args }), { code: 'INVALID_ARGS' });
 }
@@ -126,8 +131,11 @@ function formPage() {
       if (selector.includes('[role=combobox]') && this.attrs.role === 'combobox') return this;
       return null;
     }
-    getClientRects() { return this.hidden ? [] : [{}]; }
+    getClientRects() { return this.hidden ? [] : [this.getBoundingClientRect()]; }
     getBoundingClientRect() { return { left: 0, top: 0, width: 10, height: 10 }; }
+    checkVisibility() { return !this.hidden; }
+    contains(other) { return this === other; }
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
     focus() { document.activeElement = this; }
     dispatchEvent(event) { events.push(this.name + '.' + event.type); this.handler?.(event.type); }
     scrollIntoView() { document.point = this; }
@@ -146,11 +154,12 @@ function formPage() {
     objects.set(String(i + 1), input);
   });
   document.elementFromPoint = () => document.overlay || document.point;
+  document.querySelector = () => null;
   document.createDocumentFragment = () => ({
     querySelector(selector) { if (selector === '[') throw new SyntaxError(); },
   });
   document.querySelectorAll = selector => selector === '#a' ? [inputs[0]] : [];
-  const context = { document, window, location: { href: frame.url }, Event, HTMLInputElement: Input, HTMLSelectElement: Select,
+  const context = { document, window, innerHeight: 720, innerWidth: 1024, location: { href: frame.url }, Event, Element: Input, HTMLInputElement: Input, HTMLSelectElement: Select,
     getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, clearTimeout,
     MutationObserver: class {
       constructor(callback) { this.callback = callback; }
@@ -194,7 +203,9 @@ function formPage() {
       return { result: { result: { value } } };
     }
     if (command === 'Input.insertText') {
-      document.activeElement.value += params.text;
+      const field = document.activeElement;
+      field.value = field.value.slice(0, field.selectionStart) + params.text + field.value.slice(field.selectionEnd);
+      field.dispatchEvent(new Event('input'));
       document.onInsert?.();
       return {};
     }
@@ -210,6 +221,29 @@ function formPage() {
     timeouts: { toolDefaultMs: 2000, attachMs: 2000, navigationMs: 2000 }, ...options,
   });
   return { act, events, document, inputs, objects, frame, Input, Select, released, request, context };
+}
+
+{
+  const { act, inputs: [first, other], events, document } = formPage();
+  first.value = 'aa aaa';
+  const ref = 'e1';
+  const select = { action: 'selectText', ref, text: 'aa' };
+  await assert.rejects(act(select), { code: 'INVALID_ACTION' });
+  assert.equal(document.activeElement, undefined);
+  assert.equal((await act({ action: 'focus', ref })).focused, true);
+  assert.equal((await act({ ...select, prefix: ' ' })).selectionLength, 2);
+  assert.deepEqual([first.selectionStart, first.selectionEnd], [3,5]);
+  other.focus();
+  await assert.rejects(act({ action: 'paste', ref, text: 'private' }), { code: 'INVALID_ACTION' });
+  assert.equal(first.value, 'aa aaa');
+  assert.equal(other.value, '');
+  const replace = { action: 'setValue', ref, text: 'private', waitFor: { selector: '#a' } };
+  const result = await act(replace);
+  assert.equal(result.verified, true);
+  assert.doesNotMatch(JSON.stringify(result), /private|aa aaa/);
+  first.handler = () => { first.value = 'restored'; };
+  await assert.rejects(act(replace), { code: 'ACTION_FAILED' });
+  assert.deepEqual(events, ['a.input','a.input']);
 }
 
 // #96: rejected writes should identify the narrowest supported recovery.
@@ -232,7 +266,7 @@ function formPage() {
   assert.deepEqual(events, []);
   await act({ action: 'type', ref: 'e1', text: 'updated', clear: true, waitFor: { selector: '#a' } });
   assert.equal(field.value, 'updated');
-  assert.deepEqual(events, ['a.input', 'a.change']);
+  assert.deepEqual(events, ['a.input']); // One replacement, no transient empty value.
 }
 {
   const { act, inputs: [field], events } = formPage();
@@ -686,7 +720,7 @@ for (const mode of ['normal', 'moves-focus', 'submit', 'combobox']) {
   const pending = act({ action: 'type', ref: 'e1', text: 'date', pressEnter: true, waitFor: { selector: '#a' } });
   if (mode === 'normal') {
     assert.equal((await pending).pressedEnter, true);
-    assert.deepEqual(events, ['keyDown', 'keyUp']);
+    assert.deepEqual(events, ['a.input', 'keyDown', 'keyUp']);
   } else {
     const changed = mode === 'moves-focus';
     await assert.rejects(pending, {
@@ -694,7 +728,7 @@ for (const mode of ['normal', 'moves-focus', 'submit', 'combobox']) {
       message: changed ? /Text may have changed.*Enter was not sent.*Read back/ : /No write sent.*standalone.*omit pressEnter/,
     });
     assert.equal(a.value, changed ? 'date' : '');
-    assert.deepEqual(events, []);
+    assert.deepEqual(events, changed ? ['a.input'] : []);
   }
 }
 

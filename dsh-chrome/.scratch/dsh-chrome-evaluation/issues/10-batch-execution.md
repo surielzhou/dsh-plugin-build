@@ -27,13 +27,14 @@ Blocked by: —
 
 ## Answer
 
-### 当前候选（2026-12-30）
+### 当前候选（2026-12-31）
 
 维持九工具。在 `chrome_act` 的 `batch` 内增加 `steps`，允许模型一次给出已确定的同页操作顺序。保留同组双勾选 `targets`，两种参数互斥。默认开启，显式设 `experimentalBatch: false` 可回退。两种模式都要求已有持续站点许可。
 
 - `steps` 限 1–12 步、执行最长 30 秒。首写前检查整批参数并绑定当前快照中的原节点。逐步核对归属、授权和节点身份。禁止回车和显式表单提交，同源导航只能放最后。
 - 默认 `observe: diff`。逐步的 `verified`、`skipped` 只说明该步核对时的状态，`completed` 只说明动作已执行。最终结果仍需看页面。出错即停，不回滚、不重放。
-- [隔离 Chrome](../../../test/plan-e2e.mjs) 已通过九步混合操作、四种末步导航及拒绝与中断用例。尚待同一提交的 v30 清单、baseline-v31 和 [form-v6](../../../evals/FORM-BENCHMARK.md) 默认 C/D 与独立 `mixed` 复测。真实采用率、耗时、成本和独立评审尚无结论，票保持开放。
+- 单步和批次共用文本读回与选区验证。后续 `click` / `check` 可按唯一角色和名称定位预检时尚未出现的控件。拒绝任意脚本、跨步骤猜测和批内坐标。详见[通用交互取舍](../../../docs/research/chrome-interaction-review.md#通用交互与组件边界)。
+- [隔离 Chrome](../../../test/plan-e2e.mjs) 已通过九步混合操作、四种末步导航及拒绝与中断用例。尚待同一提交的 v31 清单、baseline-v32 和 [form-v7](../../../evals/FORM-BENCHMARK.md) 默认 C/D 与独立 `mixed`、`interaction` 复测。真实采用率、耗时、成本和独立评审尚无结论，票保持开放。
 
 ### 双勾选试验历史
 

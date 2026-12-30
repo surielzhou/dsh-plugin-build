@@ -94,9 +94,11 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v6）
+## 表单专项（form-v7）
 
-本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的清单 v30、baseline-v31 和 form-v6 使用同一提交。D 组和正式基线都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
+单独跑 `--cases interaction` 六次，核对修改、延迟展开与预览。统计 `signals.autoObserved`（默认观察实际交付）、`textVerified`（单步输入读回）、`dynamicAttempted` 与 `dynamicCompleted`（按角色与名称定位的已尝试及完成步骤）、`visualDispatched`（成功派发的点按或拖拽）。最后一项不代表业务成功。每步按 `batchSteps` 另计，点按与拖拽仅单步。报告不含选区、粘贴文本或截图令牌。
+
+本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的清单 v31、baseline-v32 和 form-v7 使用同一提交。D 组和正式基线都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
 
 ### 盲测反馈的观测指标
 
@@ -119,7 +121,7 @@
 
 ### 批量动作
 
-- 一次 `chrome_act` 批次只计一次调用。每次调用只能传两个 `targets` 或 1–12 个 `steps`。`steps` 默认 `observe:diff`，普通动作和 `targets` 默认 `none`。成功的内嵌快照按实际返回字符及读取次数统计。步骤内等待时间计入批次总时长，缺少逐步计时，不能当作额外的独立等待调用。
+- 一次 `chrome_act` 批次只计一次调用。每次调用只能传两个 `targets` 或 1–12 个 `steps`。`steps` 默认 `observe:diff`，持续授权下的同站表单操作默认沿用 AX 观察，`targets` 默认 `none`。成功的内嵌快照按实际返回字符及读取次数统计。步骤内等待时间计入批次总时长，缺少逐步计时，不能当作额外的独立等待调用。
 - `whole` 和 `phase` 都保留 `batch.calls`、`stepCalls`、`planned` 和 `dispatched`。`batchSteps` 仅按 `steps` 中合法的动作名计计划步数，包含中断后未执行的步骤，不输出页面内容和参数。一次 `fill` 即使包含多个字段也只算一步。
 - `mixedCalls` 统计至少含两种动作的计划，`mixedCompleted` 统计其中所有步骤完成且工具成功的批次。每组 `mixedRuns` 统计操作阶段采用过混合计划的运行数，`mixedCompletedRuns` 统计其中完成过至少一批并通过任务的运行数。两者分母均为该组全部运行。采用混合计划的任务仍可能追加单步操作，须结合调用、重规划和独立页面判定解读。
 - `verified` 只计实际派发且读回已核实的 `check/type/select/choose/fill`，已满足而未派发记 `skipped`。其他成功步骤记 `completed`，其中等待无派发，滚动、点击、按键和导航有派发。未知、失败、未尝试分别计 `unknown`、`failed`、`unattempted`，未尝试必须是连续尾段。任一项未完成而工具返回成功时判为证据冲突。

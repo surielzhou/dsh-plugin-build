@@ -1,6 +1,6 @@
 {
   "id": "l1-form-oracle",
-  "version": 1,
+  "version": 2,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 表单事件与保存数据独立判定",

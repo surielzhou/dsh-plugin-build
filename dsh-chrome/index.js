@@ -11,8 +11,10 @@ import { ChromeBridgeError, errorMessage } from './lib/errors.js';
 import { classifyNavigationTarget, parseCommandOrigin, postActionOriginDecision, siteOriginOf } from './lib/sites.js';
 import { BATCH_ACTION_HINT, batchFailure, confirmedBatchRefs, validateTargets } from './lib/check-targets.js';
 import { planSchema, validatePlan } from './lib/action-plan.js';
+import { textActions } from './lib/editable.js';
 import { fillFailure } from './lib/form-actions.js';
 import { expireContinuation, observePage, validateSnapshot } from './lib/observation.js';
+import { prepareView, runVisual, validateVisual } from './lib/visual.js';
 import { SelectRefusal, validateFormArgs, runChromeAct, actionInvalidatesRefs, historyEntry, inspectClickDestination, uploadToRef } from './lib/act.js';
 import { evalApproval, evalRequest } from './lib/eval-approval.js';
 import { checkCdpMethod } from './lib/cdp-policy.js';
@@ -1007,14 +1009,19 @@ export function apply(ctx, config) {
       if (exec.name === 'chrome_eval') args = evalRequest(args);
       if (exec.name === 'chrome_snapshot') validateSnapshot(args);
       if (exec.name === 'chrome_act') {
+        // Bind all actions before the first asynchronous approval or tab lookup.
+        args = structuredClone(args);
+        if (['point','drag'].includes(args.action)) validateVisual(args);
+        else if (['viewId','x','y','toX','toY'].some(k => Object.hasOwn(args,k))) {
+          throw new ChromeBridgeError('INVALID_ARGS', 'Coordinates require point or drag.');
+        }
+        if (Object.hasOwn(args, 'locator')) throw new ChromeBridgeError('INVALID_ARGS', 'Use locator only in a later batch step.');
         if (args.action === 'batch') {
           if (!DEFAULTS.experimentalBatch) throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Batch is disabled. Use individual actions.');
           if (Object.keys(args).some(k => !['action', 'targets', 'steps', 'tabId', 'observe'].includes(k))
             || (args.steps === undefined) === (args.targets === undefined)) {
             throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Use either steps or targets for batch.');
           }
-          // Bind the whole plan before the first async boundary.
-          args = structuredClone(args);
           if (args.steps !== undefined) {
             planRefs = validatePlan(args.steps);
             args.observe ??= 'diff';
@@ -1162,9 +1169,10 @@ export function apply(ctx, config) {
     const entry = state.tabs.get(tabId);
     const binding = bindTabRequests(exec, tabId, entry);
     const usesRef = exec.name === 'chrome_upload' || (exec.name === 'chrome_act'
-      && (['click', 'type', 'select', 'choose', 'fill', 'batch'].includes(args.action)
+      && (textActions.has(args.action) || ['click', 'select', 'choose', 'fill', 'batch'].includes(args.action)
         || (args.action === 'scroll' && args.ref !== undefined)));
     const context = { actionClass, tabId, binding, usesRef };
+    if (exec.name === 'chrome_act') context.actArgs = args;
     policyContext.set(exec, context);
     let tab;
     try {
@@ -1307,29 +1315,32 @@ export function apply(ctx, config) {
     } : null;
     const origins = historyAction && context.pageOrigin ? [context.pageOrigin] : [];
     Object.assign(context, { origin: origin ?? undefined, origins, pageChanged, checkRef, targetRef: refIds[0] });
-    if (batch) {
+    if (batch || (exec.name === 'chrome_act' && ['point','drag'].includes(args.action))) {
       await store.ready;
       // Never request an interactive or one-shot approval for a group of writes.
       const allowed = () => origin && accessFor(entry.url).allowed && siteOriginOf(entry.url) === origin;
       if (!allowed()) {
         const reasonCode = origin && store.blockedSync(origin) ? 'POLICY_BLOCKED' : 'SITE_NOT_AUTHORIZED';
         await audit(exec, { origin, actionClass, decision: 'deny', reasonCode, autoDenied: true });
-        return policyDeny('No write sent. Batch needs an existing site grant. Use individual actions.', reasonCode);
+        return policyDeny(batch ? 'No write sent. Batch needs an existing site grant. Use individual actions.'
+          : 'No write sent. A coordinate action requires an existing site grant.', reasonCode);
       }
       const last = args.steps?.at(-1);
       if (last?.action === 'navigate' && siteOriginOf(last.url) !== origin) {
         await auditDeny(exec, origin, actionClass, 'POLICY_BLOCKED');
         return policyDeny('No write sent. Use a separate navigation for a different site.', 'POLICY_BLOCKED');
       }
-      context.batch = { items: (args.steps ?? refIds).map(() => ({status: 'unattempted', dispatched: false})) };
-      context.batchArgs = args;
+      if (batch) {
+        context.batch = { items: (args.steps ?? refIds).map(() => ({status: 'unattempted', dispatched: false})) };
+        context.batchArgs = args;
+      }
       origins.push(origin);
       await store.touchGrant(origin).catch(() => {});
       const recorded = await audit(exec, { origin, actionClass, decision: 'allow',
         shouldRecord: () => binding.current() && binding.ownsVersion() && allowed() });
       if (!recorded) {
         await auditDeny(exec, origin, actionClass, 'ACTION_FAILED');
-        return policyDeny('No write sent. Batch authorization could not be recorded. Check site access before continuing.', 'ACTION_FAILED');
+        return policyDeny('No write sent. Authorization could not be recorded. Check site access before continuing.', 'ACTION_FAILED');
       }
     } else if (!historyAction || origin !== context.pageOrigin) {
       if (origin) origins.push(origin);
@@ -1511,11 +1522,11 @@ export function apply(ctx, config) {
   const actParameters = {
     action: {
       type: 'string', required: true,
-      enum: ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key', 'wait', ...(DEFAULTS.experimentalBatch ? ['batch'] : [])],
-      description: 'One input: type. Multiple plain inputs in one confirmed form: fill. Native dropdown: select. Editable combobox with a listbox popup: inspect its options or use choose for a linked ARIA list. Never select on an editable input.'
+      enum: ['navigate', 'back', 'forward', 'reload', 'click', ...textActions, 'select', 'choose', 'fill', 'scroll', 'key', 'wait', 'point', 'drag', ...(DEFAULTS.experimentalBatch ? ['batch'] : [])],
+      description: 'Replace full text: setValue. Append: type. Select a unique match: selectText. Paste at a focused selection: paste. Focus an editable field: focus. Multiple fields: fill. Native dropdown: select. Linked ARIA list: choose. Drawing surfaces only: point or drag after interactive screenshot.'
         + (DEFAULTS.experimentalBatch ? BATCH_ACTION_HINT : ''),
     },
-    observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Optional post-action snapshot. Default none for single actions.' },
+    observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Default diff for mixed steps and continuing a form on a granted site. Use none to skip or full for a new view.' },
     waitFor: { type: 'object', additionalProperties: false, description: 'After interaction wait for one condition. quiet and timeoutMs are milliseconds.',
       properties: { text: { type: 'string' }, selector: { type: 'string' }, quiet: { type: 'integer' }, timeoutMs: { type: 'integer' } } },
     ...(DEFAULTS.experimentalBatch && {
@@ -1533,11 +1544,20 @@ export function apply(ctx, config) {
       } } },
     tabId: { type: 'integer', description: 'Optional tab id owned by this Session; defaults to the Session active tab.' },
     url: { type: 'string', description: 'navigate: an absolute http(s) URL or about:blank. New origins trigger site authorization.' },
-    ref: { type: 'string', description: 'click/type/select/choose (optional for scroll): latest snapshot or observation ref.' },
+    ref: { type: 'string', description: 'Current ref for click, text actions, select, choose. Optional for scroll.' },
+    prefix: { type: 'string', description: 'selectText: exact text immediately before the match.' },
+    expectedSelection: { type: 'string', description: 'paste: require this exact unique selection. Empty requires a collapsed caret. Prefer selectText and paste in one plan.' },
+    suffix: { type: 'string', description: 'selectText: exact text immediately after the match.' },
+    selectionType: { type: 'string', enum: ['select','before','after'], description: 'selectText: select the match (default) or position the caret.' },
+    viewId: { type: 'string', description: 'point/drag: single-use interactive screenshot. Requires an existing site grant.' },
+    x: { type: 'integer', description: 'Viewport CSS pixels from left.' },
+    y: { type: 'integer', description: 'Viewport CSS pixels from top.' },
+    toX: { type: 'integer', description: 'Drag endpoint X in CSS pixels.' },
+    toY: { type: 'integer', description: 'Drag endpoint Y in CSS pixels.' },
     button: { type: 'string', enum: ['left', 'middle', 'right'], description: 'click: mouse button (default left).' },
     modifiers: { type: 'array', items: { type: 'string' }, description: 'click/key: modifier names Alt, Control, Meta, Shift.' },
     clickCount: { type: 'integer', description: 'click: 1, 2 or 3 (default 1).' },
-    text: { type: 'string', description: 'type: text to insert. Single type does not support native date/time.' },
+    text: { type: 'string', description: 'Text to insert, replace or paste. For selectText supply a unique substring.' },
     clear: { type: 'boolean', description: 'type: clear the current field value before inserting text.' },
     values: { type: 'array', items: { type: 'string' }, description: 'select: one or more option values or labels.' },
     deltaX: { type: 'integer', description: 'scroll: horizontal delta in CSS pixels.' },
@@ -1563,6 +1583,9 @@ export function apply(ctx, config) {
         if (value?.typed !== undefined) lines.push(`typed characters: ${value.typed}`);
         if (value?.button) lines.push(`button: ${value.button} × ${value.clickCount ?? 1}`);
         if (value?.editor && value.verified) lines.push(value.editor + ' full document replacement verified.');
+        else if (value?.verified) lines.push(value.pressedEnter ? 'Text verified before Enter.' : 'Requested edit or focus verified.');
+        if (value?.selectionLength !== undefined) lines.push('Selection length: ' + value.selectionLength);
+        if (['point','drag'].includes(value?.action)) lines.push('Pointer input dispatched. Verify the page outcome separately.');
         if (value?.pressedEnter) lines.push('Enter dispatched.');
         if (value?.batch) {
           const { items } = value.batch;
@@ -1595,6 +1618,10 @@ export function apply(ctx, config) {
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
       const policy = policyContext.get(exec);
       policy?.binding?.check();
+      if (!policy?.actArgs || policy.actArgs.action !== args.action) {
+        throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Action differs from the authorized request.');
+      }
+      args = policy.actArgs;
       const { state, tabId, entry, binding } = tabForExecution(exec, args);
       const beforeUrl = entry.url;
       const action = String(args.action);
@@ -1612,17 +1639,23 @@ export function apply(ctx, config) {
       const allowedOrigins = policy?.origins ?? [];
       const decide = url => accessFor(url, policy.onceOrigins);
       await store.ready;
+      const autoObserve = args.observe === undefined && ((entry.previous &&
+          (textActions.has(action) || ['click','select','choose','fill','key'].includes(action)))
+          || ['point','drag'].includes(action)) && policy.pageOrigin && accessFor(entry.url).allowed;
+      if (autoObserve) args.observe = 'diff';
       const observe = args.observe && args.observe !== 'none';
       let baseline;
       const slot = await runTabActionSlot(withTabActionQueue, tabId, {
         run: async () => {
           binding.check();
           if (observe) {
+            // A queued unscoped key may now address a different origin.
+            if (autoObserve && action === 'key') checkOrigin(exec, entry, entry.url, policy.pageOrigin);
             binding.checkVersion();
             baseline = {
               loaderId: entry.loaderId, url: entry.url, previous: entry.previous,
               settle: !args.waitFor && !lastStep?.waitFor && lastStep?.action !== 'wait' && !navigation
-                && ['click','key','select','choose','type','batch'].includes(action),
+                && ['click','key','select','choose','type','setValue','paste','fill','batch','point','drag'].includes(action),
               // A mixed plan can span unrelated groups. A partial tree around
               // the first control would hide later changes from the diff.
               anchor: args.steps?.length > 1 ? undefined : entry.refs?.get(policy.targetRef)?.backendDOMNodeId,
@@ -1634,6 +1667,10 @@ export function apply(ctx, config) {
             };
           }
           try {
+            if (action === 'point' || action === 'drag') {
+              return await runVisual({args, entry, binding, signal: exec.signal, settings: DEFAULTS,
+                verify: frame => verifyPage(exec, entry, binding, frame)});
+            }
             if (action === 'batch') policy.batchDeadline = Date.now() + Math.min(args.steps ? 30000 : 10000, DEFAULTS.actionTimeoutMs);
             return await runChromeAct({
               batchDeadline: policy.batchDeadline,
@@ -1728,7 +1765,7 @@ export function apply(ctx, config) {
             await audit(exec, { origin: after.origin, actionClass, decision: 'allow' });
           }
           binding.checkVersion();
-          if (observe) {
+          if (observe && (!autoObserve || (after.allowed && after.origin === policy.pageOrigin))) {
             // An implicit observation is a distinct read under the same
             // action slot. Never prompt again or adopt a different claim.
             const origin = after.origin ?? null;
@@ -1765,6 +1802,7 @@ export function apply(ctx, config) {
             }
             const batchRefs = result.batch && !result.plan && confirmedBatchRefs(baseline.batchTargets, entry.refs);
             return { url: observation.url, title: observation.title, refsInvalidated: true, observation,
+              ...(autoObserve && { autoObserved: true }),
               ...(click && observation.url !== beforeUrl && { navigated: true }),
               ...(batchRefs && { batchRefs }) };
           }
@@ -1790,79 +1828,89 @@ export function apply(ctx, config) {
     parameters: {
       tabId: { type: 'integer', description: 'Optional tab id owned by this Session; defaults to the Session active tab.' },
       fullPage: { type: 'boolean', description: 'Capture the full scrollable page instead of just the viewport. Default false.' },
+      interactive: { type: 'boolean', description: 'Viewport only. Request a single-use viewId for a point or drag on a stable drawing surface without a usable AX target. Prefer refs for controls.' },
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => {
         const header = `Screenshot of tab ${value.tabId} — ${value.title || '(untitled)'} — ${value.url} (${value.width}×${value.height}${value.fullPage ? ', full page' : ''})`;
         const blocks = [{ type: 'text', text: header }];
+        if (value.viewId) blocks.push({ type: 'text', text: `viewId=${value.viewId} (once, 30s). Use viewport CSS pixels ${value.cssWidth}×${value.cssHeight}, origin top left. Prefer refs for controls.` });
         if (value.attachment) blocks.push({ type: 'image', attachment: value.attachment });
         return blocks;
       },
       presentationMeta: screenshotPresentationMeta,
     },
-    async execute(args, exec) {
+    async execute({ fullPage, interactive, ...args }, exec) {
+      if (interactive !== undefined && typeof interactive !== 'boolean' || (interactive && fullPage)) {
+        throw new ChromeBridgeError('INVALID_ARGS', 'Use interactive:true only on a viewport screenshot.');
+      }
       const agent = exec.agent;
       if (!agent) throw new ChromeBridgeError('POLICY_BLOCKED', 'Chrome tools require a live Session agent');
       const { tabId, entry, binding } = tabForExecution(exec, args);
-      await binding.send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
-      const { frame } = await verifyPage(exec, entry, binding);
+      const capture = async () => {
+        await binding.send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
+        const { frame } = await verifyPage(exec, entry, binding);
 
-      const attachments = ctx.get('attachments');
-      if (!attachments || typeof attachments.saveImage !== 'function') {
-        throw new ChromeBridgeError('SCREENSHOT_UNAVAILABLE', 'The DSH attachment service is unavailable; cannot attach a screenshot.');
-      }
-
-      let params = { format: 'png' };
-      if (args.fullPage === true) {
-        const metricsResponse = await binding.send('cdp', {
-          tabId,
-          method: 'Page.getLayoutMetrics',
-          params: {},
-        }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
-        const metrics = metricsResponse?.result;
-        const size = metrics?.cssContentSize ?? metrics?.contentSize;
-        if (!size || !(size.width > 0) || !(size.height > 0)) {
-          throw new ChromeBridgeError('SCREENSHOT_FAILED', 'Could not determine the full page size for this tab.');
+        const attachments = ctx.get('attachments');
+        if (!attachments || typeof attachments.saveImage !== 'function') {
+          throw new ChromeBridgeError('SCREENSHOT_UNAVAILABLE', 'The DSH attachment service is unavailable; cannot attach a screenshot.');
         }
-        params = {
-          format: 'png',
-          captureBeyondViewport: true,
-          clip: { x: 0, y: 0, width: Math.ceil(size.width), height: Math.ceil(size.height), scale: 1 },
-        };
-        await verifyPage(exec, entry, binding, frame);
-      }
 
-      const shot = await binding.send('cdp', {
-        tabId,
-        method: 'Page.captureScreenshot',
-        params,
-      }, { timeoutMs: DEFAULTS.screenshotTimeoutMs, signal: exec.signal });
-      const data = shot?.result?.data;
-      if (typeof data !== 'string' || data.length === 0) {
-        throw new ChromeBridgeError('SCREENSHOT_FAILED', 'Chrome returned no screenshot data.');
-      }
-      const { tab } = await verifyPage(exec, entry, binding, frame);
-      let attachment;
-      try {
-        attachment = await attachments.saveImage({
-          data: Buffer.from(data, 'base64'),
-          mediaType: 'image/png',
-          name: `dsh-chrome-tab-${tabId}${args.fullPage === true ? '-full' : ''}.png`,
-        });
-      } catch (error) {
-        throw new ChromeBridgeError('SCREENSHOT_FAILED', `Could not attach screenshot: ${errorMessage(error)}`);
-      }
-      return {
-        ok: true,
-        tabId,
-        url: tab.url,
-        title: tab.title,
-        width: attachment.width,
-        height: attachment.height,
-        fullPage: args.fullPage === true,
-        attachment,
+        const saveView = interactive && await prepareView({ entry, frame, binding, signal: exec.signal, settings: DEFAULTS });
+        let params = { format: 'png' };
+        if (fullPage === true) {
+          const metricsResponse = await binding.send('cdp', {
+            tabId,
+            method: 'Page.getLayoutMetrics',
+            params: {},
+          }, { timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal });
+          const metrics = metricsResponse?.result;
+          const size = metrics?.cssContentSize ?? metrics?.contentSize;
+          if (!size || !(size.width > 0) || !(size.height > 0)) {
+            throw new ChromeBridgeError('SCREENSHOT_FAILED', 'Could not determine the full page size for this tab.');
+          }
+          params = {
+            format: 'png',
+            captureBeyondViewport: true,
+            clip: { x: 0, y: 0, width: Math.ceil(size.width), height: Math.ceil(size.height), scale: 1 },
+          };
+          await verifyPage(exec, entry, binding, frame);
+        }
+
+        const shot = await binding.send('cdp', {
+          tabId,
+          method: 'Page.captureScreenshot',
+          params,
+        }, { timeoutMs: DEFAULTS.screenshotTimeoutMs, signal: exec.signal });
+        const data = shot?.result?.data;
+        if (typeof data !== 'string' || data.length === 0) {
+          throw new ChromeBridgeError('SCREENSHOT_FAILED', 'Chrome returned no screenshot data.');
+        }
+        const { tab } = await verifyPage(exec, entry, binding, frame);
+        let attachment;
+        try {
+          attachment = await attachments.saveImage({
+            data: Buffer.from(data, 'base64'),
+            mediaType: 'image/png',
+            name: `dsh-chrome-tab-${tabId}${fullPage === true ? '-full' : ''}.png`,
+          });
+        } catch (error) {
+          throw new ChromeBridgeError('SCREENSHOT_FAILED', `Could not attach screenshot: ${errorMessage(error)}`);
+        }
+        return {
+          ok: true,
+          tabId,
+          url: tab.url,
+          title: tab.title,
+          width: attachment.width,
+          height: attachment.height,
+          fullPage: fullPage === true,
+          attachment,
+          ...(saveView && await saveView(data, () => verifyPage(exec, entry, binding, frame))),
+        };
       };
+      return interactive ? withTabActionQueue(tabId, capture) : capture();
     },
   });
 

@@ -1,6 +1,6 @@
 # dsh-chrome — Status
 
-- Last updated: 2026-12-30
+- Last updated: 2026-12-31
 - Stage: `Usable`
 - One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1–M3 与 S1–S6 最终验收通过，已可本机使用。
 - Iteration owner: Codex 负责分支修复，dsh 复测并给出结果，Gemini 独立评审。
@@ -8,11 +8,12 @@
 
 ## Current
 
+- PR #98 的[通用交互](README.md#通用交互)已完成本地回归。v31、baseline-v32、form-v7 统一按下方[复测提交](#verification)核对，真实 Agent、业务页面及独立评审待验。
 - [外部盲评八项](evals/BLIND-BENCHMARK.md)已登记。#108–#113 及 #115 插件部分已在本分支实现，待同版本复测。#114 的跨工具授权和 #115 的审批卡由 DSH 负责。
 - [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main（`8deb562`），合入后的插件目录与 `345eebd` 一致。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 指向 main。[dsh 第三轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203) 在 `73fe786` 通过基线 63/63、表单 36/36，#105、#106 已关闭。全量双勾选 2/4/2 轮，未过每次两轮门槛。
 - `feat/dsh-chrome-form-benchmark` 已补动作后观察超时恢复、分组提示和 [#107](https://github.com/surielzhou/dsh-plugin-build/issues/107) 失败审计。待 dsh 复测 [#97](https://github.com/surielzhou/dsh-plugin-build/issues/97)、[#100](https://github.com/surielzhou/dsh-plugin-build/issues/100)、#107 及 Gemini 独立评审。
-- [批次候选](docs/research/batch-execution-plan.md)默认开放 `steps` 与双勾选 `targets`。已完成[盲测复核](docs/research/chrome-interaction-review.md)和隔离验证，等待 v30、baseline-v31、form-v6 的真实 Agent 验证。
+- [批次候选](docs/research/batch-execution-plan.md)默认开放 `steps` 与双勾选 `targets`。已完成[盲测复核](docs/research/chrome-interaction-review.md)和隔离验证，[本轮交互专项](evals/FORM-BENCHMARK.md#通用交互专项)另查局部替换与延迟控件。
 
 ## 历史进展
 
@@ -33,7 +34,8 @@
 
 ## Done
 
-- [x] 核对补充照片与候选的[通用交互边界](docs/research/chrome-interaction-review.md#通用交互与组件边界)，更正 README 中过时的批次默认值。复测仍使用 `4279b38`。
+- [x] 统一单步和批次的文本验证、局部选区与粘贴。补齐局部遮挡、单步自动观察、批次内按角色和名称定位新目标、受限视口点按和拖动。更新[桥规格](docs/specs/dsh-chrome-bridge.md)、[设计决策](docs/research/chrome-interaction-review.md#通用交互与组件边界)、审计指标与评测。
+- [x] 核对补充照片与候选的[通用交互边界](docs/research/chrome-interaction-review.md#通用交互与组件边界)，更正 README 中过时的批次默认值。当时的代码为 `4279b38`。
 - [x] 补全嵌套组合控件与零按下回执、同源导航后只读恢复、编辑器整份替换与核验、焦点与浮层快照、有界等待及求值审批风险提示。新增[盲评隔离对照](evals/BLIND-BENCHMARK.md)及 [form-v6](evals/FORM-BENCHMARK.md) 采集和报告。
 - [x] 完成 `batch.steps` 的 12 类单步动作和 `check`。逐项预检，固定目标和标签，操作前复核权限、文档和条件。逐步回执区分确认、仅执行和未知结果。新增混合控件、动态标签、编辑器、原生日期时间和安全拒绝场景。
 - [x] 修复组合框内嵌输入命中、多选浮层卸载后的选中证明和零按下遮挡的原引用处理。更新 [form-v5](evals/FORM-BENCHMARK.md) 同版本开关对照、审计回放与逐步指标。
@@ -140,7 +142,7 @@
 
 ## Next
 
-1. dsh 按[评测入口](evals/README.md)在同一干净候选核对实际插件、`REQUEST_CONTEXT`（32 个工具、无 MCP）、组内工具指纹和跨组归一化设置。运行 smoke-v30、baseline-v31 和 [form-v6](evals/FORM-BENCHMARK.md) C/D 预跑、全量 36 次及 mixed 6 次。
+1. dsh 按[评测入口](evals/README.md)在同一干净候选核对实际插件、`REQUEST_CONTEXT`（32 个工具、无 MCP）、组内工具指纹和跨组归一化设置。运行 smoke-v31、baseline-v32 和 [form-v7](evals/FORM-BENCHMARK.md) C/D 预跑、全量 36 次及 mixed、interaction 各 6 次。
 2. dsh 对照[八项验收范围](evals/BLIND-BENCHMARK.md)在可复位环境逐单复测。DSH 核对诊断任务的越权防护及真实审批卡。Gemini 独立评审 #108–#115 及 #97、#100、#107。核实只读回退不会重复派发、分组提示不替代执行校验、审计能区分拒绝与写入失败，核对慢样本、每次双勾选轮数、目标替换及部分执行后的回执。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -152,17 +154,23 @@
 ## Blockers / Decisions needed
 
 - [票 10](.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md) 仍开放。D 全量双勾选采用 2/3。六场景 C → D 总调用 199 → 183，E2E 293.662 → 489.126 秒。向导第 2 对相差 203.461 秒，主要等待发生在随后的单项操作观察阶段。旧记录未注明超时的具体 CDP 方法。
-- #114 和 #115 缺真实 DSH 授权与展示证据。编辑器同构页未覆盖实际站点的所有集成。缺 form-v6 真实 Agent 结果与 v30 同口径正式双批。dsh 复测后评测检出回到 `main@8deb562`，须切到指定候选后再核对加载，不能把主线当候选。人工授权、生产任务和真实计费未核实。
+- #114 和 #115 缺真实 DSH 授权与展示证据。局部交互只覆盖可核实的普通文本，无法绑定完整模型的虚拟文档不做破坏性替换。缺 form-v7 真实 Agent 结果与 v31 同口径正式双批。dsh 复测后评测检出回到 `main@8deb562`，须切到指定候选后再核对加载，不能把主线当候选。人工授权、生产任务和真实计费未核实。
 
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
 
+### #98 通用交互与 form-v7（2026-12-31）
+
+- `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.1 的 Electron 以 `--installed-dsh` 运行 `host-actions.test.mjs` 通过。临时加载候选验证包和 Host 动作，未更改日常 profile。
+- Chrome 159.0.8154.113 用 `node test/form-e2e.mjs` 分别执行 `--text-ops`、`--visual-ops`、`--dynamic`、`--oracle`、`--plan`、`--blind`、`--cursor`、`--batch` 和 `--pairs=1` 均通过。长表单单对样本每组各保存一次，未计模型推理。验证了选区漂移、重名、悬停后节点变化、同色画布替换及按下后的中断。
+- `node evals/runner/run.mjs --validate --caseset v31` 验证 33 条，清单 SHA-256 `7775c3d29756b651fcdddb56ec1122fefc94dba32f815dc2346859facbc6948e`。[form-v7](evals/FORM-BENCHMARK.md) 驱动 `fe4de69879d1aa4e279c53e24d6c205d8965914f4d76e01cec6d74d7f43a9ef6`，`--plan` 分别为 36、6、6 次。原六场景与扩展任务分开，不能按计划数计为完成。
+
 ### #98 外部盲评八项与 form-v6（2026-12-30）
 
 - 文档复核时重跑 `node --test test/act-helpers.test.mjs test/host-actions.test.mjs`，两项通过，覆盖修饰键、默认批次入口及显式关闭。尚未用无全局 API 的真实编辑器验收通用输入。
-- **唯一复测提交** [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8)。插件、runner 和评测检出均固定 `4279b3887e0a38256eceb8908856b468d6cfacb8`。在干净候选执行 `node evals/runner/run.mjs --caseset v30 --only-bucket l1_script --label smoke-form-v30-l1`，批次 `smoke-form-v30-l1__2026-12-30T15-42-53-687Z__70765` [18/18 通过](evals/reports/smoke-form-v30-l1.md)（[JSON](evals/reports/smoke-form-v30-l1.json)）。`node test/replay.mjs` 回放通过 42 份，另 2 份历史异常按预期拒绝。
+- **上轮脚本验证** [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8)。插件、runner 和评测检出均固定 `4279b3887e0a38256eceb8908856b468d6cfacb8`。在干净候选执行 `node evals/runner/run.mjs --caseset v30 --only-bucket l1_script --label smoke-form-v30-l1`，批次 `smoke-form-v30-l1__2026-12-30T15-42-53-687Z__70765` [18/18 通过](evals/reports/smoke-form-v30-l1.md)（[JSON](evals/reports/smoke-form-v30-l1.json)）。`node test/replay.mjs` 回放通过 42 份，另 2 份历史异常按预期拒绝。
 - `node evals/runner/blind-benchmark.mjs` 使用同一套合成页面，`31fd55a` → `4279b38` 通过 6/18 → 18/18，含 #109、#110 原已通过的基础路径。[逐项结果与限制](evals/BLIND-BENCHMARK.md) · [原始计数](evals/experiments/blind-v1.json)。未将 #114 或 #115 计入这 18 项。
 - L1 和盲评脚本均运行于干净候选。预检记录 `loadedPluginMatchesRunner:false`，外部评测 profile 指向 `8deb562`。本轮未通过该 profile 运行真实模型。dsh 复测前须确认实际加载与指定候选一致。
 

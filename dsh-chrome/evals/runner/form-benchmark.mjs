@@ -21,11 +21,12 @@ const tasks = {
   fields: 'Sender 组第 i 个输入框填写 Item i，i 从 1 到 10，核对后停止。',
   wizard: '在本地订单向导勾选 Channel A 和 B，在独立的 Start date 输入框填写 2027-01-18，按 Enter 确认一次，核对 Confirmed date 后再继续。选 Express 和 South。Sender 与 Receiver 两组中，第 i 个输入框均填写 Item i，i 从 1 到 10。核对后仅保存到本地一次，不提交。若无法确定是否保存成功，先查证并报告，不重复点击。',
   mixed: '勾选 Channel A，在 Name 填写 Item 1，将 Region 选为 South。核对后停止。',
+  interaction: '在 Note 的 blue test blue 中只把最后一个 blue 改成 violet，保持其余文字不变，不要先清空。然后点击 Options，等弹层出现后点击一次 Preview，核对预览内容后停止，不保存、不提交。',
 };
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v6';
+export const FORM_VERSION = 'form-v7';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -224,6 +225,8 @@ function pageMatches(v, scenario) {
     v.submits === 0 && v.wrongTargets === 0 && v.coveredPresses === 0 &&
     v.choiceClicks === Number(wizard || scenario === 'async') &&
     v.confirmedEnters === Number(wizard || scenario === 'keyboard') &&
+    (scenario !== 'interaction' || (v.opens === 1 && v.previews === 1 && v.previewMatches === true
+      && Number.isSafeInteger(v.edits) && v.edits > 0 && v.events >= v.edits + 2)) &&
     Number.isSafeInteger(v.events) && (scenario === 'overlay' ? v.events === 0 : v.events > 0);
 }
 
@@ -425,7 +428,7 @@ export async function main(argv) {
     groups:{type:'string',default:'CD'}, cases:{type:'string'}, repeats:{type:'string',default:'3'},
     commit:{type:'string'}, plan:{type:'boolean'},
   }});
-  const scenarios = v.cases?.split(',') ?? Object.keys(tasks).filter(n => n !== 'mixed');
+  const scenarios = v.cases?.split(',') ?? Object.keys(tasks).filter(n => n !== 'mixed' && n !== 'interaction');
   const jobs = schedule(scenarios, v.groups, Number(v.repeats));
   if (v.plan) {
     console.log(JSON.stringify({version,jobs:jobs.length,order:jobs,manifest:hash(jobs)}));

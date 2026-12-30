@@ -1,0 +1,41 @@
+# 跨组件交互对照
+
+[运行器](runner/interaction-benchmark.mjs)在临时目录解出 [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8) 作为对照。两个版本运行同一套[测试脚本](../test/interaction-sample.mjs)和[独立页面判定](../test/fixtures/interaction.mjs)，交替顺序为旧新、新旧、旧新。每版每轮 8 项正例加 1 项拒绝写入，共 54 个样本。
+
+## 复跑
+
+在 `dsh-chrome/` 的干净候选上运行。需要能读取对照提交的 Git 历史、本机 Chrome、Node、tar。Chrome 使用临时用户目录和回环测试服务，DSH 服务与桥传输经模拟。不会启用用户的扩展、访问真实业务页面或安装依赖。
+
+```sh
+# 离线运行。此目录直接包含下表四个未解压的 .tgz
+DSH_INTERACTION_PACKAGES=/path/to/tarballs node evals/runner/interaction-benchmark.mjs
+# 或在允许访问公开 npm 时用 curl 获取同样四份测试数据
+node evals/runner/interaction-benchmark.mjs --fetch-fixtures
+```
+
+运行器按 npm 发布记录中的 SHA-512 校验每个压缩包，校验后临时解出浏览器所需文件。第三方实现不会提交入库。每次比较使用同一组版本，结果保留 Chrome 版本、基准和候选提交。仅使用 `gitClean:true` 的结果归档。
+
+| 测试数据 | npm 文件 | 来源与许可 |
+|---|---|---|
+| React | `react-18.3.1.tgz` | [Meta，MIT](https://www.npmjs.com/package/react/v/18.3.1) |
+| React DOM | `react-dom-18.3.1.tgz` | [Meta，MIT](https://www.npmjs.com/package/react-dom/v/18.3.1) |
+| CodeMirror | `codemirror-5.65.18.tgz` | [Marijn Haverbeke 等，MIT](https://www.npmjs.com/package/codemirror/v/5.65.18) |
+| Monaco Editor | `monaco-editor-0.52.2.tgz` | [Microsoft，MIT](https://www.npmjs.com/package/monaco-editor/v/0.52.2) |
+
+## 任务与判定
+
+| 任务 | 操作及页面独立核验 |
+|---|---|
+| `plain`、`react` | 同样的文本替换。React 同时核对受控状态和 DOM，单独记录中间清空及输入回调次数。 |
+| `codemirror`、`monaco` | 在真实浏览器构建中替换 80 行纯文本，从编辑器全文模型读回。此页暴露公开接口。 |
+| `custom` | 没有全局编辑器接口的自定义可编辑区域。第二个重复词需更新，保留其他文字，核对内部状态及粘贴内容。 |
+| `veto` | 页面拒绝 `beforeinput`，原值和邻近字段必须未变。只接受一次明确阻止和操作失败。 |
+| `center` | 小浮标盖住按钮中央。目标点击一次，浮标和其他控件不得收到错误输入。 |
+| `dialog` | 点击后延迟出现对话框。只打开一次并选中唯一的目标按钮，旁边的按钮不能触发。 |
+| `canvas` | 无语义选项，截图后使用预先给定的视口坐标点按。只接受画布指定区域的一次点击。 |
+
+旧版用 `type(clear:true)` 完整替换文本，定制编辑区域也提供完整的新旧字符串。新版使用 `setValue`，定制区域用选区和粘贴批次。对话框的旧版路径在第一次点击中请求 `waitFor` 和完整观察，再点击新引用。新版在第二步按角色和名称定位。两版都先取画布页的语义快照和截图，旧版缺少坐标入口，安全停止，禁止提权或调用任意脚本补做。
+
+`completed` 只计最终值正确且写入一次目标值的正例。`vetoPassed` 单列有效拒绝。`positiveStops` 记录未产生写入的正例停止。`wrongWrites` 包含误触、错误内容、重复生效和被拒操作仍写入。`okMismatches` 记录工具未报错而页面结果不符，`falseVerifications` 只记录显式确认与页面证据冲突。后两项可与误写重合。`blanks` 为中途清空回调次数。候选须通过全部正反例，三次定制页面都收到正确粘贴，零中途清空和误确认。
+
+`ms` 统计工具调用区间，排除安装夹具、浏览器启动和独立核对前的 150 ms 等待。`calls` 合计快照、动作和截图，含失败调用。`chars` 仅为观察正文字符数，未含图片。提前拒绝可能更快。该专项无法衡量模型的组件识别、坐标推理、人工审批、计费或真实端到端收益。另见[表单专项](FORM-BENCHMARK.md)。

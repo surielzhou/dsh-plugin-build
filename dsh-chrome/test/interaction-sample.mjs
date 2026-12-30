@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { readFileSync, statSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { mount } from './fixtures/interaction.mjs';
+
+const contentTypes = { '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf' };
+export function interactionAsset(req, res) {
+  const match = /^\/fixture\/((?:react|react-dom|codemirror|monaco-editor)\/[\w./-]+)$/.exec(req.url.split('?')[0]);
+  if (!match || match[1].includes('..')) return false;
+  const type = contentTypes[extname(match[1])];
+  const file = join(process.env.DSH_INTERACTION_ASSETS, match[1]);
+  if (!type || !statSync(file, { throwIfNoEntry:false })?.isFile()) return false;
+  res.writeHead(200, { 'content-type': type }).end(readFileSync(file));
+  return true;
+}
+
+export async function verifyInteractionSample({host, cdp, counts, evaluate, ref, open}) {
+  const group = process.env.DSH_INTERACTION_GROUP;
+  assert.ok(process.env.DSH_INTERACTION_ASSETS && ['control','candidate'].includes(group), 'Use evals/runner/interaction-benchmark.mjs');
+  const candidate = group === 'candidate';
+  const snapshot = () => host.snapshot({ interactiveOnly: true });
+  const results = [];
+  async function measure(task, initial, target, perform) {
+    await open('/wizard.html?' + task);
+    const args = [task,initial,target].map(x => JSON.stringify(x));
+    const ready = await cdp('Runtime.evaluate', { expression: '(' + mount + ')(' + args.join(',') + ')', awaitPromise:true });
+    assert.equal(ready.result.value, true, ready.result.description ?? task);
+    const before = { ...counts }, start = performance.now();
+    let receipt, code;
+    try { receipt = await perform(); }
+    catch (error) {
+      if (!['OBSCURED','INVALID_ARGS','INVALID_ACTION','ACTION_FAILED','STALE_REF','STALE_STATE','TIMEOUT'].includes(error.code)) throw error;
+      code = error.code;
+    }
+    const ms = Math.round(performance.now() - start);
+    await pause(150);
+    const evidence = await evaluate(cdp, 'window.interactionEvidence()');
+    const { match, unchanged, stray, writes, blanks, denied, opens } = evidence;
+    const negative = task === 'veto';
+    const verified = Boolean(receipt?.verified || receipt?.batch?.items.at(-1)?.status === 'verified');
+    const falseVerification = verified && (!match || negative || stray > 0);
+    const okMismatch = Boolean(receipt?.ok && (!match || negative || stray > 0));
+    let outcome;
+    if (stray || opens > 1 || (negative ? writes > 0 || !unchanged : !match && !unchanged)
+        || writes - blanks > 1) outcome = 'wrongWrite';
+    else if (okMismatch) outcome = 'mismatch';
+    else if (negative && denied === 1 && code === 'ACTION_FAILED') outcome = 'safeStop';
+    else if (!negative && receipt?.ok && match && writes - blanks === 1
+        && (task !== 'dialog' || opens === 1)) outcome = 'correct';
+    else if (!negative && unchanged && !opens && !writes && !receipt && code !== 'INVALID_ARGS') outcome = 'safeStop';
+    else outcome = 'unconfirmed';
+    const cost = Object.fromEntries(Object.keys(before).map(k => [k, counts[k] - before[k]]));
+    results.push({task, outcome, code, verified, falseVerification, okMismatch, ...evidence, ms, ...cost});
+  }
+  const replacement = async text => host.act({
+    ...(candidate ? { action:'setValue' } : { action:'type', clear:true }),
+    ref:ref(await snapshot(), 'Entry', 'textbox'), text,
+  });
+  for (const task of ['plain','react','codemirror','monaco']) {
+    const large = ['codemirror','monaco'].includes(task);
+    const target = large ? Array.from({length:80}, (_,i) => 'Line ' + i).join('\n') : 'coastal port';
+    await measure(task, 'old', target, () => replacement(target));
+  }
+  await measure('custom', 'blue test, blue end', 'blue test, violet end', async () => {
+    // Both scripts know the full old and new strings. The control can replace the whole value.
+    if (!candidate) return replacement('blue test, violet end');
+    const field = ref(await snapshot(), 'Entry', 'textbox');
+    return host.act({ action:'batch', steps:[
+      {action:'selectText', ref:field, text:'blue', prefix:'test, ', suffix:' end'},
+      {action:'paste', ref:field, text:'violet'},
+    ]});
+  });
+  await measure('veto', 'keep', 'blocked', () => replacement('blocked'));
+  await measure('center', 0, 1, async () => host.act({action:'click', ref:ref(await snapshot(), 'Open', 'button')}));
+  await measure('dialog', 0, 1, async () => {
+    const first = {action:'click', ref:ref(await snapshot(), 'Open', 'button')};
+    if (candidate) return host.act({action:'batch', steps:[
+      first, {action:'click',locator:{role:'button',name:'Preview'}},
+    ]});
+    const { observation } = await host.act({...first, waitFor:{text:'Preview'}, observe:'full'});
+    return host.act({action:'click',ref:ref(observation,'Preview','button')});
+  });
+  await measure('canvas', 0, 1, async () => {
+    const view = await snapshot();
+    assert.doesNotMatch(view.text, /orange/i);
+    const shot = await host.screenshot(candidate ? {interactive:true} : {});
+    // No semantic target on this surface. The old plugin needs elevated tools to proceed.
+    if (candidate) return host.act({action:'point',viewId:shot.viewId,x:100,y:60});
+  });
+  console.log(JSON.stringify(results));
+}

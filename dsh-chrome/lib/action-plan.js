@@ -6,14 +6,26 @@ const keys = {
   navigate: ['url'], back: [], forward: [], reload: [],
   click: ['ref', 'button', 'clickCount', 'modifiers', 'waitFor'],
   type: ['ref', 'text', 'clear', 'pressEnter', 'waitFor'],
+  focus: ['ref'], setValue: ['ref', 'text', 'waitFor'], paste: ['ref', 'text', 'expectedSelection', 'waitFor'],
+  selectText: ['ref', 'text', 'prefix', 'suffix', 'selectionType'],
   select: ['ref', 'values', 'waitFor'], choose: ['ref', 'option', 'waitFor'],
   fill: ['fields', 'waitFor'], check: ['ref', 'checked'],
   scroll: ['ref', 'deltaX', 'deltaY'], key: ['ref', 'key', 'modifiers', 'waitFor'], wait: ['ms', 'for'],
 };
 const maxSteps = 12;
+const checks = ['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio'];
+const clicks = ['button','tab','menuitem','option','treeitem'];
 
 export function planSchema(singleProperties) {
   const properties = { action: { type: 'string', required: true, enum: Object.keys(keys) } };
+  properties.locator = {
+    type: 'object', additionalProperties: false,
+    description: 'Later click/check only. Instead of ref, target one newly appearing AX role and exact name after an earlier action. Stop if a decision is needed.',
+    properties: {
+      role: {type: 'string', required: true, enum: [...clicks,...checks]},
+      name: {type: 'string', required: true},
+    },
+  };
   for (const key of new Set(Object.values(keys).flat())) {
     if (key === 'checked') properties.checked = { type: 'boolean' };
     else {
@@ -28,7 +40,7 @@ export function planSchema(singleProperties) {
   };
 }
 
-// Validate the entire plan before any step runs. The Host binds these refs together.
+// All explicit refs must be live on the same page before the plan starts.
 export function validatePlan(steps) {
   if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps) {
     throw new ChromeBridgeError('INVALID_ARGS', `No write sent. Provide 1–${maxSteps} batch steps.`);
@@ -40,10 +52,20 @@ export function validatePlan(steps) {
     };
     if (!step || typeof step !== 'object' || ![null, Object.prototype].includes(Object.getPrototypeOf(step)) || !Object.hasOwn(step, 'action')
       || typeof step.action !== 'string' || !Object.hasOwn(keys, step.action)) reject('Expected a single action.');
-    const { action, ref, modifiers } = step;
-    if (Object.keys(step).some(k => k !== 'action' && !keys[action].includes(k))) reject('Unexpected action parameter.');
+    const { action, ref, locator, modifiers } = step;
+    if (Object.keys(step).some(k => k !== 'action' && k !== 'locator' && !keys[action].includes(k))) reject('Unexpected action parameter.');
     validateFormArgs(step);
-    if (keys[action].includes('ref') && (action !== 'scroll' || ref !== undefined)) {
+    if (Object.hasOwn(step,'locator')) {
+      const roles = action === 'click' ? clicks : action === 'check' ? checks : [];
+      if (!refs.length || Object.hasOwn(step,'ref') || !locator || typeof locator !== 'object'
+        || ![null,Object.prototype].includes(Object.getPrototypeOf(locator))
+        || Object.keys(locator).some(key => !['role','name'].includes(key))
+        || !roles.includes(locator.role) || typeof locator.name !== 'string' || !locator.name.trim()
+        || locator.name.length > 256 || locator.name !== locator.name.trim()
+        || (step.button ?? 'left') !== 'left' || (step.clickCount ?? 1) !== 1 || modifiers !== undefined) {
+        reject('Use only a later click or check with a unique newly visible role and exact name.');
+      }
+    } else if (keys[action].includes('ref') && (action !== 'scroll' || ref !== undefined)) {
       if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) reject('Expected a current snapshot ref.');
       refs.push(ref);
     }

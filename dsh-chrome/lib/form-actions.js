@@ -12,9 +12,31 @@ function checkKeys(value, allowed, label) {
   }
 }
 
-export function validateFormArgs({ action, waitFor, pressEnter, option, fields, text, ref }) {
+export function validateFormArgs(args) {
+  const { action, waitFor, pressEnter, option, fields, text, ref, prefix, suffix, selectionType } = args;
+  if (args.expectedSelection !== undefined && (action !== 'paste' ||
+    typeof args.expectedSelection !== 'string' || args.expectedSelection.length > 2048)) {
+    invalid('Only paste accepts expectedSelection, at most 2048 characters.');
+  }
+  if (['focus', 'setValue', 'selectText', 'paste'].includes(action)) {
+    const allowed = ['action', 'ref', 'tabId', 'observe'];
+    if (action !== 'focus') {
+      allowed.push('text');
+      if (typeof text !== 'string' || (action !== 'setValue' && !text.length)) invalid('Supply text for this editing action.');
+    }
+    if (action === 'paste' || action === 'setValue') allowed.push('waitFor');
+    if (action === 'paste') allowed.push('expectedSelection');
+    if (action === 'selectText') {
+      allowed.push('prefix', 'suffix', 'selectionType');
+      if ([prefix, suffix].some(s => s !== undefined && (typeof s !== 'string' || s.length > 2048))
+        || (selectionType !== undefined && !['select', 'before', 'after'].includes(selectionType))) invalid('Invalid selection context or mode.');
+    }
+    checkKeys(args, allowed, action);
+  } else if (prefix !== undefined || suffix !== undefined || selectionType !== undefined) {
+    invalid('Selection parameters require selectText.');
+  }
   if (waitFor !== undefined) {
-    if (!['click', 'type', 'key', 'select', 'choose', 'fill'].includes(action)) invalid('This action does not support waitFor.');
+    if (!['click', 'type', 'setValue', 'paste', 'key', 'select', 'choose', 'fill'].includes(action)) invalid('This action does not support waitFor.');
     checkKeys(waitFor, ['text', 'selector', 'quiet', 'timeoutMs'], 'waitFor');
     if (['text', 'selector', 'quiet'].filter(k => waitFor[k] !== undefined).length !== 1) {
       invalid('waitFor requires exactly one of text, selector or quiet.');
@@ -168,10 +190,10 @@ export async function waitForCondition({ call, currentPage, before, waitFor, dea
 }
 
 // Called on the actual resolved DOM node before hover and before every press.
-export function hitTest(x, y) {
+export function hitTest(x, y, findVisiblePoint = false) {
   const target = this.nodeType === 3 ? this.parentElement : this;
   if (!target?.isConnected || target.ownerDocument !== document || window !== window.top) return { stale: true };
-  if (target.matches(':disabled,[aria-disabled="true"]')) return { disabled: true };
+  if (target.closest(':disabled,[aria-disabled="true"],[inert],[hidden],[aria-hidden=true]')) return { disabled: true };
   let hit = document.elementFromPoint(x, y);
   while (hit?.shadowRoot?.elementFromPoint) {
     const child = hit.shadowRoot.elementFromPoint(x, y);
@@ -198,6 +220,21 @@ export function hitTest(x, y) {
       && !node.matches('[aria-controls],[aria-owns],[form]')
       && target.querySelectorAll('input:not([type=hidden]),textarea,[contenteditable]:not([contenteditable=false])').length === 1) continue;
     if (node.matches(independent) || (node.localName === 'label' && node.control)) break;
+  }
+  // A badge can cover the centre without covering the whole control.
+  // Never move to another point after hover or bypass a nested control.
+  if (findVisiblePoint && !target.contains(hit) && !hit?.closest(independent + ',iframe,[aria-modal=true],dialog')
+      && !document.querySelector('dialog[open],[aria-modal=true]')) {
+    const rect = target.getBoundingClientRect();
+    const left = Math.max(rect.left, 0), top = Math.max(rect.top, 0);
+    const w = Math.min(innerWidth, rect.right) - left, h = Math.min(innerHeight, rect.bottom) - top;
+    if (w >= 6 && h >= 6) {
+      for (const [u,v] of [[.25,.5],[.75,.5],[.5,.25],[.5,.75],[.25,.25],[.75,.75],[.75,.25],[.25,.75]]) {
+        const point = { x: left + u*w, y: top + v*h };
+        const candidate = hitTest.call(this, point.x, point.y);
+        if (candidate.ok) return { ...candidate, point };
+      }
+    }
   }
   return { role };
 }

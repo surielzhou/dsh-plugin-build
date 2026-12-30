@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) [`4279b38`](https://github.com/surielzhou/dsh-plugin-build/commit/4279b3887e0a38256eceb8908856b468d6cfacb8) 完成[盲评](dsh-chrome/evals/BLIND-BENCHMARK.md) #108–#113 和 #115 插件改动，[L1 18/18](dsh-chrome/evals/reports/smoke-form-v30-l1.md)。已复核[通用交互边界](dsh-chrome/docs/research/chrome-interaction-review.md#通用交互与组件边界)，待 DSH 核验 #114、#115 及同版本复测 | 2026-12-30 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 新增[通用编辑、动态定位与绘图区操作](dsh-chrome/README.md#通用交互)，待 DSH 同版本复测与 Gemini 评审 | 2026-12-31 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -20,9 +20,9 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
-- **当前进度**　[上轮真实评测](dsh-chrome/evals/experiments/form-v3/README.md)全量双勾选采用 2/3，未通过每次两轮门槛。[本轮隔离对照](dsh-chrome/evals/BLIND-BENCHMARK.md)六项各三次，6/18 → 18/18，未测真实审批与模型成本。
+- **当前进度**　[上轮真实评测](dsh-chrome/evals/experiments/form-v3/README.md)全量双勾选采用 2/3，未通过每次两轮门槛。新增[跨组件隔离对照](dsh-chrome/evals/INTERACTION-BENCHMARK.md)，覆盖真实编辑器、未适配的自定义编辑区、延迟控件与画布。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　dsh 在[唯一候选](dsh-chrome/STATUS.md#verification)核对插件和工具清单，执行 [v30](dsh-chrome/evals/casesets/v30.json)、baseline-v31、[form-v6](dsh-chrome/evals/FORM-BENCHMARK.md) 全量与 mixed。Gemini 复核执行边界、审批和实际对照。
+- **下一步**　dsh 在[唯一候选](dsh-chrome/STATUS.md#verification)核对实际插件和工具清单，执行 [v31](dsh-chrome/evals/casesets/v31.json)、baseline-v32、[form-v7](dsh-chrome/evals/FORM-BENCHMARK.md) 全量与 mixed、interaction。Gemini 复核执行边界、审批和实际对照。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team

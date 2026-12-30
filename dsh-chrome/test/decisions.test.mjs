@@ -138,6 +138,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   const s = summarizeDecisions(events);
   assert.deepEqual(s.gaps,[]);
   assert.deepEqual(s.signals,{ chooseSucceeded:1,chooseFailed:1,chooseUnknown:0,
+    autoObserved:0, textVerified:0, dynamicAttempted:0, dynamicCompleted:0, visualDispatched:0,
     selectSucceeded:1,selectFailed:0,selectUnknown:1,obscured:1,editorVerified:1,navigated:1,
     evalCalls:0,evalWithSummary:0,evalSummaryRate:null });
   assert.deepEqual([s.waits.planFixed,s.waits.planFixedRequestedMs,s.waits.planCondition,s.waits.planEmbedded],
@@ -387,5 +388,30 @@ for (const actionClass of ['act.back','act.forward','act.click','act.batch']) {
     [[m, a, { ...r, seq: 0 }], 'invalid_result_order'],
     [[m, call(2, 'a', {}, 'other_tool')], 'mismatched_tool'],
   ]) assert.ok(summarizeDecisions(rows).gaps.includes(gap), gap);
+}
+// Automatic observation has its own evidence. A bare success can never
+// substitute for text readback or confirmation of a visual outcome.
+{
+  const a = call(2,'a',{action:'setValue',text:'private'});
+  const b = call(3,'b',{action:'batch',observe:'none',steps:[
+    {action:'selectText',text:'private',ref:'e1'},{action:'paste',text:'private',ref:'e1'},
+    {action:'click',locator:{role:'button',name:'private'}},
+  ]});
+  const c = call(4,'c',{action:'drag',viewId:'private',x:2,y:3});
+  const r = result(5,'a',{text:'AX',meta:{autoObserved:true,verified:true,editorVerified:true,
+    observation:{characters:2,reads:{full:1,partial:0,text:0}}}});
+  const batch = {items:['verified','verified','completed'].map(status=>({status,dispatched:true}))};
+  const data = [message(1,a,b,c),a,b,c,r,result(6,'b',{meta:{batch}}),result(7,'c')];
+  const s = summarizeDecisions(data);
+  assert.deepEqual(s.gaps,[]);
+  assert.equal(s.actions.drag,1);
+  assert.equal(s.batchSteps.paste,1);
+  assert.equal(s.batchSteps.selectText,1);
+  for (const key of ['autoObserved','textVerified','editorVerified','dynamicAttempted','dynamicCompleted','visualDispatched']) {
+    assert.equal(s.signals[key],1,key);
+  }
+  assert.doesNotMatch(JSON.stringify(s),/private/);
+  delete r.data.meta.autoObserved;
+  assert.ok(summarizeDecisions(data).gaps.includes('mismatched_observation'));
 }
 console.log('DECISIONS_OK');
