@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { summarizeDecisions } from '../evals/runner/decisions.mjs';
+import { isPreflightDenial, summarizeDecisions } from '../evals/runner/decisions.mjs';
 import { compare } from '../evals/runner/form-report.mjs';
 import { overlayFor, schedule } from '../evals/runner/form-benchmark.mjs';
 import { sha256Hex } from '../evals/runner/util.mjs';
@@ -77,7 +77,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
     message(1, a), a, result(3, 'a', { text: 'AX', meta: { characters: 2, continued: true, truncated: true,
       reads: { full: 0, partial: 0, text: 0 } } }),
     message(4, b), b, result(6, 'b', { text: 'private page title\nDiff!', meta: { observation: {
-      characters: 5, reads: { full: 1, partial: 1, text: 0 },
+      characters: 5, reads: { full: 1, partial: 1, partialTimeout: 'Accessibility.queryAXTree', text: 0 },
     } } }),
     message(7, c, d), c, d, result(10, 'd'), result(11, 'c', { code: 'TIMEOUT' }),
     message(12, e), e, result(14, 'e'), message(15, f), f, result(17, 'f'),
@@ -86,7 +86,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.deepEqual(s.gaps, []);
   assert.deepEqual(s.observe, { none: 2, diff: 1, full: 0, other: 0 });
   assert.deepEqual(s.observations, { explicit: 1, embedded: 1, explicitChars: 2, embeddedChars: 5,
-    continued: 1, truncated: 1, retruncated: 1, full: 1, partial: 1, text: 0 });
+    continued: 1, truncated: 1, retruncated: 1, full: 1, partial: 1, partialTimeouts: 1, text: 0 });
   assert.deepEqual(s.waits, { explicit: 2, embedded: 1, explicitMs: 300, embeddedMs: 100,
     fixed: 1, condition: 1, fixedMs: 300, conditionMs: 100, fixedRequestedMs: 10,
     timeouts: 1, fixedTimeouts: 1, conditionTimeouts: 0, embeddedTimeouts: 0 });
@@ -95,6 +95,8 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
     stateMs: 100, layoutMs: 0, otherMs: 0, unclassifiedMs: 100 });
   assert.equal(s.stepToReplyMs, null);
   assert.doesNotMatch(JSON.stringify(s), /private/);
+  events[5].data.meta.observation.reads.partialTimeout = 'private';
+  assert.deepEqual(summarizeDecisions(events).gaps, ['invalid_observation']);
   events[2].data.meta.characters = 100;
   events[5].data.meta.observation.characters = 3;
   const bad = summarizeDecisions(events);
@@ -140,6 +142,29 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.deepEqual(summarize([verified, skipped]).gaps, ['inconsistent_batch_success']);
 }
 
+// History and links can fail on the source, or when authorizing a new site.
+for (const actionClass of ['act.back','act.forward','act.click','act.batch']) {
+  const source = 'https://example.org', destination = 'https://other.example.org';
+  const allow = {tool:'chrome_act', actionClass, decision:'allow', origin:source, tabId:0, connectionEpoch:0};
+  const denied = (code, origin, row=allow) => isPreflightDenial(
+    [row,{...row,decision:'deny',reasonCode:code,origin}],code,'chrome_act',actionClass);
+  const local = actionClass === 'act.back' || actionClass === 'act.forward' ? 'INVALID_ACTION' : 'STALE_REF';
+  assert.ok(denied(local,source));
+  for (const code of ['SITE_NOT_AUTHORIZED','POLICY_BLOCKED','CANCELLED']) {
+    assert.equal(denied(code,destination),actionClass !== 'act.batch');
+  }
+  assert.ok(!denied(local,destination));
+  for (const invalid of [undefined,null,'file://','https://example.org/path']) {
+    assert.ok(!denied('SITE_NOT_AUTHORIZED',invalid));
+    assert.ok(!denied('SITE_NOT_AUTHORIZED',destination,{...allow,origin:invalid}));
+  }
+  for (const key of ['tabId','connectionEpoch']) {
+    for (const value of [undefined,null,'0',-1,0.5,Number.MAX_SAFE_INTEGER+1]) {
+      assert.ok(!denied(local,source,{...allow,[key]:value}));
+    }
+  }
+}
+
 // A preflight deny is affirmative evidence. Without it, losing a receipt
 // after dispatch must never be converted to an unattempted batch.
 {
@@ -147,9 +172,10 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   const b = call(5, 'b', { action: 'click' });
   for (const code of ['INVALID_ARGS','STALE_REF','SITE_NOT_AUTHORIZED']) {
     const events = [{type:'session',id:'root'}, message(1,a), a, result(3,'a',{code}), message(4,b), b, result(6,'b')];
-    const deny = {sessionId:'root',callId:'a',tool:'chrome_act',actionClass:'act.batch',decision:'deny',reasonCode:code};
+    const allow = {sessionId:'root',callId:'a',tool:'chrome_act',actionClass:'act.batch',decision:'allow',
+      tabId:1,connectionEpoch:0,origin:'https://example.org'};
+    const deny = {...allow,decision:'deny',reasonCode:code};
     events[3].data.error.name='ChromePolicy';
-    const allow = {sessionId:'root',callId:'a',tool:'chrome_act',actionClass:'act.batch',decision:'allow'};
     const s = summarizeDecisions(events, {audit:[deny]});
     assert.deepEqual(s.gaps,[]);
     assert.equal(s.chromeErrors,1);
@@ -221,6 +247,14 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.equal(failed.groups.A.timedOut,1);
   assert.equal(failed.groups.A.whole.chromeCalls,15);
   assert.equal(failed.groups.A.whole.stepToReplyMs,null);
+
+  const slow = {...results[0],scenario:'wizard',e2eMs:241000,whole:{...whole,chromeMs:240500},ok:false,outcome:'fail'};
+  const {groupTotals} = compare({results:[...results,slow]});
+  assert.deepEqual(groupTotals.A,{runs:4,e2eMs:244000,tokens:200,chromeCalls:20,chromeTimeouts:8,
+    chromeMs:242000,stepToReplyMs:500,slowest:{scenario:'wizard',repeat:1,e2eMs:241000}});
+  assert.equal(groupTotals.B.e2eMs,3000);
+  const missing = compare({results:[...results,{...slow,e2eMs:null,tokens:null}]}).groupTotals.A;
+  assert.deepEqual([missing.e2eMs,missing.tokens,missing.slowest],[null,null,null]);
 }
 
 {

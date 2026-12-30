@@ -1,6 +1,8 @@
 // Supplementary benchmark v1. Keep old formal runs and their replay format intact.
 // Input is one root session. Return counts only, never model text, page content,
 // raw tool arguments, identifiers, error messages, or arbitrary event labels.
+import { siteOriginOf } from '../../lib/sites.js';
+
 const TOOLS = new Set(['chrome_tabs', 'chrome_snapshot', 'chrome_screenshot', 'chrome_act',
   'chrome_upload', 'chrome_history', 'chrome_download', 'chrome_eval', 'chrome_cdp']);
 const ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select',
@@ -47,33 +49,44 @@ function addObservation(stats, kind, obs, message, gaps) {
     .map(block => block.text).join('\n');
   const n = obs?.characters;
   const counters = ['full', 'partial', 'text'];
+  const timeout = obs?.reads?.partialTimeout;
   if (!isCount(n) || n > body.length || (kind === 'explicit' && n !== body.length)
       || (n < body.length && body.at(-n - 1) !== '\n')
-      || counters.some(key => !isCount(obs?.reads?.[key]))) {
+      || counters.some(key => !isCount(obs?.reads?.[key]))
+      || (timeout !== undefined && (kind !== 'embedded' || obs.reads.partial !== 1 || obs.reads.full !== 1
+        || !['Accessibility.queryAXTree','Accessibility.getPartialAXTree'].includes(timeout)))) {
     gaps.add('invalid_observation');
     return;
   }
   stats[kind]++;
   stats[kind + 'Chars'] += n;
   for (const key of counters) stats[key] += obs.reads[key];
+  if (timeout) stats.partialTimeouts++;
   if (obs.continued) stats.continued++;
   if (obs.truncated) stats.truncated++;
   if (obs.continued && obs.truncated) stats.retruncated++;
 }
 
-// A site grant can precede the document check. Only a matching terminal
-// deny (optionally preceded by that allow) proves a pre-execution refusal.
+// A site grant can precede a document check or history lookup. Only links
+// and history can then ask authorizeOrigin about a different destination.
+const checksDestination = new Set(['act.click','act.back','act.forward']);
+const checksAfterGrant = new Set([...checksDestination,'act.type','act.select','act.choose','act.fill','act.batch','act.scroll']);
+const isSite = value => typeof value === 'string' && siteOriginOf(value) === value;
+
 export function isPreflightDenial(entries, code, tool, kind) {
   const deny = entries?.at(-1);
   if (!isId(code) || deny?.decision !== 'deny' || deny.reasonCode !== code ||
       deny.tool !== tool || deny.actionClass !== kind || deny.batch) return false;
   if (entries.length === 1) return true;
   const before = entries[0];
-  return entries.length === 2 && tool === 'chrome_act' &&
-    ['act.click','act.type','act.select','act.choose','act.fill','act.batch','act.scroll'].includes(kind) &&
-    before.decision === 'allow' && !before.reasonCode && !before.batch &&
-    before.tool === tool && before.actionClass === kind && before.tabId === deny.tabId &&
-    before.connectionEpoch === deny.connectionEpoch && (before.origin === deny.origin || kind === 'act.click');
+  if (entries.length !== 2 || tool !== 'chrome_act' || !checksAfterGrant.has(kind) ||
+      before?.decision !== 'allow' || before.reasonCode || before.batch ||
+      before.tool !== tool || before.actionClass !== kind ||
+      !isCount(before.tabId) || before.tabId !== deny.tabId ||
+      !isCount(before.connectionEpoch) || before.connectionEpoch !== deny.connectionEpoch ||
+      !isSite(before.origin) || !isSite(deny.origin)) return false;
+  return before.origin === deny.origin || (checksDestination.has(kind) &&
+    ['SITE_NOT_AUTHORIZED','POLICY_BLOCKED','CANCELLED'].includes(code));
 }
 
 export function isBatchPreflight(entries, code) {
@@ -131,7 +144,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       fixed: 0, condition: 0, fixedMs: 0, conditionMs: 0, fixedRequestedMs: 0,
       timeouts: 0, fixedTimeouts: 0, conditionTimeouts: 0, embeddedTimeouts: 0 },
     observations: { explicit: 0, embedded: 0, explicitChars: 0, embeddedChars: 0,
-      continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, text: 0 },
+      continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, partialTimeouts: 0, text: 0 },
     batch: { calls: 0, preflightRejected: 0, planned: 0, dispatched: 0, verified: 0, skipped: 0, failed: 0,
       unknown: 0, unattempted: 0, interrupted: 0, replanned: 0 },
   };

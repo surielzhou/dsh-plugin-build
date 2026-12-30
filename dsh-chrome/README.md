@@ -68,11 +68,15 @@
 - `fill` 限同一表单 1–10 个普通文本字段，默认替换，`clear:false` 追加。中断时区分已完成、已派发但失败、未尝试的字段，不自动回滚。`pressEnter`、`choose` 和 `fill` 可能触发页面脚本保存、提交或跳转。写后等待或观察失败时先读回实际结果，避免重复写入。
 - `text` 续读仅覆盖已缓存的前缀，达到上限无法继续读取剩余文本。查找控件可改用 `chrome_snapshot({"mode":"ax","interactiveOnly":true})`。
 
+在同一文档中，`observe:diff` 保留前次控件过滤条件，指定过 `within` 时直接按原容器过滤全树。其余局部 AX 读取最多等 1.5 秒。超时后重新校验当前文档和站点授权，仍有效时按原范围改读一次全树。差异观察的全树或文本读取每次最多 5 秒，均受已有更短超时限制。写入不会重发。若最终观察失败，先用 `chrome_snapshot` 确认页面和已写入项。
+
 [本地四步向导验证和复测清单](evals/FORM-E2E.md)区分隔离浏览器对照与正式 Agent 评测。
 
 ### 试验开关与停用
 
 `experimentalBatch` 默认关闭。仅在候选评测配置显式开启时，`chrome_act` 的动作说明才会提示双勾选并接受下例。必须已有持续站点授权，使用同一快照内、同一分组的两个不同原生复选框。仅有一次性许可时请继续单步操作。
+
+开启试验后，未截断的显式 AX 快照可提示同组两项的引用，包括 `interactiveOnly`。提示仅依据可访问性树，不能证明原生控件类型或代替用户指定目标。执行前仍校验分组、类型、身份、可用状态和权限。
 
 ```json
 {"action":"batch","targets":[{"ref":"e12","checked":true},{"ref":"e13","checked":true}],"observe":"diff"}
@@ -145,9 +149,9 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 
 [表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。[第二轮真实 C/D](evals/experiments/form-v2/README.md) 36/36 通过。双勾选为 3、4、3 轮，未达到每次至多两轮的要求。
 
-#98 真实 Agent 复测统一使用 [`73fe786`](https://github.com/surielzhou/dsh-plugin-build/commit/73fe7869022dec6fec2d2a397dca80a2b9ec8976) 的 [form-v3](evals/FORM-BENCHMARK.md) C/D 和清单 v27，先检查实际加载位置及首轮工具数。见[最新验证记录](STATUS.md#verification)。
+[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。下一轮 [form-v4](evals/FORM-BENCHMARK.md) C/D 和清单 v28 统一使用同一候选，先检查实际加载位置及首轮工具数。见[最新验证记录](STATUS.md#verification)。
 
-[评测入口](evals/README.md)提供当前 v27 清单的校验、[L1 批量运行](evals/reports/smoke-form-v27-l1.md)、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v28 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

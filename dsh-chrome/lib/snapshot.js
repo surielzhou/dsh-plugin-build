@@ -97,10 +97,11 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId }) {
         ordered.push(item);
       }
       const ids = node.childIds ?? [];
-      const ancestor = !node.ignored && GROUP_ROLES.has(role) && node.backendDOMNodeId != null
-        ? node.backendDOMNodeId : item.groupId;
+      const group = !node.ignored && GROUP_ROLES.has(role) && node.backendDOMNodeId != null;
+      const ancestor = group ? node.backendDOMNodeId : item.groupId;
+      const groupRole = group ? role : item.groupRole;
       for (let i = ids.length - 1; i >= 0; i--) {
-        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor });
+        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor, groupRole });
       }
     }
   }
@@ -110,7 +111,7 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId }) {
   return ordered;
 }
 
-function project({ node, parent, depth, groupId }, interactiveOnly, collapsed) {
+function project({ node, parent, depth, groupId, groupRole }, interactiveOnly, collapsed, batch) {
   const role = truncate(clean(node.role?.value), 40);
   const name = clean(node.name?.value);
   if (role === 'InlineTextBox' || ((role === 'StaticText' || role === 'statictext')
@@ -126,13 +127,18 @@ function project({ node, parent, depth, groupId }, interactiveOnly, collapsed) {
     || props.get('type') === 'password' || props.get('inputType') === 'password'
     || props.get('protected') === true || props.get('password') === true;
   const checked = role === 'checkbox' ? props.get('checked') : undefined;
+  const known = [true, false, 'true', 'false'].includes(checked);
   const value = password ? '' : clean(props.get('valuetext')) || clean(node.value?.value);
   if (!interactive && !name && !INTERESTING_ROLES.has(role) && !CONTEXT.has(role) && (role || !value)) return;
   return {
     nodeId: node.nodeId, backendDOMNodeId: node.backendDOMNodeId, depth: Math.min(depth, 8),
     ...(groupId != null && groupId !== node.backendDOMNodeId && { groupId }),
     role: role || 'node', name: truncate(name, 200), value: truncate(value, 160),
-    ...([true, false, 'true', 'false'].includes(checked) && { checked: checked === true || checked === 'true' }),
+    ...(known && { checked: checked === true || checked === 'true' }),
+    ...(batch && known && node.backendDOMNodeId != null
+      && ['form', 'region'].includes(groupRole)
+      && !['disabled', 'readonly'].some(key => [true, 'true'].includes(props.get(key)))
+      && { batchCandidate: true }),
     states: collapsed ? '[children omitted; use within]' : markers(role, props),
     interactive, focused: interactive && props.get('focused') === true,
   };
@@ -183,7 +189,7 @@ function difference(rows, previous, anchor, fullNodes) {
 }
 
 /** Prepare a bounded projection independent of the source tree and live refs. */
-export function prepareAx(input, { within = null, previous, diff = false, anchor, partial = false, groupId,
+export function prepareAx(input, { within = null, previous, diff = false, anchor, partial = false, groupId, batch = false,
   interactiveOnly = diff && !!previous?.scope.interactiveOnly } = {}) {
   const nodes = Array.isArray(input) ? input : [];
   const scope = { within, interactiveOnly };
@@ -206,7 +212,7 @@ export function prepareAx(input, { within = null, previous, diff = false, anchor
   for (const item of ordered) {
     const collapsed = collapseShell && item.rank === PRIORITY.shell;
     if (collapsed && !SHELL.has(item.node.role?.value)) continue;
-    const row = project(item, interactiveOnly, collapsed);
+    const row = project(item, interactiveOnly, collapsed, batch);
     if (row && !append(row)) break;
   }
   const compatible = diff && previous?.scope.within === within && previous.scope.interactiveOnly === interactiveOnly;
@@ -245,6 +251,7 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
   const refs = new Map();
   const delivered = [];
   const lines = [];
+  const candidates = [];
   const textMode = view.mode === 'text';
   const count = textMode ? view.text.length : view.rows.length;
   let end = offset;
@@ -266,6 +273,7 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
       lines.push(line);
       chars += line.length + 1;
       if (row.removed) continue;
+      if (row.batchCandidate) candidates.push({ ref, row });
       const { role, name, nodeId, backendDOMNodeId, groupId } = row;
       refs.set(ref, { ref, role, name, nodeId, backendDOMNodeId, ...(groupId != null && { groupId }),
         ...(typeof row.checked === 'boolean' && { checked: row.checked }) });
@@ -292,6 +300,13 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
       : '[snapshot truncated: cache limit. Request a narrower AX scope with within or interactiveOnly.]');
   }
   const truncated = !!truncatedBy;
+  if (!offset && !truncated && candidates.length === 2) {
+    const [a, b] = candidates;
+    if (a.row.groupId != null && a.row.groupId === b.row.groupId && a.row.backendDOMNodeId !== b.row.backendDOMNodeId) {
+      const hint = `[Same AX group: ${a.ref}, ${b.ref}. If both goals are known for native checkboxes in one form or labeled section, use one chrome_act batch with targets (ref, desired checked) and observe:diff.]`;
+      if (lines.join('\n').length + 1 + hint.length <= maxChars) lines.push(hint);
+    }
+  }
   return {
     text: lines.join('\n'), refs, truncated, truncatedBy, elementCount: refs.size, cursor: nextCursor, nextOffset,
     diff: !!view.diff,

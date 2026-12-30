@@ -4,6 +4,8 @@
 
 ## Baseline 状态
 
+- [#98 第三轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203) 在 `73fe786` 上使用清单 v27 通过 [baseline-v28](reports/baseline-v28.md)（[JSON](reports/baseline-v28.json)）63/63。45 个会话、168 条断言，无缺证或权限违规。正向 21/21，2,651,943 tokens，每次成功 6.33 次调用，E2E p50 6,822 ms、p95 17,602 ms。另见[专项慢调用](experiments/form-v3/README.md)。
+
 - [#98 第二轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8205461409) 在 `38d6af5` 上使用清单 v26 通过 [baseline-v27](reports/baseline-v27.md)（[JSON](reports/baseline-v27.json)）63/63。45 个 Agent 会话、168 条断言，无数据缺口或权限硬门槛违规。正向 21/21，3,663,809 tokens，每次成功 6.29 次 Chrome 调用，E2E p50 6,749 ms、p95 17,762 ms。对照详见[评测环境差异](experiments/form-v2/README.md)。
 - [#98 实测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8193111339) 在 `11ed235` 用清单 v25 通过 [baseline-v26](reports/baseline-v26.md)（[JSON](reports/baseline-v26.json)）63/63。正向 21/21，2,512,340 tokens，每次成功 6.00 次 Chrome 调用。独立的[表单专项](experiments/form-v1/README.md)未过。
 - [#42 第十七轮](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8191905674) 在 `345eebd` 用清单 v21 通过 [baseline-v22](reports/baseline-v22.md)（[JSON](reports/baseline-v22.json)）58/58。正向 21/21，3,254,948 tokens，每次成功 7.62 次调用。两批各 45 个 Agent 会话、168 条断言，全过。清单和工具定义不同，不能用于正式收益归因。
@@ -11,8 +13,8 @@
 - [dsh 第十五轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8158632830) 在 `92f6697` 以清单 v19 通过 [baseline-v20](reports/baseline-v20.md)（[JSON](reports/baseline-v20.json)）55/55。无基础设施错误、数据缺口或权限违规。42 个 Agent 会话没有成功续读。example-domain r2 的认领输出被 DSH 拒绝，模型另建标签后完成任务，原判分保留。
 - [dsh 第十四轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8157732787) 在 `c2b07a6` 上以清单 v18 完成 [baseline-v19](reports/baseline-v19.md)（[JSON](reports/baseline-v19.json)）。53/55，未接受。GitHub 仓库页 r1、r3 以游标续读结束，旧评测器丢弃了正文。#90 修复后离线重算仅这两条断言改变。此后已在 v20 复测。
 - [dsh 第十三轮复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8156576660) 在 `6e3e5ae` 上使用 DSH 0.4.0-rc.1 和 caseset v17 通过 55/55 次运行。正向任务 18/18，合计 2,480,396 tokens，每次成功平均 7.06 次 Chrome 调用，共 22 次报错，均恢复。无基础设施错误、数据缺口或权限违规。见 [Markdown](reports/baseline-v18.md) 和 [JSON](reports/baseline-v18.json)。
-- 历次 `toolSettings` 有变化。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 改为 `a60e9f81…`，v19 至 v22 均为 `89bc835c…`，v26 为 `09e083e6…`（32 个工具），v27 为 `97008b54…`（83 个工具）。跨批次的 token 差异不能归因于插件优化。
-- 当前清单为 [v27](casesets/v27.json)，SHA-256 656d94e90bfffe4e9a317be9b63a4d7175fb26a2231040bfb4ca3d1c6cd8589e。正式批次 baseline-v28 需 63/63 通过，含 168 条 Agent 断言。新增确定性测试覆盖[表单专项](FORM-BENCHMARK.md)。升版七条 L1，15 条 Agent 任务保持不变。baseline-v17 编号保留给 e586e60 与清单 v16，未归档实测。
+- 历次 `toolSettings` 有变化。baseline-v6 至 v8 为 `1f7df822…`（84 个工具）。v9 至 v11 移除了 `workflow`，为 `1993059e…`（83 个工具）。v12 至 v16 另少了 48 个 AgentMemory 工具和 3 个通用 MCP 资源工具，为 `795fe68b…`（32 个工具）。后五批的工具配置相同，但用例集不同，仍不可配对。v18 改为 `a60e9f81…`，v19 至 v22 均为 `89bc835c…`，v26 为 `09e083e6…`（32 个工具），v27 为 `97008b54…`（83 个工具），v28 为 `385ddf9b…`（32 个工具）。跨批次的 token 差异不能归因于插件优化。
+- 当前清单为 [v28](casesets/v28.json)，SHA-256 cf48bf4c01317b40c207b030ff9dad8f6e0ced67298461968e886098be6a40f6。正式批次 baseline-v29 需 63/63 通过，含 168 条 Agent 断言。新增确定性测试覆盖[表单专项](FORM-BENCHMARK.md)。升版三条 L1，15 条 Agent 任务保持不变。baseline-v17 编号保留给 e586e60 与清单 v16，未归档实测。
 - 按 eval overlay 使用 `deepseek-flash` 和 `reasoningEffort=max`。预设从 DSH 会话头和 `agent-preset/selected` 读取，未选择具名预设的 headless 会话记为 `headless:default`。模型与工具列表来自每次实际请求。比较前核对同一用例集、模型、预设和工具设置，详见 [RUNNER.md](RUNNER.md)。
 - baseline 一旦记录，改 case 或断言就升 caseset 版本并重新 baseline；不能看过结果后悄悄改断言。
 

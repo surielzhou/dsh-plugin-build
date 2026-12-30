@@ -100,7 +100,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     options?.onSent?.();
     const step = params.method ?? method;
     page.requests.push(step);
-    const pending = page.onStep?.(step, params.params, params.tabId);
+    const pending = page.onStep?.(step, params.params, params.tabId, options);
     if (pending) await pending;
     const target = page.tabs.find(t => t.tabId === params.tabId) ?? tab;
     switch (step) {
@@ -1794,13 +1794,14 @@ async function batchHost(options) {
 // A one-time grant used to read a page cannot authorize a pair of writes.
 for (const policy of ['once', 'revoke', 'block', 'blank']) {
   let prompts = 0;
-  const { runSitesCommand, act, args, db, page } = await batchHost({
+  const { runSitesCommand, act, args, db, page, first } = await batchHost({
     grantA: policy !== 'once', initialUrl: policy === 'blank' ? 'about:blank' : A + '/start',
     userQuestions: { async ask() {
       prompts++;
       return { answers: [{ id: 'chrome-site-access', selected: ['Allow once'] }] };
     } },
   });
+  if (policy === 'once' || policy === 'blank') assert.doesNotMatch(first.text, /Same AX group:/);
   if (policy === 'revoke' || policy === 'block') await runSitesCommand(policy + ' ' + A);
   const before = prompts;
   assert.equal(await act(args), policy === 'block' ? 'POLICY_BLOCKED' : 'SITE_NOT_AUTHORIZED', policy);
@@ -1973,6 +1974,82 @@ for (const [event, code] of [
   const failure = db.state.audit.findLast(entry => entry.actionClass === 'act.batch' && entry.decision === 'error');
   assert.equal(failure?.reasonCode, code);
   assert.deepEqual(failure.batch, { items }, event);
+}
+
+// A slow local read can widen once. The write itself must never be repeated.
+for (const change of ['group', 'ungrouped', 'reload', 'cancel', 'revoke', 'full-timeout']) {
+  const { call, page, act, runSitesCommand } = await setup();
+  page.nodes = controls();
+  if (change === 'ungrouped') page.nodes[0].role.value = 'document';
+  const first = await call('chrome_snapshot', {});
+  const ref = /\[(e\d+)\] checkbox/.exec(first.text)[1];
+  const local = change === 'ungrouped' ? 'Accessibility.getPartialAXTree' : 'Accessibility.queryAXTree';
+  const abort = new AbortController();
+  let clicks = 0;
+  const probes = [];
+  page.onStep = async (step, args, _, options) => {
+    if (args?.type === 'mousePressed') clicks++;
+    if (!step.endsWith('AXTree')) return;
+    probes.push([step, options.timeoutMs]);
+    if (step === local) {
+      if (change === 'reload') page.loaderId = 'other';
+      if (change === 'revoke') await runSitesCommand('block ' + A);
+      if (change === 'cancel') abort.abort();
+    }
+    if (step === local || change === 'full-timeout') throw Object.assign(new Error(), { code: 'TIMEOUT' });
+  };
+  const pending = call('chrome_act', { action: 'click', ref, observe: 'diff' }, abort.signal);
+  const error = { reload: 'STALE_STATE', cancel: 'CANCELLED', revoke: 'POLICY_BLOCKED', 'full-timeout': 'TIMEOUT' }[change];
+  if (error) await assert.rejects(pending, { code: error });
+  else {
+    const { observation } = await pending;
+    assert.deepEqual(observation.reads, { full: 1, partial: 1, text: 0, partialTimeout: local });
+    assert.notEqual(observation.snapshotId, first.snapshotId);
+  }
+  const expected = [[local, 1500]];
+  if (!['reload', 'cancel', 'revoke'].includes(change)) expected.push(['Accessibility.getFullAXTree', 5000]);
+  assert.deepEqual(probes, expected);
+  assert.equal(clicks, 1);
+  if (change !== 'revoke') assert.equal(await act({ action: 'click', ref }), 'STALE_REF');
+}
+
+// A diff must preserve its container or controls-only scope, including on fallback.
+for (const scoped of [true, false]) {
+  const { call, page, act } = await setup();
+  page.nodes = controls();
+  await call('chrome_snapshot', {});
+  const first = await call('chrome_snapshot', scoped ? { within: 'e3' } : { interactiveOnly: true });
+  const ref = /\[(e\d+)\] checkbox/.exec(first.text)[1];
+  page.requests.length = 0;
+  page.onStep = step => {
+    if (step === 'Accessibility.queryAXTree') {
+      page.nodes = [];
+      throw Object.assign(new Error(), { code: 'TIMEOUT' });
+    }
+  };
+  const { observation } = await act({ action: 'click', ref, observe: 'diff' });
+  assert.match(observation.text, scoped ? /Field 0/ : /No matching controls/);
+  assert.doesNotMatch(observation.text, /Field 1/);
+  assert.equal(observation.reads.partial, Number(!scoped));
+  assert.equal(observation.reads.full, 1);
+  assert.equal(observation.reads.text, 0);
+  assert.ok(!page.requests.slice(page.requests.lastIndexOf('Accessibility.getFullAXTree')).includes('Runtime.evaluate'));
+}
+
+// A compact snapshot may omit the grouping node. Only hint at a pair with a durable grant.
+for (const mode of ['enabled', 'disabled', 'readonly', 'mixed', 'third', 'off', 'main', 'group', 'different']) {
+  const { page, call } = await setup({ experimentalBatch: mode !== 'off' });
+  page.nodes = controls(mode === 'third' ? 3 : 2);
+  if (['disabled', 'readonly'].includes(mode)) page.nodes[2].properties.push({name: mode, value: {value: true}});
+  if (mode === 'mixed') page.nodes[2].properties[0].value.value = 'mixed';
+  if (['main', 'group'].includes(mode)) page.nodes[0].role.value = mode;
+  if (mode === 'different') {
+    page.nodes[0].childIds[1] = 'other';
+    page.nodes.push({nodeId: 'other', backendDOMNodeId: 45, role: {value: 'region'}, childIds: ['1']});
+  }
+  const { text } = await call('chrome_snapshot', { interactiveOnly: true });
+  assert.equal(text.includes('Same AX group:'), mode === 'enabled', mode);
+  if (mode === 'enabled') assert.match(text, /Same AX group: e3, e4\..*batch.*observe:diff/);
 }
 
 // The observation and the action share one approval, but have separate

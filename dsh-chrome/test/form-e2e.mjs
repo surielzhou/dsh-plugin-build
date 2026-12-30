@@ -516,6 +516,7 @@ async function verifyBatch(host, cdp, counts) {
   }
   const start = await get();
   const pair = targets(start);
+  assert.ok(start.text.includes('Same AX group: ' + pair.map(t => t.ref).join(', ')));
   const result = await run(pair);
   assert.deepEqual(progress(result), [['verified', true], ['verified', true]]);
   assert.equal(counts.snapshot, 1);

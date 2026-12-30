@@ -94,7 +94,11 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v3）
+## 表单专项（form-v4）
+
+v4 在原有逐场景判定外加入 `groupTotals`。按组保留全部重复及失败，分别合计整轮时间、tokens、Chrome 调用次数、超时次数、Chrome 和模型步骤区间，并列出最慢场景及序号。缺失指标留空，不能用零代替。区间不能相加。`reads.partialTimeout` 只在局部 AX 超时后成功回退时携带命令名，计入局部和全树各一次。`whole` 和 `phase` 的 `observations.partialTimeouts` 汇总恢复次数，与最终工具失败分开。
+
+普通标签桥请求超时允许仅有对应授权。重新认领的追加复验必须绑定标签和连接。授权后预检拒绝要求两行都有合法且一致的标签和连接编号。仅链接或历史前进、后退允许在目标站授权时跨源拒绝。页面实际写入失败仍须终态记录。
 
 v3 保留 v2 的任务和两轮门槛。C、D 在采集和回放时都要求 runner 与实际加载插件来自同一干净检出和提交。原始 A/B 可使用不同的已声明基点。只读超时允许只有授权审计，引用校验的零写入拒绝允许先授权再拒绝。写入失败、进度或错误码缺证仍不可通过。批量失败按真实 `{name, code}` 错误及最后一条错误审计恢复回执。[v2 归档](experiments/form-v2/README.md)仍由其原驱动判定。
 

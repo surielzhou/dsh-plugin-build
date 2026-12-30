@@ -1468,6 +1468,7 @@ export function apply(ctx, config) {
       await binding.send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
       return observePage({
         state, entry, binding, args, signal: exec.signal, settings: DEFAULTS,
+        canBatch: url => DEFAULTS.experimentalBatch && siteOriginOf(url) && accessFor(url).allowed,
         retire: () => invalidateSnapshot(entry, exec),
         verify: frame => verifyPage(exec, entry, binding, frame),
       });

@@ -137,11 +137,12 @@ export function verifyIndex(index, root, annotations={}) {
 // Within a session durations are already interval unions. Across independent
 // sessions sum each metric separately, preserving unknowns and all failures.
 const counters = summarizeDecisions([]);
+function sumOf(data, read) {
+  const values = data.map(read);
+  return values.every(Number.isFinite) ? values.reduce((a,b) => a+b, 0) : null;
+}
 function totals(data, scope) {
-  function sum(read) {
-    const values = data.map(r => read(r[scope]));
-    return values.every(Number.isFinite) ? values.reduce((a,b) => a+b, 0) : null;
-  }
+  const sum = read => sumOf(data, r => read(r[scope]));
   const out = {};
   for (const key of ['assistantMessages','chromeDecisions','multiCallDecisions','chromeCalls',
     'chromeErrors','chromeTimeouts','stepToReplyMs','chromeMs']) out[key] = sum(s => s[key]);
@@ -196,7 +197,16 @@ export function compare(index) {
       twoRoundGate:validCD ? adopted && groups.D.phaseDecisions<=groups.C.phaseDecisions-1 : null,
     })});
   }
-  return {experimentOnly:true, ...row(index,['version','batchId','env','provenance','driver']), comparisons:output};
+  // Scenario medians can hide a single costly retry or timeout.
+  const groupTotals = Object.create(null);
+  for (const [group,data] of Map.groupBy(results,r=>r.group)) {
+    const e2eMs = sumOf(data,r=>r.e2eMs);
+    const slowest = e2eMs == null ? null : data.reduce((a,b)=>a.e2eMs >= b.e2eMs ? a : b);
+    groupTotals[group] = {runs:data.length, e2eMs, tokens:sumOf(data,r=>r.tokens?.total),
+      ...row(totals(data,'whole'),['chromeCalls','chromeTimeouts','chromeMs','stepToReplyMs']),
+      slowest:slowest && row(slowest,['scenario','repeat','e2eMs'])};
+  }
+  return {experimentOnly:true, ...row(index,['version','batchId','env','provenance','driver']), groupTotals, comparisons:output};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {

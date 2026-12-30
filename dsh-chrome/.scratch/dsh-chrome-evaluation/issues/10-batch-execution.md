@@ -27,4 +27,6 @@ Blocked by: —
 
 ## Answer
 
+[第三轮](../../../evals/experiments/form-v3/README.md)全量双勾选两次采用均在两轮结束，另一次走单步。继续仅限两个原生复选框，显式快照在条件满足时补充分组信息。局部观察超时允许改读全树一次，严禁重发写入。下一轮按原门槛验收，所有超时均保留。
+
 隔离原型已选择 `chrome_act` 下的目标对。初次双勾选为 `verified / verified`，混合态或禁用时为 `unattempted / unattempted`，A 触发 B 重绘时为 `verified / unattempted`，A 的派发回执丢失时为 `unknown / unattempted`。见[专项结果](../../../evals/FORM-BENCHMARK.md)。默认值不变。[首次真实 C/D](../../../evals/experiments/form-v1/README.md)的双勾选决策中位数均为 4，D 仅一次采用批量且多一次快照。2026-12-30 决定保留隔离试验，暂不扩展混合字段。[form-v2](../../../evals/experiments/form-v2/README.md)中 D 三次都采用批量，仍追加 1、2、1 次快照。保留原验收条件，先验证 DOM 读回与新 AX 共同指向两个原节点时，明确给出已核实信号和新引用能否减少复核。批准公开范围仍需真实数据和独立评审。

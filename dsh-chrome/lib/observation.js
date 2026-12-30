@@ -47,7 +47,7 @@ export function validateSnapshot(args) {
   }
 }
 
-export async function observePage({ state, entry, binding, args, verify, retire, signal, settings, baseline }) {
+export async function observePage({ state, entry, binding, args, verify, retire, signal, settings, baseline, canBatch }) {
   const { tabId } = entry;
   const reads = { full: 0, partial: 0, text: 0 };
   const maxChars = Math.max(500, Math.min(Number.isFinite(args.maxChars) ? args.maxChars : settings.snapshotMaxChars, 30000));
@@ -55,10 +55,21 @@ export async function observePage({ state, entry, binding, args, verify, retire,
     binding.checkVersion();
     if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Observation cancelled.');
   };
-  const cdp = async (method, params) => {
+  const diff = args.observe === 'diff';
+  const cdp = async (method, params, local = false) => {
     checked();
-    const response = await binding.send('cdp', { tabId, method, params }, { timeoutMs: settings.actionTimeoutMs, signal });
-    return response?.result;
+    // A speculative AX read should not consume the navigation timeout.
+    const timeoutMs = diff ? Math.min(settings.actionTimeoutMs, local ? 1500 : 5000) : settings.actionTimeoutMs;
+    try {
+      const response = await binding.send('cdp', { tabId, method, params }, { timeoutMs, signal });
+      return response?.result;
+    } catch (error) {
+      checked();
+      if (error?.code !== 'TIMEOUT' || !diff) throw error;
+      if (!local) throw new ChromeBridgeError('TIMEOUT', `Post-action ${method} timed out. Check the page with chrome_snapshot.`);
+      reads.partialTimeout = method;
+      return null; // Revalidate the document and grant before the single full read below.
+    }
   };
   const first = await verify();
   const { frame } = first;
@@ -81,17 +92,20 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   if (args.within !== undefined && (!within || frame.loaderId !== entry.loaderId || entry.url !== first.tab.url)) {
     throw new ChromeBridgeError('STALE_REF', 'The container ref is stale. Retry chrome_snapshot without within, or use a container from the latest observation.');
   }
-  const diff = args.observe === 'diff';
   const prior = diff && baseline?.loaderId === frame.loaderId && baseline.url === first.tab.url ? baseline : null;
   let view;
   if (args.cursor) {
     checkCursor(entry, continuation, args.cursor, frame);
     view = continuation.view;
   } else if (args.mode !== 'text') {
-    const projection = { interactiveOnly: args.interactiveOnly, within, previous: prior?.previous, diff, anchor: prior?.anchor };
+    const projection = {
+      interactiveOnly: args.interactiveOnly, within: within ?? prior?.previous?.scope.within,
+      previous: prior?.previous, diff, anchor: prior?.anchor,
+    };
     // For a labeled field the immediate parent may only contain that
     // one field. Query the nearest known group to recover its siblings.
-    if (prior?.anchor) {
+    // A flat partial tree cannot prove membership in an explicit container.
+    if (prior?.anchor && projection.within == null) {
       reads.partial++;
       const nodes = prior.groupId
         ? await readAx('Accessibility.queryAXTree', { backendNodeId: prior.groupId })
@@ -108,8 +122,8 @@ export async function observePage({ state, entry, binding, args, verify, retire,
       const nodes = await readAx('Accessibility.getFullAXTree', {});
       verified = await verify(frame);
       guardDocument();
-      view = prepareAx(nodes ?? [], projection);
-      if (!view.rows.length && !within && !args.interactiveOnly) view = null;
+      view = prepareAx(nodes ?? [], { ...projection, batch: !!canBatch?.(verified.tab.url) });
+      if (!view.rows.length && view.scope.within == null && !view.scope.interactiveOnly) view = null;
     }
   }
   if (!view) {
@@ -157,7 +171,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
 
   async function readAx(method, params) {
     try {
-      return (await cdp(method, params))?.nodes;
+      return (await cdp(method, params, method !== 'Accessibility.getFullAXTree'))?.nodes;
     } catch (error) {
       checked();
       if (['CANCELLED', 'CONNECTION_LOST', 'STALE_REF', 'STALE_STATE', 'TAB_NOT_FOUND',

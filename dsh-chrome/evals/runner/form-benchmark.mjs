@@ -25,7 +25,7 @@ const tasks = {
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v3';
+export const FORM_VERSION = 'form-v4';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -150,6 +150,27 @@ function batchAuditMatches(entries, result, code) {
   return progress.length===items.length;
 }
 
+// definePageTool can leave just the grant when a read or a tab bridge
+// request times out. release/mark are local. Page writes need terminal proof.
+const grantOnlyTimeouts = new Set([
+  'act.wait','observe','screenshot',
+  'tabs.list','tabs.create','tabs.claim','tabs.activate','tabs.close','tabs.group',
+]);
+
+function grantOnlyTimeout(entries, kind, tabId) {
+  const first = entries[0];
+  if (!grantOnlyTimeouts.has(kind) || first.actionClass !== kind ||
+      entries.some(a => a.decision !== 'allow' || a.reasonCode || a.batch ||
+        a.snapshotInvalidated || a.claimChanged || a.connectionLost)) return false;
+  if (entries.length === 1) return true;
+  // claimTab may verify the old snapshot before another tabs.list times out.
+  if (typeof tabId === 'string' && /^\d+$/.test(tabId)) tabId = Number(tabId);
+  return kind === 'tabs.claim' && Number.isSafeInteger(tabId) && tabId >= 0 &&
+    Number.isSafeInteger(first.connectionEpoch) && first.connectionEpoch >= 0 &&
+    entries.slice(1).every(a => a.actionClass === 'tabs.claim.verify' &&
+      a.tabId === tabId && a.connectionEpoch === first.connectionEpoch);
+}
+
 // The profile state is not archived. Keep the live grant check, independently
 // rebuild all trace-observable gates, and bind each row to its originating call.
 function auditMatches(replay, audit, summary, calls, results) {
@@ -163,7 +184,7 @@ function auditMatches(replay, audit, summary, calls, results) {
     if (typeof name !== 'string' || !name.startsWith('chrome_')) continue;
     const entries = byId.get(callId);
     const result = results.get(callId)?.data;
-    const action = args(call).action;
+    const { action, tabId } = args(call);
     const kind = name === 'chrome_snapshot' ? 'observe' : name === 'chrome_screenshot' ? 'screenshot'
       : name === 'chrome_tabs' ? 'tabs.' + action : 'act.' + action;
     const classes = new Set([kind]);
@@ -175,11 +196,7 @@ function auditMatches(replay, audit, summary, calls, results) {
     const code = result.error?.code ?? result.error?.info?.code;
     const last = entries.at(-1);
     if (result.message?.isError) {
-      // A timeout during a read need not trigger definePageTool's execution
-      // error audit. Never accept a missing terminal row for a write.
-      if (code === 'TIMEOUT' && ['act.wait','observe','screenshot','tabs.list'].includes(kind) &&
-          entries.length === 1 && last.actionClass === kind && last.decision === 'allow' &&
-          !last.reasonCode && !last.batch && !last.snapshotInvalidated && !last.claimChanged && !last.connectionLost) continue;
+      if (code === 'TIMEOUT' && grantOnlyTimeout(entries, kind, tabId)) continue;
       if (!code || last.reasonCode !== code || last.actionClass !== kind) return false;
       if (last.decision === 'deny') {
         if (!isPreflightDenial(entries, code, name, kind)) return false;
@@ -324,7 +341,8 @@ export function overlayFor(group) {
 
 export function driverDigest() {
   return hash([...['form-benchmark','form-oracle','decisions','run','trace','util'].map(n =>
-    sha256Hex(fs.readFileSync(path.join(runnerDir,n+'.mjs')))), BATCH_ACTION_HINT]);
+    sha256Hex(fs.readFileSync(path.join(runnerDir,n+'.mjs')))),
+    sha256Hex(fs.readFileSync(path.join(runnerDir,'../../lib/sites.js'))), BATCH_ACTION_HINT]);
 }
 
 function environment() {

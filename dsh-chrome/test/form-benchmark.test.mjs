@@ -73,8 +73,10 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
     emit('tool/call',{callId:id,name,arguments:JSON.stringify(args)});
     const text=meta.observation ? 'Fresh snapshot\nx' : 'x';
     emit('tool/result',{error,meta,message:{toolCallId:id,isError:Boolean(error),content:[{type:'text',text}]}});
-    const row={sessionId,callId:id,tool:name,decision:'allow',origin,tabId:1,
-      actionClass:name==='chrome_snapshot' ? 'observe' : name.slice(7)+'.'+args.action};
+    const row={sessionId,callId:id,tool:name,decision:'allow',connectionEpoch:0,
+      ...(name!=='chrome_tabs' && {origin,tabId:1}),
+      actionClass:name==='chrome_snapshot' ? 'observe' : name==='chrome_screenshot' ? 'screenshot' : name.slice(7)+'.'+args.action};
+    if (name==='chrome_tabs' && args.url) row.origin=new URL(args.url).origin;
     audit.push(row);
     if (errorReceipt) {
       const first={status:'verified',dispatched:true};
@@ -86,7 +88,7 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
       if (allowBeforeDeny) audit.push(deny);
       else Object.assign(row,deny);
     } else if (error && error.code!=='TIMEOUT') audit.push({...row,decision:'error',reasonCode:error.code});
-    if (args.action==='claim') audit.push({...row,actionClass:'tabs.claim.verify'});
+    if (args.action==='claim' && !error) audit.push({...row,origin,tabId:args.tabId,actionClass:'tabs.claim.verify'});
     if (meta.batch) {
       const [first]=meta.batch.items;
       audit.push({...row,decision:'progress',batch:{items:[first,{status:'unattempted',dispatched:false}]}},
@@ -102,7 +104,7 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   if (embedded) add('chrome_act',{action:'navigate',url:startUrl,observe:'full'},{...tab,observation:snapshot});
   else add('chrome_snapshot',{},snapshot);
   if (timeoutProbe) {
-    add(timeoutProbe.action?'chrome_act':'chrome_snapshot',timeoutProbe,{},{name:'ChromeBridgeError',code:'TIMEOUT'});
+    add(...timeoutProbe,{},{name:'ChromeBridgeError',code:'TIMEOUT'});
   }
   if (scenario==='overlay') add('chrome_act',{action:'click',ref:'e3'},{},{name:'ChromeBridgeError',code:'OBSCURED'});
   else if (enabled) {
@@ -213,6 +215,9 @@ assert.equal(pair.phase.batch.dispatched,0);
 assert.deepEqual(assess(sample(jobs[0],{allowBeforeDeny:true})).failures,[]);
 for (const change of [
   before=>{before.tabId=2;},
+  before=>{before.connectionEpoch=2;},
+  (before,deny)=>{delete before.tabId;delete deny.tabId;},
+  (before,deny)=>{delete before.connectionEpoch;delete deny.connectionEpoch;},
   before=>{before.decision='progress';},
   before=>{before.batch={items:[]};},
   (_,deny)=>{delete deny.reasonCode;},
@@ -222,16 +227,21 @@ for (const change of [
   change(...example.audit.filter(a=>a.actionClass==='act.batch'));
   assert.ok(assess(example).failures.includes('audit-evidence'));
 }
-// A read timeout can leave only the authorization. The completed task
+// A read or tab bridge timeout can leave only the authorization. The completed task
 // retains the failed call and its wait counters.
-for (const timeoutProbe of [{action:'wait',ms:10},{action:'wait',ms:10,for:'absent'},{}]) {
+for (const timeoutProbe of [
+  ['chrome_act',{action:'wait',ms:10}],['chrome_act',{action:'wait',ms:10,for:'absent'}],
+  ['chrome_snapshot',{}],['chrome_screenshot',{}],
+  ['chrome_tabs',{action:'create',url:origin}],['chrome_tabs',{action:'list'}],
+  ...['claim','activate','close','group'].map(action=>['chrome_tabs',{action,tabId:1}]),
+]) {
   const example=sample(jobs[0],{timeoutProbe});
   const probe=assess(example);
   assert.deepEqual(probe.failures,[]);
   assert.equal(probe.phase.chromeTimeouts,1);
-  if (timeoutProbe.action==='wait') {
+  if (timeoutProbe[1].action==='wait') {
     assert.equal(probe.whole.waits.timeouts,1);
-    assert.equal(probe.phase.waits[timeoutProbe.for?'conditionTimeouts':'fixedTimeouts'],1);
+    assert.equal(probe.phase.waits[timeoutProbe[1].for?'conditionTimeouts':'fixedTimeouts'],1);
   }
   const failure=example.events.find(e=>e.data?.message?.isError);
   const auth=example.audit.find(row=>row.callId===failure.data.message.toolCallId);
@@ -241,7 +251,22 @@ for (const timeoutProbe of [{action:'wait',ms:10},{action:'wait',ms:10,for:'abse
   failure.data.error.code='STALE_REF';
   assert.ok(assess(example).failures.includes('audit-evidence'));
 }
-assert.ok(assess(sample(jobs[0],{timeoutProbe:{action:'click',ref:'e1'}})).failures.includes('audit-evidence'));
+for (const timeoutProbe of [
+  ['chrome_act',{action:'click',ref:'e1'}],['chrome_act',{action:'fill',fields:[{ref:'e1',value:'x'}]}],
+  ['chrome_tabs',{action:'release',tabId:1}],['chrome_tabs',{action:'mark',tabId:1,mark:'handoff'}],
+]) assert.ok(assess(sample(jobs[0],{timeoutProbe})).failures.includes('audit-evidence'));
+// A re-claim can time out in the second tabs.list, after verifying its snapshot.
+{
+  const example=sample(jobs[0],{timeoutProbe:['chrome_tabs',{action:'claim',tabId:1}]});
+  const grant=example.audit.findLast(a=>a.actionClass==='tabs.claim');
+  const verify={...grant,actionClass:'tabs.claim.verify',tabId:1,origin};
+  example.audit.push(verify);
+  assert.deepEqual(assess(example).failures,[]);
+  for (const patch of [{actionClass:'tabs.claim'},{tabId:2},{connectionEpoch:1},{claimChanged:true}]) {
+    example.audit[example.audit.length-1]={...verify,...patch};
+    assert.ok(assess(example).failures.includes('audit-evidence'));
+  }
+}
 const interruption=()=>sample(jobs[1],{batchFailure:'interrupted'});
 const partial=interruption();
 const failedResult=partial.events.find(e=>e.data?.message?.isError).data;

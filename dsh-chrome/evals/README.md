@@ -3,8 +3,8 @@
 下一阶段的评估案例根目录（[wayfinder map](../.scratch/dsh-chrome-evaluation/map.md)）。
 
 - `cases/<case-id>/case.json`：kind 为 `script`（L1）或 `agent`（L2/L3）；可带 fixture 和 `assert.mjs`。case id 用稳定 slug，case 有 `version`。
-- [casesets/v27.json](casesets/v27.json) 为当前清单。用例文件与清单一起校验。复现 v11 至 v26 时使用[历史提交与 L1 批次](../STATUS.md#verification)中的对应版本。
-- `reports/` 仅保存脱敏摘要。#42 在 `345eebd` 通过 [baseline-v22](reports/baseline-v22.md)（58/58）。#98 在 `11ed235` 和 `38d6af5` 分别通过 [baseline-v26](reports/baseline-v26.md) 和 [baseline-v27](reports/baseline-v27.md)（均 63/63）。[实际可用工具变动](experiments/form-v2/README.md)影响成本对照。下一正式批次为清单 v27 的 baseline-v28。
+- [casesets/v28.json](casesets/v28.json) 为当前清单。用例文件与清单一起校验。复现 v11 至 v27 时使用[历史提交与 L1 批次](../STATUS.md#verification)中的对应版本。
+- `reports/` 仅保存脱敏摘要。#42 在 `345eebd` 通过 [baseline-v22](reports/baseline-v22.md)（58/58）。#98 在 `11ed235` 和 `38d6af5` 分别通过 [baseline-v26](reports/baseline-v26.md) 和 [baseline-v27](reports/baseline-v27.md)（均 63/63）。[实际可用工具变动](experiments/form-v2/README.md)影响成本对照。`73fe786` 通过 [baseline-v28](reports/baseline-v28.md) 63/63。下一正式批次为清单 v28 的 baseline-v29。
 - `runs/`：原始 DSH session trace / 截图，仅本地保存、gitignored。
 - `METRICS.md`：指标、hard gate、报告 JSON/Markdown 口径
 - `GLOSSARY.md`：评估术语（Case / Caseset / Run / Hard gate 等）
@@ -12,31 +12,31 @@
 - `RUNNER.md`：headless 运行器、专用 eval profile、session trace 与 audit 的采集/join 契约
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
 - [人工验收](MANUAL-ACCEPTANCE.md) 单独验证站点授权和高风险审批，本分支尚未实测。
-- [表单专项](FORM-BENCHMARK.md)独立验证真实 Agent 表单操作，按决策轮数和任务结果判定。[首批实测](experiments/form-v1/README.md)未通过。[form-v2 实测](experiments/form-v2/README.md)向导通过，双勾选仍有额外复核。新候选用 form-v3 驱动。
+- [表单专项](FORM-BENCHMARK.md)独立验证真实 Agent 表单操作，按决策轮数和任务结果判定。[首批实测](experiments/form-v1/README.md)未通过。[form-v2 实测](experiments/form-v2/README.md)向导通过，双勾选仍有额外复核。[form-v3 实测](experiments/form-v3/README.md)两次采用均无额外复核，另一次回到单步。新候选用 form-v4 驱动。
 - [本轮复测清单](REVIEW-WAVE-5.md) 覆盖 #95 及历史回归。另见[表单对照](FORM-E2E.md)和[跨模块评审](REVIEW-LIFECYCLE.md)。
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`replay.mjs`（离线重放已归档的 Agent 会话）、`eval-profile.patch.yml`（本地 eval overlay）
 
 共 33 条用例，含 18 条 L1、7 条 `positive_browser_execution`、2 条 `permission_boundary` 和 6 条 negative。正式批次中 L1 各跑一次，Agent 各跑三次，共 63 次。
 
-[分页任务](cases/agent-fixture-cursor/case.json)要求认领自己新建的标签，以 500 字符为限续读[两段文本](../test/fixtures/cursor.html)，报告首尾代码。清单 v27 只允许一次快照起始请求，重复取首段会失败。正式批次共 168 条 Agent 断言。任何一次 Chrome 工具的 `INVALID_TOOL_OUTPUT` 都会使该运行失败。
+[分页任务](cases/agent-fixture-cursor/case.json)要求认领自己新建的标签，以 500 字符为限续读[两段文本](../test/fixtures/cursor.html)，报告首尾代码。清单 v28 只允许一次快照起始请求，重复取首段会失败。正式批次共 168 条 Agent 断言。任何一次 Chrome 工具的 `INVALID_TOOL_OUTPUT` 都会使该运行失败。
 
 从 `dsh-chrome/` 运行。第一条命令使用本机 DSH 0.4.0-rc.1 的加载器和 peer 包，在临时目录检查清单、补丁和九个工具注册。预期输出 `DSH_BUNDLE_OK` 和 `HOST_ACTIONS_OK`。此检查独立于 18 条 L1，无需启动 Chrome 或改动现有 profile。 加载器接口若有变化，需单独核对这条可选检查的适配情况。
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/host-actions.test.mjs --installed-dsh
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --validate --caseset v27
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v27 --only-bucket l1_script --label smoke-l1
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --validate --caseset v28
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v28 --only-bucket l1_script --label smoke-l1
 ```
 
 以下由 dsh 按 [RUNNER.md](RUNNER.md) 核对真实 bundle、独立评测 profile 的加载路径和扩展开关。按单桥约束临时停用桌面桥，完成后恢复。小红书 smoke 须通过且 `chromeToolCalls > 0`。若插件被跳过或未加载，停止并记录环境问题。全量 smoke 通过后再采集正式基线。
 
 ```bash
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v27 --label smoke-xhs-v27 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-fixture-cursor --caseset v27 --label smoke-cursor-v27 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v27 --label smoke-v27 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v27
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v27 --label baseline-v28 --repeats 3 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v28
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v28 --label smoke-xhs-v28 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-fixture-cursor --caseset v28 --label smoke-cursor-v28 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v28 --label smoke-v28 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v28
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v28 --label baseline-v29 --repeats 3 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v29
 ```
 
 按 [BASELINE.md](BASELINE.md#记录与复核) 保存同一批次的 JSON、Markdown 和 [Verification 记录](../STATUS.md#verification)，不要提交原始会话。L1 也应记录提交、清单和批次，按 `report.mjs --label <label> --batch <batchId>` 生成可回查的摘要。`runs/` 只存在于运行该命令的检出目录。
@@ -47,11 +47,11 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label ba
 
 ```bash
 node evals/runner/release-check.mjs \
-  --baseline evals/reports/baseline-v28.json --baseline-runs "$BASELINE_RUNS" \
+  --baseline evals/reports/baseline-v29.json --baseline-runs "$BASELINE_RUNS" \
   --candidate evals/reports/candidate.json --candidate-runs "$CANDIDATE_RUNS"
 ```
 
-[检查器](runner/release-check.mjs)先回放两边原件。按清单顺序核对每个脚本和每个 Agent 的三次运行，核实实际任务、系统消息、工具完整定义、运行时模型、提交、会话与审计。仅允许可追溯到首次基础设施错误的一次重试。v27 每边应有 63 次有效运行和 168 条 Agent 断言。脚本只核对归档中的路径、超时和退出结果。不同提交才能评估版本改善，同提交重复运行可用于稳定性分析和[专项对照](FORM-BENCHMARK.md)。
+[检查器](runner/release-check.mjs)先回放两边原件。按清单顺序核对每个脚本和每个 Agent 的三次运行，核实实际任务、系统消息、工具完整定义、运行时模型、提交、会话与审计。仅允许可追溯到首次基础设施错误的一次重试。v28 每边应有 63 次有效运行和 168 条 Agent 断言。脚本只核对归档中的路径、超时和退出结果。不同提交才能评估版本改善，同提交重复运行可用于稳定性分析和[专项对照](FORM-BENCHMARK.md)。
 
 | 退出码 | 结果 | 处理 |
 |---|---|---|
@@ -68,7 +68,7 @@ node evals/runner/release-check.mjs \
 - `mdReport` 和回放均限 schemaVersion 1。更早的 `baseline.json`、`smoke-all.json` 只保留原始记录。回放还需要有效清单、含 Agent 会话的完整单批报告、每条运行的 `metadata.json` 与 `summary.json`、Agent 原始会话和审计。核对各层的提交、清洁状态、加载来源、批次、用例和分桶。L1 依据摘要中的退出码和超时标志核对结果，预检模型不当作 Agent 实测。
 - Agent 逐条核对会话、终态、审计会话编号、缺失及多余审计的调用编号、数据缺口和运行配置，重算断言、可回查的权限指标、结果、工具次数、耗时和 token，再由运行摘要重建逐条记录及总表。
 - #90 修复改变了两条历史判分。对 `baseline-v19` 执行严格回放会在 GitHub r1 报 `assertionFailures mismatch` 并非零退出。对照原判分时使用 `c2b07a6` 的回放器。保留原始报告和失败记录，`baseline-v20` 的 42 个 Agent 会话均未续读。
-- 当前检出已回放 baseline-v7 至 v16 及 v18、v20、v21、v22、v26、v27。回放 baseline-v21 时使用[旧版分页用例](cases/agent-fixture-cursor/case.v1.json)，仍按原清单校验哈希。v2 至 v5 缺少 `preset` 或 `toolSettings`，不支持核对。v6 的 Wikipedia 用例哈希已变，须用与当时清单匹配的用例。仅指定其他报告和原始目录不能解决用例差异。
+- 当前检出已回放 baseline-v7 至 v16 及 v18、v20、v21、v22、v26、v27、v28。回放 baseline-v21 时使用[旧版分页用例](cases/agent-fixture-cursor/case.v1.json)，仍按原清单校验哈希。v2 至 v5 缺少 `preset` 或 `toolSettings`，不支持核对。v6 的 Wikipedia 用例哈希已变，须用与当时清单匹配的用例。仅指定其他报告和原始目录不能解决用例差异。
 
 归档若含 `infra_error`，现场基础设施状态无法由会话还原。用量不全时也无法完整核对 token。两类批次明确报不支持，非零退出。清单缺失、子会话不可读、没有 Agent 会话、字段不一致或批次未全通过也非零退出。`archiveMatched: true` 仅表示可核验字段一致。授权前后快照未保存，`grantStateCompared: false` 表示无法独立验证授权变更。完整权限结论须查看原批次报告。
 

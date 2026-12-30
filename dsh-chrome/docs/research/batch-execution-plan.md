@@ -18,7 +18,7 @@
 
 ## 2. 分支、顺序和交付
 
-[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的[第二轮真实专项](../../evals/experiments/form-v2/README.md)完成 36/36，双勾选未满足每次至多两轮。P3 试验默认关闭，P4 暂缓，P5 仅接入判定逻辑。待 [form-v3](../../evals/FORM-BENCHMARK.md) 和独立评审再决定。
+[PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的[第三轮真实专项](../../evals/experiments/form-v3/README.md)完成 36/36，双勾选 2/4/2 轮。先验证分组提示及动作后只读恢复。P3 试验默认关闭，P4 暂缓，P5 仅接入判定逻辑。待 [form-v4](../../evals/FORM-BENCHMARK.md) 和独立评审再决定。
 
 | 顺序 | 交付内容 | 开工条件与验收 | 开发估算 |
 |---|---|---|---:|
