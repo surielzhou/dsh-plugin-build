@@ -168,8 +168,9 @@
 
 ### #98 大页、动作恢复与局部替换 #117–#125（2026-12-31）
 
+- #119 追加核对。`4014582` 的 `form-v7-1798682421716-13310` D1 运行超时，68 次 Chrome 调用。seq 311 点按被遮挡，仅有授权记录。当前 Host 对所有进入执行后抛出的错误写入终态审计。回放保留旧版白名单，并核对带终态的建页站点授权。超时、重开页面与错误输入仍会使任务失败。
 - 首次隔离对照发现局部替换在单步模式有额外的导航等待。保留 150 ms 回滚拒绝验证，增加 `--replace-plan` 与原来的两步批次同口径对照。#118 的自动观察恢复覆盖已安全释放的点按和拖动。`--visual-ops`、`--text-ops`、`--blind --case=navigation` 复跑通过。
-- `node --test test/*.test.mjs` 通过 18/18，安装版 DSH 0.4.0-rc.1 的 Electron 执行 `test/host-actions.test.mjs --installed-dsh` 通过。`node evals/runner/run.mjs --validate --caseset v32` 校验 33 项，8 条 L1 更新并保留旧版用例。form-v8 驱动 `924f558ce5fa08c8c29ba5dc8024770e3ef731d0278a905f19976bb434636cb8`。`--plan` 核对 C/D、A/B 各 36 次，三项独立专项各 6 次。
+- `node --test test/*.test.mjs` 通过 18/18，安装版 DSH 0.4.0-rc.1 的 Electron 执行 `test/host-actions.test.mjs --installed-dsh` 通过。`node evals/runner/run.mjs --validate --caseset v32` 校验 33 项，8 条 L1 更新并保留旧版用例。form-v8 驱动 `aed5d872c01cb86fcf716476e978e180b3b16fdffaca18fe52793a549857957b`。`--plan` 核对 C/D、A/B 各 36 次，三项独立专项各 6 次。
 - 隔离 Chrome 159.0.8154.113 分别执行 `node test/form-e2e.mjs` 的 `--text-ops`、`--dynamic`、`--blind`、`--plan`、`--visual-ops`、`--oracle`、`--cursor`、`--batch`、`--pairs=1` 均通过。480 个旧控件后普通 section 的标题和按钮在首屏。select、type、key、choose 延迟同源跳转各派发一次。单步和批次局部替换各产生一次输入，dynamic 零输入，均展开和预览一次。误清空反例按预期失败。
 - dsh 原始批次只读核对。`2a8f071` 的 `baseline-v32__2026-12-30T17-04-20-607Z__96917` 62/63。`4014582` 的 `smoke-v31-perf__2026-12-31T01-37-22-301Z__7277` 32/33，两次失败均是 `agent-web-github-repo`。`candidate-v32__2026-12-31T01-40-36-148Z__7890` 63/63。正式批次使用原清单 v31，均为干净检出且加载版本与运行器一致。
 - `4014582` 的 form-v7 用采集版 `verifyIndex` 回放。`form-v7-1798681656802-9179` 预跑 6/6，`form-v7-1798681705077-9450` 全量 36/36，双勾选两轮门槛均通过。全量 C → D 调用 199 → 181，令牌 5,134,687 → 4,821,731，E2E 315.845 → 292.408 秒。操作轮次中位数 keyboard 6 → 8、async 5 → 6、fields 3 → 3。`form-v7-1798682348655-12949` 混合 6/6，D 采用混合计划 2/3，调用 23 → 18，E2E 32.192 → 33.634 秒。

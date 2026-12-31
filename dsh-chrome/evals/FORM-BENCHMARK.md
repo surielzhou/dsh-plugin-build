@@ -65,7 +65,7 @@ Chrome 159.0.8154.113，`--plan` 在同一合成页交替执行三对输入、�
 
 ## 复测步骤
 
-本次驱动和候选插件统一使用下方 `CANDIDATE_COMMIT` 的同一份干净检出，核对 `driverDigest()` 为 `924f558ce5fa08c8c29ba5dc8024770e3ef731d0278a905f19976bb434636cb8`。从 `dsh-chrome/` 运行。先遵循[运行器要求](RUNNER.md)核对安装、独立评测 profile、单桥、五个扩展能力关闭、清洁状态和加载路径。由 dsh 管理评测目录。不要切换其他正在使用的工作区。仅 A/B 允许固定新版 runner 评测旧插件，要求显式指定实际加载的完整提交，执行前后分别核对。正式基线仍要求同一检出。
+本次驱动和候选插件统一使用下方 `CANDIDATE_COMMIT` 的同一份干净检出，核对 `driverDigest()` 为 `aed5d872c01cb86fcf716476e978e180b3b16fdffaca18fe52793a549857957b`。从 `dsh-chrome/` 运行。先遵循[运行器要求](RUNNER.md)核对安装、独立评测 profile、单桥、五个扩展能力关闭、清洁状态和加载路径。由 dsh 管理评测目录。不要切换其他正在使用的工作区。仅 A/B 允许固定新版 runner 评测旧插件，要求显式指定实际加载的完整提交，执行前后分别核对。正式基线仍要求同一检出。
 
 ```bash
 node --input-type=module -e "import {driverDigest} from './evals/runner/form-benchmark.mjs'; console.log(driverDigest())"

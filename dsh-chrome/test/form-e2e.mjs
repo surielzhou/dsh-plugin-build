@@ -182,6 +182,7 @@ async function registerHost(cdp, counts, origin) {
   const claim = await call('chrome_tabs', { action: 'claim', tabId: 1 });
   if (cursorOnly) assert.deepEqual(JSON.parse(JSON.stringify(claim)), claim, 'claim must be lossless JSON');
   return {
+    lastAudit: () => state.audit.at(-1),
     navigateFixture() {
       assert.ok(evalFixture && origin?.startsWith('http://127.0.0.1:'));
       return call('chrome_eval',{

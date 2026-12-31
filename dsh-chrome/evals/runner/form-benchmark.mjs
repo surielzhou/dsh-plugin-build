@@ -160,14 +160,20 @@ function batchAuditMatches(entries, result, code, input) {
   return progress.length===items.length;
 }
 
-// A pre-dispatch refusal or a tab/read timeout can leave just the grant.
+function authorized(entry, kind, input) {
+  return entry.decision === 'allow' || (kind === 'tabs.create' && entry.actionClass === kind &&
+    !!entry.origin && entry.origin === siteOriginOf(input.url) && ['allow-once','allow-site','allow-all'].includes(entry.decision));
+}
+
+// Earlier hosts sometimes recorded only the grant for pre-dispatch failures.
 // Page writes always need terminal proof.
 const grantOnlyTimeouts = new Set([
   'act.wait','observe','screenshot',
   'tabs.list','tabs.create','tabs.claim','tabs.activate','tabs.close','tabs.group',
 ]);
 
-function grantOnlyFailure(entries, kind, code, {tabId, ms, url}) {
+function grantOnlyFailure(entries, kind, code, input) {
+  let {tabId, ms} = input;
   const first = entries[0];
   const expected = (code === 'TIMEOUT' && grantOnlyTimeouts.has(kind)) ||
     (code === 'TAB_NOT_FOUND' && kind === 'tabs.claim') ||
@@ -175,10 +181,7 @@ function grantOnlyFailure(entries, kind, code, {tabId, ms, url}) {
     (code === 'INVALID_ARGS' && kind === 'act.wait' && Number.isFinite(ms) && (ms < 0 || ms > 60000));
   if (!expected || first.actionClass !== kind || entries.some(a => a.reasonCode || a.batch ||
       a.writeAttempted || a.snapshotInvalidated || a.claimChanged || a.connectionLost)) return false;
-  if (first.decision !== 'allow') {
-    return kind === 'tabs.create' && entries.length === 1 && !!first.origin && first.origin === siteOriginOf(url) &&
-      ['allow-once','allow-site','allow-all'].includes(first.decision);
-  }
+  if (!authorized(first,kind,input)) return false;
   if (entries.length === 1) return true;
   // claimTab may verify the old snapshot before another tabs.list times out.
   if (typeof tabId === 'string' && /^\d+$/.test(tabId)) tabId = Number(tabId);
@@ -213,17 +216,16 @@ function auditMatches(replay, audit, summary, calls, results) {
           (a.decision === 'progress' && kind !== 'act.batch'))) return false;
     const code = result.error?.code ?? result.error?.info?.code;
     const last = entries.at(-1);
+    const granted = a => a.actionClass === kind && authorized(a, kind, input);
+    const unexpected = a => a.decision !== 'progress' && !authorized(a, kind, input);
     if (result.message?.isError) {
       if (!result.meta?.writeAttempted && !result.error?.writeAttempted && !result.error?.info?.writeAttempted &&
           grantOnlyFailure(entries, kind, code, input)) continue;
       if (!code || last.reasonCode !== code || last.actionClass !== kind) return false;
       if (last.decision === 'deny') {
         if (!isPreflightDenial(entries, code, name, kind)) return false;
-      } else if (last.decision !== 'error' ||
-          !entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
-          entries.slice(0,-1).some(a => !['allow','progress'].includes(a.decision))) return false;
-    } else if (!entries.some(a => a.actionClass === kind && a.decision === 'allow') ||
-        entries.some(a => !['allow','progress'].includes(a.decision))) return false;
+      } else if (last.decision !== 'error' || !entries.some(granted) || entries.slice(0,-1).some(unexpected)) return false;
+    } else if (!entries.some(granted) || entries.some(unexpected)) return false;
     if (kind === 'act.batch' && !batchAuditMatches(entries,result,code,input)) return false;
   }
   return true;

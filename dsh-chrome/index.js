@@ -780,14 +780,12 @@ export function apply(ctx, config) {
           return value;
         } catch (error) {
           const context = policyContext.get(exec);
-          const binding = context?.binding;
           const batch = context?.batch;
-          if (batch || context?.refusedBeforeWrite || context?.writeAttempted || context?.executionDenied || (binding && !binding.current()) || binding?.shouldReportInvalidation || error?.code === 'STALE_REF') {
-            await audit(exec, {
-              origin: context?.origin, actionClass: context?.actionClass ?? auditFieldsFor(exec).actionClass,
-              decision: 'error', batch, reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
-            });
-          }
+          // A grant alone cannot distinguish a pre-dispatch stop from a lost receipt.
+          await audit(exec, {
+            origin: context?.origin, actionClass: context?.actionClass ?? auditFieldsFor(exec).actionClass,
+            decision: 'error', batch, reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
+          });
           if (batch && !error?.batch) throw batchFailure(error, batch, context.batchArgs?.steps);
           if (context?.completedFields && !error?.fields) throw fillFailure(error, context.completedFields);
           if (context?.writeAttempted && error instanceof Error && !(error instanceof SelectRefusal)) {

@@ -2438,6 +2438,19 @@ for (const [name, args, step, code] of [
   assert.ok(db.state.audit.at(-1).claimChanged);
 }
 
+// #119: every error after a grant has a terminal row, even before a write.
+for (const [name,args,code] of [
+  ['chrome_act',{action:'wait',ms:60001},'INVALID_ARGS'],
+  ['chrome_tabs',{action:'claim',tabId:999},'TAB_NOT_FOUND'],
+  ['chrome_tabs',{action:'activate',tabId:999},'TAB_NOT_OWNED'],
+]) {
+  const {call,db} = await setup();
+  await assert.rejects(call(name,args),{code});
+  const last=db.state.audit.at(-1);
+  assert.equal(last.reasonCode,code);
+  assert.deepEqual(db.state.audit.filter(r=>r.callId===last.callId).map(r=>r.decision),['allow','error']);
+}
+
 // #88: a failed ref check before the field write has no write uncertainty.
 for (const sent of [false, true]) {
   const { page, act } = await setup();

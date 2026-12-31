@@ -105,6 +105,8 @@ export async function verifyVisualOps({host, cdp, evaluate, open}) {
   await page("art.onmouseenter=()=>art.replaceWith(art.cloneNode());true");
   const hover = await screenshot();
   await assert.rejects(attempt(hover),{code:'OBSCURED'});
+  const stop = host.lastAudit();
+  assert.deepEqual([stop.actionClass,stop.decision,stop.reasonCode],['act.point','error','OBSCURED']);
   assert.equal(await page('trace.length'),0);
   const reload = await screenshot();
   await open('/wizard.html');

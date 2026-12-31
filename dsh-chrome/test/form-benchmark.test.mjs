@@ -284,7 +284,10 @@ for (const [grantCode,timeoutProbe] of [
 for (const grant of ['allow-once','allow-site','allow-all']) {
   const probe=sample(jobs[0],{timeoutProbe:['chrome_tabs',{action:'create',url:origin}],grant});
   assert.deepEqual(assess(probe).failures,[]);
-  probe.audit.find(a=>a.decision===grant).origin='https://wrong.test';
+  const entry=probe.audit.find(a=>a.decision===grant);
+  probe.audit.splice(probe.audit.indexOf(entry)+1,0,{...entry,decision:'error',reasonCode:'TIMEOUT'});
+  assert.deepEqual(assess(probe).failures,[]);
+  entry.origin='https://wrong.test';
   assert.ok(assess(probe).failures.includes('audit-evidence'));
 }
 assert.ok(assess(sample(jobs[0],{timeoutProbe:['chrome_act',{action:'wait',ms:5}],grantCode:'INVALID_ARGS'}))
