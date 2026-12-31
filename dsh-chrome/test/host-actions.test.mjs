@@ -2333,6 +2333,7 @@ for (const [name, args, step, match] of [
 // #87: the first tabs.list precedes document verification and authorization.
 for (const [name, args] of [
   ['chrome_upload', { ref: 'e1', files: uploadFiles }],
+  ['chrome_act',{action:'replaceText',ref:'e1',oldText:'x',newText:'y'}],
   ...['setValue','selectText','paste','focus'].map(action =>
     ['chrome_act',{action,ref:'e1',...(action === 'focus' ? {} : {text:'x'})}]),
   ...[{ action: 'click' }, { action: 'type', text: 'x' }, { action: 'select', value: 'x' },

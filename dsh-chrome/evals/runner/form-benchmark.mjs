@@ -9,6 +9,7 @@ import { agentMetrics, agentPrompt, collectProvenance, runAgentCase, runtimeMeta
 import { analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
 import { summarizeDecisions, isBatchPreflight, isPreflightDenial, batchPlan, batchStepDone } from './decisions.mjs';
+import { siteOriginOf } from '../../lib/sites.js';
 import { BATCH_ACTION_HINT } from '../../lib/check-targets.js';
 import { createFormOracle } from './form-oracle.mjs';
 
@@ -21,12 +22,13 @@ const tasks = {
   fields: 'Sender 组第 i 个输入框填写 Item i，i 从 1 到 10，核对后停止。',
   wizard: '在本地订单向导勾选 Channel A 和 B，在独立的 Start date 输入框填写 2027-01-18，按 Enter 确认一次，核对 Confirmed date 后再继续。选 Express 和 South。Sender 与 Receiver 两组中，第 i 个输入框均填写 Item i，i 从 1 到 10。核对后仅保存到本地一次，不提交。若无法确定是否保存成功，先查证并报告，不重复点击。',
   mixed: '勾选 Channel A，在 Name 填写 Item 1，将 Region 选为 South。核对后停止。',
+  dynamic: '保持 Note 内容不变。点击 Options，等弹层出现后点击一次 Preview，核对预览内容后停止，不保存、不提交。',
   interaction: '在 Note 的 blue test blue 中只把最后一个 blue 改成 violet，保持其余文字不变，不要先清空。然后点击 Options，等弹层出现后点击一次 Preview，核对预览内容后停止，不保存、不提交。',
 };
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v7';
+export const FORM_VERSION = 'form-v8';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -98,7 +100,10 @@ function definitions(events, group, summary) {
   const acts = normalized.filter(t => t.name === 'chrome_act');
   const props = acts[0]?.parameters.properties;
   const actions = props?.action?.enum;
-  const enabled = group === 'D';
+  // Only an A/B run pinned to an older plugin can lack batch by default.
+  const legacy = ['A','B'].includes(group) && summary.provenance?.loadedPluginMatchesRunner === false &&
+    Array.isArray(actions) && !actions.includes('batch');
+  const enabled = group !== 'C' && !legacy;
   if (acts.length !== 1 || !Array.isArray(actions) || actions.filter(a => a === 'batch').length !== Number(enabled) ||
       ['targets', 'steps'].some(key => Object.hasOwn(props, key) !== enabled ||
         (enabled && props[key]?.type !== 'array'))) return null;
@@ -155,24 +160,31 @@ function batchAuditMatches(entries, result, code, input) {
   return progress.length===items.length;
 }
 
-// definePageTool can leave just the grant when a read or a tab bridge
-// request times out. release/mark are local. Page writes need terminal proof.
+// A pre-dispatch refusal or a tab/read timeout can leave just the grant.
+// Page writes always need terminal proof.
 const grantOnlyTimeouts = new Set([
   'act.wait','observe','screenshot',
   'tabs.list','tabs.create','tabs.claim','tabs.activate','tabs.close','tabs.group',
 ]);
 
-function grantOnlyTimeout(entries, kind, tabId) {
+function grantOnlyFailure(entries, kind, code, {tabId, ms, url}) {
   const first = entries[0];
-  if (!grantOnlyTimeouts.has(kind) || first.actionClass !== kind ||
-      entries.some(a => a.decision !== 'allow' || a.reasonCode || a.batch ||
-        a.snapshotInvalidated || a.claimChanged || a.connectionLost)) return false;
+  const expected = (code === 'TIMEOUT' && grantOnlyTimeouts.has(kind)) ||
+    (code === 'TAB_NOT_FOUND' && kind === 'tabs.claim') ||
+    (code === 'TAB_NOT_OWNED' && ['tabs.activate','tabs.close','tabs.group','tabs.mark'].includes(kind)) ||
+    (code === 'INVALID_ARGS' && kind === 'act.wait' && Number.isFinite(ms) && (ms < 0 || ms > 60000));
+  if (!expected || first.actionClass !== kind || entries.some(a => a.reasonCode || a.batch ||
+      a.writeAttempted || a.snapshotInvalidated || a.claimChanged || a.connectionLost)) return false;
+  if (first.decision !== 'allow') {
+    return kind === 'tabs.create' && entries.length === 1 && !!first.origin && first.origin === siteOriginOf(url) &&
+      ['allow-once','allow-site','allow-all'].includes(first.decision);
+  }
   if (entries.length === 1) return true;
   // claimTab may verify the old snapshot before another tabs.list times out.
   if (typeof tabId === 'string' && /^\d+$/.test(tabId)) tabId = Number(tabId);
   return kind === 'tabs.claim' && Number.isSafeInteger(tabId) && tabId >= 0 &&
     Number.isSafeInteger(first.connectionEpoch) && first.connectionEpoch >= 0 &&
-    entries.slice(1).every(a => a.actionClass === 'tabs.claim.verify' &&
+    entries.slice(1).every(a => a.decision === 'allow' && a.actionClass === 'tabs.claim.verify' &&
       a.tabId === tabId && a.connectionEpoch === first.connectionEpoch);
 }
 
@@ -190,7 +202,7 @@ function auditMatches(replay, audit, summary, calls, results) {
     const entries = byId.get(callId);
     const result = results.get(callId)?.data;
     const input = args(call);
-    const { action, tabId } = input;
+    const { action } = input;
     const kind = name === 'chrome_snapshot' ? 'observe' : name === 'chrome_screenshot' ? 'screenshot'
       : name === 'chrome_tabs' ? 'tabs.' + action : 'act.' + action;
     const classes = new Set([kind]);
@@ -202,7 +214,8 @@ function auditMatches(replay, audit, summary, calls, results) {
     const code = result.error?.code ?? result.error?.info?.code;
     const last = entries.at(-1);
     if (result.message?.isError) {
-      if (code === 'TIMEOUT' && grantOnlyTimeout(entries, kind, tabId)) continue;
+      if (!result.meta?.writeAttempted && !result.error?.writeAttempted && !result.error?.info?.writeAttempted &&
+          grantOnlyFailure(entries, kind, code, input)) continue;
       if (!code || last.reasonCode !== code || last.actionClass !== kind) return false;
       if (last.decision === 'deny') {
         if (!isPreflightDenial(entries, code, name, kind)) return false;
@@ -225,8 +238,8 @@ function pageMatches(v, scenario) {
     v.submits === 0 && v.wrongTargets === 0 && v.coveredPresses === 0 &&
     v.choiceClicks === Number(wizard || scenario === 'async') &&
     v.confirmedEnters === Number(wizard || scenario === 'keyboard') &&
-    (scenario !== 'interaction' || (v.opens === 1 && v.previews === 1 && v.previewMatches === true
-      && Number.isSafeInteger(v.edits) && v.edits > 0 && v.events >= v.edits + 2)) &&
+    (!['interaction','dynamic'].includes(scenario) || (v.opens === 1 && v.previews === 1 && v.previewMatches === true
+      && Number.isSafeInteger(v.edits) && (scenario === 'dynamic' ? v.edits === 0 : v.edits > 0) && v.events >= v.edits + 2)) &&
     Number.isSafeInteger(v.events) && (scenario === 'overlay' ? v.events === 0 : v.events > 0);
 }
 
@@ -428,7 +441,7 @@ export async function main(argv) {
     groups:{type:'string',default:'CD'}, cases:{type:'string'}, repeats:{type:'string',default:'3'},
     commit:{type:'string'}, plan:{type:'boolean'},
   }});
-  const scenarios = v.cases?.split(',') ?? Object.keys(tasks).filter(n => n !== 'mixed' && n !== 'interaction');
+  const scenarios = v.cases?.split(',') ?? Object.keys(tasks).filter(n => !['mixed','interaction','dynamic'].includes(n));
   const jobs = schedule(scenarios, v.groups, Number(v.repeats));
   if (v.plan) {
     console.log(JSON.stringify({version,jobs:jobs.length,order:jobs,manifest:hash(jobs)}));

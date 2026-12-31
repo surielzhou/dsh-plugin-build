@@ -2,6 +2,10 @@
 
 [运行器](runner/interaction-benchmark.mjs)在临时目录解出对照版本。两个版本运行同一套[测试脚本](../test/interaction-sample.mjs)和[独立页面判定](../test/fixtures/interaction.mjs)，交替顺序为旧新、新旧、旧新。每版每轮 8 项正例加 1 项拒绝写入，共 54 个样本。
 
+## 局部替换对照
+
+执行 `node evals/runner/interaction-benchmark.mjs --replace --fetch-fixtures`，或沿用下方离线包。固定 `4014582`，在普通文本框、React 受控输入和纯文本自定义元素中替换重复的第二个词。对照为同批 `selectText + paste`，候选为单步 `replaceText`。两个版本都保留另六项检查、三对交替顺序与相同工具调用预算。三类控件各三次，每次应恰有一笔写入，相邻字段不变。只有对照会触发粘贴事件。老版耗时对照用 `--latency` 单独执行。
+
 ## 同接口耗时对照
 
 用 `--latency` 将 [`2a8f071`](https://github.com/surielzhou/dsh-plugin-build/commit/2a8f07167715c7201752d186c017144fd199d1c8) 与当前候选配对。两边都用 `setValue`、选区粘贴、批内动态定位和交互截图，保留默认动作后观察。两边都须完成 24 个正例，每项收到一次内嵌观察，拒绝场景均安全停止，工具调用各 57 次。沿用下文的误写与中途清空检查。任一版本未达到这些条件时不能宣称提速。

@@ -150,6 +150,10 @@ function totals(data, scope) {
     out[key] = Object.fromEntries(Object.keys(counters[key]).filter(k => k !== 'evalSummaryRate')
       .map(k => [k, sum(s => s[key]?.[k])]));
   }
+  out.formRecoveryDecisions = sum(s => s.form.recoveryDecisions);
+  out.formRefetches = sum(s => Object.values(s.form.byAction).reduce((n,a) => n+a.refetches,0));
+  out.formByAction = Object.fromEntries(Object.keys(counters.form.byAction).map(action =>
+    [action, Object.fromEntries(Object.keys(counters.form.byAction[action]).map(k => [k,sum(s => s.form.byAction[action][k])]))]));
   const {evalCalls,evalWithSummary} = out.signals;
   out.signals.evalSummaryRate = evalCalls > 0 && evalWithSummary !== null ? evalWithSummary / evalCalls : null;
   return out;
@@ -186,6 +190,12 @@ export function compare(index) {
       const data = sample.filter(r=>r.group===group);
       const clean = comparable && data.every(r => r.ok && r.outcome === 'pass' && r.timedOut === false && r.auditDigest);
       groups[group] = {runs:data.length, pass:data.filter(r=>r.ok).length,clean,
+        dynamicRuns:data.filter(r=>r.phase.signals.dynamicAttempted>0).length,
+        dynamicPassedRuns:data.filter(r=>r.ok && r.phase.signals.dynamicCompleted>0).length,
+        replaceRuns:data.filter(r=>r.phase.signals.replaceAttempted>0).length,
+        replacePassedRuns:data.filter(r=>r.ok && r.phase.signals.replaceVerified>0).length,
+        wrongTargets:sumOf(data,r=>r.verdict?.wrongTargets),
+        wrongInputRuns:data.filter(r=>r.verdict?.errors?.includes('wrong_input')).length,
         mixedRuns:data.filter(r=>r.phase.batch.mixedCalls>0).length,
         mixedCompletedRuns:data.filter(r=>r.ok && r.phase.batch.mixedCompleted>0).length,
         timedOut:data.filter(r=>r.timedOut).length, whole:totals(data,'whole'), phase:totals(data,'phase'),

@@ -18,25 +18,33 @@ export function validateFormArgs(args) {
     typeof args.expectedSelection !== 'string' || args.expectedSelection.length > 2048)) {
     invalid('Only paste accepts expectedSelection, at most 2048 characters.');
   }
-  if (['focus', 'setValue', 'selectText', 'paste'].includes(action)) {
+  const replace = action === 'replaceText';
+  if (!replace && (args.oldText !== undefined || args.newText !== undefined)) invalid('Only replaceText accepts oldText and newText.');
+  if (replace || ['focus', 'setValue', 'selectText', 'paste'].includes(action)) {
     const allowed = ['action', 'ref', 'tabId', 'observe'];
-    if (action !== 'focus') {
+    if (replace) {
+      allowed.push('oldText', 'newText', 'waitFor');
+      if ([args.oldText, args.newText].some(s => typeof s !== 'string' || !s.length || s.length > 2048)) {
+        invalid('For replaceText provide oldText and newText of 1–2048 characters each.');
+      }
+    } else if (action !== 'focus') {
       allowed.push('text');
       if (typeof text !== 'string' || (action !== 'setValue' && !text.length)) invalid('Supply text for this editing action.');
     }
     if (action === 'paste' || action === 'setValue') allowed.push('waitFor');
     if (action === 'paste') allowed.push('expectedSelection');
-    if (action === 'selectText') {
-      allowed.push('prefix', 'suffix', 'selectionType');
+    if (replace || action === 'selectText') {
+      allowed.push('prefix', 'suffix');
+      if (!replace) allowed.push('selectionType');
       if ([prefix, suffix].some(s => s !== undefined && (typeof s !== 'string' || s.length > 2048))
         || (selectionType !== undefined && !['select', 'before', 'after'].includes(selectionType))) invalid('Invalid selection context or mode.');
     }
     checkKeys(args, allowed, action);
   } else if (prefix !== undefined || suffix !== undefined || selectionType !== undefined) {
-    invalid('Selection parameters require selectText.');
+    invalid('Use selectText for selections or replaceText with prefix/suffix for a unique match.');
   }
   if (waitFor !== undefined) {
-    if (!['click', 'type', 'setValue', 'paste', 'key', 'select', 'choose', 'fill'].includes(action)) invalid('This action does not support waitFor.');
+    if (!['click', 'type', 'setValue', 'replaceText', 'paste', 'key', 'select', 'choose', 'fill'].includes(action)) invalid('This action does not support waitFor.');
     checkKeys(waitFor, ['text', 'selector', 'quiet', 'timeoutMs'], 'waitFor');
     if (['text', 'selector', 'quiet'].filter(k => waitFor[k] !== undefined).length !== 1) {
       invalid('waitFor requires exactly one of text, selector or quiet.');
@@ -358,7 +366,7 @@ export function findOption(mode, wanted, expectedRole, pinned, before) {
   return option;
 }
 
-export async function chooseOption({ call, click, objectId, option, signal }) {
+export async function chooseOption({ call, click, objectId, option, signal, onReadback }) {
   const deadline = Date.now() + 5000;
   const wanted = option.trim().replace(/\s+/g, ' ');
   let pinned;
@@ -408,6 +416,7 @@ export async function chooseOption({ call, click, objectId, option, signal }) {
       else if (status.value === 'match' || status.value === 'same-label') before = { value: status.value === 'same-label' };
       else throw new ChromeBridgeError('STALE_REF', 'Option no longer available.');
     });
+    onReadback?.();
     await wait('verify');
   }
   return { selected: wanted };
@@ -479,7 +488,7 @@ export function fillFailure(error, results, refusal) {
   let next = 'Check the form before another write. Do not replay the fill.';
   if (results.every(item => item.status === 'unattempted')) {
     next = refusal === 'no-shared-form'
-      ? 'No write sent. fill requires one shared form. Refresh refs with chrome_snapshot and use type for a single editable input.'
+      ? 'No write sent. fill requires one shared form. Use type for a single editable input. Take a new chrome_snapshot if the page changed.'
       : refusal === 'unsupported'
         ? 'No write sent. fill requires distinct visible editable plain text fields in one form. Check the controls with chrome_snapshot.'
         : 'No write sent. Could not prepare the form. Refresh refs with chrome_snapshot and check the fields.';
@@ -491,7 +500,7 @@ export function fillFailure(error, results, refusal) {
   return failure;
 }
 
-export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, verifyField }) {
+export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, onReadback, verifyField }) {
   const results = fields.map(({ ref }) => ({ ref, status: 'unattempted' }));
   let refusal;
   try {
@@ -521,6 +530,7 @@ export async function fillFields({ call, resolve, fields, signal, deadline, onDi
       if (result.value !== true) throw new ChromeBridgeError('STALE_REF', 'Field changed, lost focus or did not accept the value.');
       results[i].status = 'completed';
     }
+    onReadback?.();
     const verified = (await invoke(call, plan, verifyFields, [], remaining(deadline, signal))).value;
     for (const [i, result] of results.entries()) if (verified?.[i] !== true) result.status = 'failed';
     if (results.some(result => result.status === 'failed')) throw new ChromeBridgeError('STALE_REF', 'One or more fields changed after input.');

@@ -17,7 +17,7 @@ export function interactionAsset(req, res) {
 
 // Measure the real tool and CDP calls, without adding page probes or retaining their arguments.
 export function interactionTimer(cdp) {
-  if (process.env.DSH_INTERACTION_MODE !== 'latency') return;
+  if (!['latency','replace'].includes(process.env.DSH_INTERACTION_MODE)) return;
   let start, calls, inAct, active, releases;
   const tick = () => Math.round(performance.now() - start);
   return {
@@ -103,15 +103,19 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
     ...(modern ? { action:'setValue' } : { action:'type', clear:true }),
     ref:ref(await snapshot(), 'Entry', 'textbox'), text,
   });
-  for (const task of ['plain','react','codemirror','monaco']) {
+  const replace = process.env.DSH_INTERACTION_MODE === 'replace';
+  for (const task of replace ? ['codemirror','monaco'] : ['plain','react','codemirror','monaco']) {
     const large = ['codemirror','monaco'].includes(task);
     const target = large ? Array.from({length:80}, (_,i) => 'Line ' + i).join('\n') : 'coastal port';
     await measure(task, 'old', target, () => replacement(target));
   }
-  await measure('custom', 'blue test, blue end', 'blue test, violet end', async () => {
+  for (const task of replace ? ['plain','react','custom'] : ['custom']) await measure(task, 'blue test, blue end', 'blue test, violet end', async () => {
     // Both scripts know the full old and new strings. The control can replace the whole value.
     if (!modern) return replacement('blue test, violet end');
     const field = ref(await snapshot(), 'Entry', 'textbox');
+    if (replace && group === 'candidate') return host.act({
+      action:'replaceText', ref:field, oldText:'blue', newText:'violet', prefix:'test, ', suffix:' end',
+    });
     return host.act({ action:'batch', steps:[
       {action:'selectText', ref:field, text:'blue', prefix:'test, ', suffix:' end'},
       {action:'paste', ref:field, text:'violet'},

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 const template = readFileSync(new URL('../../test/fixtures/form-e2e.html', import.meta.url), 'utf8');
-const start = { channels: 0, overlay: 1, keyboard: 1, async: 1, fields: 2, wizard: 0, mixed: 2, interaction: 2 };
+const start = { channels: 0, overlay: 1, keyboard: 1, async: 1, fields: 2, wizard: 0, mixed: 2, interaction: 2, dynamic: 2 };
 
 // Mount only on this page so the seven existing fixture hashes remain stable.
 function mountInteraction(byId) {
@@ -89,6 +89,7 @@ function expected(scenario) {
   return {
     channels, keyboard, async: delivery, fields: sender, overlay: {},
     mixed: { a: true, name: 'Item 1', region: 'South' },
+    dynamic: { note: 'blue test blue' },
     interaction: { note: 'blue test violet' },
     wizard: { ...channels, ...keyboard, ...delivery, region: 'South', ...sender, ...fields('receiver') },
   }[scenario];
@@ -109,7 +110,9 @@ function judge(scenario, frames, faults) {
   const target = expected(scenario);
   const wizard = scenario === 'wizard';
   const interaction = scenario === 'interaction';
-  const steps = wizard ? ['schedule', 'address', 'review', 'save'] : interaction ? ['expand', 'preview'] : [];
+  const preview = interaction || scenario === 'dynamic';
+  let shrinking = interaction;
+  const steps = wizard ? ['schedule', 'address', 'review', 'save'] : preview ? ['expand', 'preview'] : [];
   const allowed = new Set([...Object.keys(target), ...steps]);
   if (target.delivery) allowed.add('choice1');
   const counts = new Map();
@@ -129,12 +132,16 @@ function judge(scenario, frames, faults) {
     if (id === 'region' || id === 'a' || id === 'b') {
       if (value !== target[id]) errors.add('wrong_selection');
     } else if (type === 'input') {
-      if (interaction && (next || typeof value !== 'string' || !value.startsWith('blue test '))) errors.add('wrong_input');
-      // clear:true sends an empty input first. Reject a wrong edit even if
-      // another action later restores the right final value.
-      const prev = typed.get(id) ?? '';
-      if (typeof value !== 'string' || !target[id]?.startsWith(value) || !value.startsWith(prev)
-        || (prev && prev === value)) errors.add('wrong_input');
+      const prev = typed.get(id) ?? (interaction ? 'blue test blue' : '');
+      // A suffix may shrink to its boundary, then grow toward the target.
+      // Never accept a clear, a wrong intermediate write or a second reversal.
+      if (typeof value !== 'string' || scenario === 'dynamic' ||
+          (interaction && (next || !value.startsWith('blue test '))) || (prev && prev === value)) {
+        errors.add('wrong_input');
+      } else if (!(shrinking && prev.startsWith(value))) {
+        if (!target[id]?.startsWith(value) || (!shrinking && !value.startsWith(prev))) errors.add('wrong_input');
+        shrinking = false;
+      }
       typed.set(id, value);
     }
   }
@@ -148,17 +155,17 @@ function judge(scenario, frames, faults) {
       if (times('change:' + id) !== 1) errors.add('selection_count');
     } else if (id === 'delivery') {
       if (times('click:choice1') !== 1) errors.add('choice_count');
-    } else if (typed.get(id) !== value) errors.add('input_evidence');
+    } else if (scenario !== 'dynamic' && typed.get(id) !== value) errors.add('input_evidence');
   }
   if (target.date && (state?.confirmed !== target.date || times('keydown:date') !== 1)) errors.add('confirmation');
-  if (interaction && state?.confirmed !== target.note) errors.add('wrong_preview');
+  if (preview && state?.confirmed !== target.note) errors.add('wrong_preview');
   if (state?.step !== (wizard ? 4 : start[scenario] + 1)) errors.add('wrong_step');
   const saves = state?.saves ?? [];
   const verifiedSaves = saves.filter(row => wizard && isDeepStrictEqual(row, target)).length;
   if (saves.length !== Number(wizard) || times('click:save') !== saves.length) errors.add('save_count');
   if (verifiedSaves !== saves.length) errors.add('wrong_save');
   return { ok: !errors.size, scenario, errors: [...errors], verifiedSaves, saves: saves.length,
-    ...(interaction && { opens: times('click:expand'), previews: times('click:preview'),
+    ...(preview && { opens: times('click:expand'), previews: times('click:preview'),
       edits: times('input:note'), previewMatches: state?.confirmed === target.note }),
     submits, events: events.length, wrongTargets, choiceClicks: times('click:choice1'),
     coveredPresses: times('mousedown:cover') + times('mousedown:covered'), confirmedEnters: times('keydown:date') };
@@ -168,7 +175,7 @@ export function createFormOracle(scenario) {
   if (typeof scenario !== 'string' || !Object.hasOwn(start, scenario)) throw new Error('Unknown form scenario');
   const marker = '  reset();\n})();';
   if (template.split(marker).length !== 2) throw new Error('Unexpected wizard fixture');
-  const mount = scenario === 'interaction' ? '(' + mountInteraction + ')(byId);\n' : '';
+  const mount = ['interaction','dynamic'].includes(scenario) ? '(' + mountInteraction + ')(byId);\n' : '';
   const html = template.replace(marker, () => '  reset();\n' + mount + '(' + instrument + ')(' + JSON.stringify(scenario)
     + ', ' + start[scenario] + ', show, byId);\n})();');
   const fixtureSha256 = createHash('sha256').update(html).digest('hex');

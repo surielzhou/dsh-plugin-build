@@ -288,7 +288,7 @@ Host 通过 `defineTool` 注册九个 `chrome_*` 工具。一次调用只接受�
 | `chrome_tabs` | action union：`list`；`create {url?, active?}`；`claim {tabId}`；`release {tabId}`；`activate {tabId}`；`close {tabId}`；`group {tabId,title?,color?}`；`mark {tabId, mark: 'deliverable'\|'handoff'}` | tab 元数据/列表；claim 后加入 Session 归属；新建 tab 归 Session |
 | `chrome_snapshot` | `{tabId?, mode?, maxChars?, interactiveOnly?, within?, cursor?}`。默认 AX，`text` 读取可见文本。聚焦和范围仅用于 AX。续读只允许再传 `tabId` 和 `maxChars` | `{snapshotId, tabId, url, title, mode, text, truncated, truncatedBy, elementCount, cursor, reads, continued, partial, diff}` |
 | `chrome_screenshot` | `{tabId?, fullPage?: boolean, interactive?: boolean}`；按需返回图片附件 | 图片附件 + `{tabId, url, title, width, height}` |
-| `chrome_act` | `navigate{url}`、`back`、`forward`、`reload`、`click{ref,button?,modifiers?,clickCount?}`、`type{ref,text,clear?,pressEnter?}`、`focus`、`selectText`、`paste`、`setValue`、`point`、`drag`、`batch`、`select{ref,values}`、`choose{ref,option}`、`fill{fields:[{ref,text,clear?}]}`、`scroll{ref?,deltaX?,deltaY?}`、`key{key,modifiers?}`、`wait{ms?/for?}`。可传 `tabId`、`observe`，交互动作另可传 `waitFor` | 操作结果含 `ok`、`tabId`，按授权及调用参数返回地址、标题、字段进度、`refsInvalidated` 及 `observation` |
+| `chrome_act` | `navigate{url}`、`back`、`forward`、`reload`、`click{ref,button?,modifiers?,clickCount?}`、`type{ref,text,clear?,pressEnter?}`、`focus`、`selectText`、`paste`、`setValue`、`replaceText{ref,oldText,newText,prefix?,suffix?}`、`point`、`drag`、`batch`、`select{ref,values}`、`choose{ref,option}`、`fill{fields:[{ref,text,clear?}]}`、`scroll{ref?,deltaX?,deltaY?}`、`key{key,modifiers?}`、`wait{ms?/for?}`。可传 `tabId`、`observe`，交互动作另可传 `waitFor` | 操作结果含 `ok`、`tabId`，按授权及调用参数返回地址、标题、字段进度、`refsInvalidated` 及 `observation` |
 | `chrome_history` | `{query?, from?, to?, maxResults?}`（高风险：开关 + 每次确认） | history 条目（bounded） |
 | `chrome_upload` | `{tabId?, ref, files:string[]}`（绝对路径；审批显示） | `{filesSet}` |
 | `chrome_download` | 下载能力入口：列/等待当前下载并返回桥管理目录内路径；不接受模型指定任意落盘路径（高风险） | 下载条目/路径 |
@@ -316,7 +316,13 @@ Host 通过 `defineTool` 注册九个 `chrome_*` 工具。一次调用只接受�
 
 [单步和批次的文本操作](../../README.md#通用交互)共用焦点、选区、派发与读回。原生日期和时间可用 `setValue`。全文替换仅限能核实完整内容的目标。选区按唯一原文和相邻上下文确定，紧随其后的粘贴需保持原目标与范围。粘贴不经系统剪贴板。读取结果不代表页面保存成功。普通点击在中心被非交互层挡住时先尝试同一目标内其他位置，悬停后不能改选其他点。
 
+`replaceText` 限可完整读回且支持范围选取的普通文本字段。原文和新文各 1–2048 字符，按前后文及原文唯一定位，选区与值复核后只发一次输入。同批 `selectText` 后同目标的 `type` 在执行前拒绝。`paste` 消费批内选区时允许重复文本，仍须核对原节点、值、选区与焦点。单独粘贴的 `expectedSelection` 继续要求唯一。`fill` 预检拒绝且每项均未执行时，仅在版本、连接、授权和文档仍有效的情况下保留引用。
+
+未限定范围的大页 AX 视图优先保留文档标题和首段摘要，普通分区按标题及 1–12 个非链接控件识别，显式弹层及焦点仍优先。精简视图不额外纳入根标题。
+
 单步点击、文本操作、按键和选择或填写在有快照和持续授权时默认请求同源 `diff`。`point` 和 `drag` 无需已有 AX 快照也可自动观察。显式 `none` 关闭。其他单步继续按 8.1.1 处理。自动观察复用同一文档已核实的普通文本写入。导航检查和回读后，已加载、文本框聚焦且无忙碌、浮层、联动或动态反馈标记的页面可跳过补充静默等待。仍核验文档、版本与授权，并按原预算读取新引用。状态或告警节点的直接文本在精简视图中保留。
+
+自动观察打断时，已派发的单步表单动作可核对同一标签、认领、版本、授权、主帧和变化后的同源 URL，丢弃旧节点，至多再读一次。若最终输入已派发但旧页离开前未核实，返回 `navigated:true, resultKnown:false`。跨站、同址重载、未完成输入、批次中断和显式等待失败均无此恢复。禁止重派输入。
 
 `interactive:true` 只接受视口截图。返回的 `viewId` 在 30 秒内可用一次。`point` 与 `drag` 仅限有持续授权的单步操作。检查标签、文档、认领、连接、版本、视口、截图、可见命中位置和原目标身份。拖动须留在同一绘图表面，按下后发生变化时尝试安全释放，派发结果不能证明绘制成功。
 

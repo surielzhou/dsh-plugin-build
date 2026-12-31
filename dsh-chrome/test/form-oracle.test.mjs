@@ -87,6 +87,15 @@ const preview = {step:3, values:{note}, confirmed:note};
 const interaction = [input('note',note), click('expand'), click('preview')];
 const proof = await check('interaction', interaction, preview);
 assert.equal(proof.previewMatches,true);
+const shrink = ['blu','bl','b','','v','vi'].map(part=>input('note','blue test '+part));
+await check('interaction', [...shrink,...interaction], preview);
+for (const wrong of ['blue test blueviolet','blue test b','blue test v','blue test ']) {
+  await check('interaction', [...shrink,input('note',wrong),...interaction], preview, 'wrong_input');
+}
+const original = 'blue test blue';
+const unedited = {step:3,values:{note:original},confirmed:original};
+await check('dynamic',interaction.slice(1),unedited);
+await check('dynamic',[input('note',original),...interaction.slice(1)],unedited,'wrong_input');
 assert.deepEqual([proof.edits,proof.opens,proof.previews],[1,1,1]);
 assert.ok(!JSON.stringify(proof).includes(note));
 await check('interaction', [input('note',''), ...interaction], preview, 'wrong_input');

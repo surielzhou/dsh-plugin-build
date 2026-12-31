@@ -60,5 +60,14 @@ export async function verifySpa({host,cdp,evaluate,ref}) {
   await assert.rejects(host.snapshot({cursor:first.cursor}),{code:'STALE_STATE',message:/already used/});
   await host.snapshot();
   await assert.rejects(host.snapshot({cursor:second.cursor}),{code:'STALE_STATE',message:/newer snapshot/});
+  await page(`document.title = 'Repository description';
+    document.querySelector('main form').innerHTML = '<input aria-label="Archived">'.repeat(480);
+    const panel = document.querySelector('section[role=dialog]');
+    panel.removeAttribute('role'); panel.removeAttribute('aria-label');
+    document.activeElement.blur(); true`);
+  const ordinary = await host.snapshot({maxChars:500});
+  assert.match(ordinary.text,/Repository description/);
+  assert.match(ordinary.text,/Validation finished/);
+  ref(ordinary,'Save result','button');
   console.log('BLIND_SPA_OK', {archivedFields:480, explicitWaits:0, validationClicks:1});
 }

@@ -417,11 +417,12 @@ async function guards(host, cdp, counts) {
     await host.act({ action: 'click', ref: ref(view, 'Toggle cover', 'button') });
   }
   const beforeRefusal = (await evidence()).events.slice();
+  const formView = await host.snapshot();
   await assert.rejects(host.act({
-    action: 'fill', fields: [{ ref: ref(await host.snapshot(), dateLabel, 'textbox'), text: 'wrong' }],
+    action: 'fill', fields: [{ ref: ref(formView, dateLabel, 'textbox'), text: 'wrong' }],
   }), {code: 'INVALID_ACTION', message: /No write sent.*one shared form/});
   await assert.rejects(host.act({
-    action: 'choose', ref: ref(await host.snapshot(), 'Region', 'combobox'), option: 'South',
+    action: 'choose', ref: ref(formView, 'Region', 'combobox'), option: 'South',
   }), {code: 'INVALID_ACTION', message: /Native dropdown/});
   assert.deepEqual((await evidence()).events, beforeRefusal);
   const delivery = ref(await host.snapshot(), 'Delivery', 'combobox');
@@ -557,7 +558,7 @@ async function verifyLocal(cdp, counts) {
     } else {
       const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
       for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save',
-        'mixed-plan', 'mixed', 'interaction-plan', 'interaction', 'interaction-clear']) {
+        'mixed-plan', 'mixed', 'interaction-plan', 'interaction', 'interaction-clear', 'dynamic', 'dynamic-plan']) {
         const scenario = test.endsWith('-save') ? 'wizard' : test.replace(/-(plan|clear)$/, '');
         oracle = createFormOracle(scenario);
         await open(oracle.path);
@@ -603,23 +604,24 @@ async function exerciseOracle(host, cdp, counts, scenario) {
       ref: ref(view, 'sender ' + (i + 1), 'textbox'), text: 'Item ' + (i + 1), clear: true,
     }));
     await host.act({ action: 'fill', fields });
-  } else if (scenario.startsWith('interaction')) {
+  } else if (scenario.startsWith('interaction') || scenario.startsWith('dynamic')) {
     const view = await host.snapshot({ interactiveOnly: true });
     const note = ref(view, 'Note', 'textbox');
-    if (scenario === 'interaction-plan') {
+    const edit = {action:'replaceText',ref:note,oldText:'blue',newText:'violet',prefix:'test '};
+    const editing = scenario.startsWith('interaction');
+    if (scenario.endsWith('-plan')) {
       const result = await host.act({ action: 'batch', steps: [
-        {action:'selectText', ref:note, text:'blue', prefix:'test '},
-        {action:'paste', ref:note, text:'violet'},
+        ...(editing ? [edit] : []),
         {action:'click', ref:ref(view, 'Options', 'button')},
         {action:'click', locator:{role:'button', name:'Preview'}},
       ] });
-      assert.deepEqual(result.batch.items.map(item => item.status), ['verified','verified','completed','completed']);
+      assert.deepEqual(result.batch.items.map(item => item.status), [...(editing ? ['verified'] : []),'completed','completed']);
     } else {
       if (scenario === 'interaction-clear') {
         await assert.rejects(host.act({action:'setValue',ref:note,text:''}), {code:'ACTION_FAILED'});
         assert.equal(await evaluate(cdp, 'document.getElementById("note").value'), 'blue test blue');
       }
-      await host.act({action:'setValue',ref:await find('Note','textbox'),text:'blue test violet'});
+      if (editing) await host.act({...edit,ref:await find('Note','textbox')});
       await host.act({action:'click',ref:await find('Options','button'),waitFor:{text:'Preview'}});
       await click('Preview', 'button');
     }

@@ -51,7 +51,13 @@ for (const step of [
   {action:'paste',ref:'e1',text:''}, {action:'selectText',ref:'e1',text:'x',selectionType:'all'},
   {action:'focus',ref:'e1',text:'x'}, {action:'setValue',ref:'e1',text:'x',clear:false},
 ]) invalid([click, step]);
-const fake = Object.fromEntries([...plan.flatMap(Object.keys), 'tabId', 'steps', 'targets', 'observe', 'prefix','suffix','selectionType','expectedSelection']
+const edit = { action:'replaceText', ref:'e1', oldText:'red', newText:'blue' };
+assert.deepEqual(validatePlan([edit]), ['e1']);
+for (const args of [{oldText:''}, {newText:''}, {oldText:'x'.repeat(2049)}, {prefix:1}, {selectionType:'after'}, {ref:undefined}]) {
+  invalid([click, {...edit,...args}]);
+}
+assert.throws(() => validatePlan([{action:'selectText',ref:'e1',text:'a'},click,{action:'type',ref:'e1',text:'b'}]), /Step 3:.*replaceText/);
+const fake = Object.fromEntries([...plan.flatMap(Object.keys), 'oldText', 'newText', 'tabId', 'steps', 'targets', 'observe', 'prefix','suffix','selectionType','expectedSelection']
   .map(k => [k, { type: 'string', description: 'single' }]));
 const { items } = planSchema(fake);
 assert.equal(items.additionalProperties, false);

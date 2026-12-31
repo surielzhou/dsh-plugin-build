@@ -221,6 +221,18 @@ assert.equal(postActionOriginDecision('about:blank', { allowedOrigins: [] }).all
   const before = [root([]),field(2,'form','Archive',{},old.map(n=>n.nodeId)),...old];
   const previous = compressAxTree(before,{maxChars:500}).previous;
   assert.equal(previous.complete,false);
+  for (const role of ['region','section','generic']) {
+    const ordinary = [{...root([3,8]), description:{value:'Project docs'}},...before.slice(1),
+      field(3,role,'',{},[4,5,6]),field(4,'heading','Validation finished'),field(5,'textbox','Query'),
+      field(6,'button','Save result'),field(8,'paragraph','',{},[9]),field(9,'StaticText','Repository summary')];
+    const page = compressAxTree(ordinary,{maxChars:500});
+    assert.match(page.text,/^\[e1\] RootWebArea "Wizard — Project docs"/);
+    assert.match(page.text,/Repository summary/);
+    assert.match(page.text,/Validation finished[\s\S]*Query[\s\S]*Save result/);
+    const controls = compressAxTree(ordinary,{interactiveOnly:true,maxChars:500});
+    assert.doesNotMatch(controls.text,/Project docs|Repository summary/);
+    assert.match(controls.text,/Save result/);
+  }
   const opened = [root([3]),...before.slice(1),field(3,'dialog','Validation',{},[4,5]),
     field(4,'textbox','Query'),field(5,'button','Apply')];
   for (const options of [{},{interactiveOnly:true},{diff:true,previous}]) {

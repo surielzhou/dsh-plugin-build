@@ -71,24 +71,24 @@ export async function verifyBlindHost(setup, A, B) {
   }
 
   // Force a route change inside the AX read, independently of Chrome timings.
-  for(const mode of ['same','cross','again']) {
+  for (const action of ['click','key']) for (const mode of ['same','cross','again']) {
     const host=await setup({grantB:true});
-    let clicks=0, reads=0;
+    let writes=0, reads=0;
     host.page.onStep=(step,params)=>{
-      if(params?.type==='mousePressed') clicks++;
+      if (['mousePressed','rawKeyDown','keyDown'].includes(params?.type)) writes++;
       if(step!=='Accessibility.getFullAXTree') return;
       if(++reads===1 || mode==='again') {
         host.tab.url=(mode==='cross'?B:A)+'/next'+reads;
         host.page.loaderId='next'+reads;
       }
     };
-    const result=host.act({action:'click',ref:'e1',observe:'full'});
+    const result=host.act(action === 'click' ? {action,ref:'e1',observe:'full'} : {action,key:'Escape'});
     if(mode==='same') {
       const value=await result;
       assert.equal(value.observation.url,A+'/next1');
       assert.equal(value.navigated,true);
     } else await assert.rejects(result,{code:'STALE_STATE'});
-    assert.equal(clicks,1);
+    assert.equal(writes,1);
     assert.equal(reads,mode==='cross'?1:2);
   }
   console.log('BLIND_HOST_OK');

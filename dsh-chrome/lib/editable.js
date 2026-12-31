@@ -1,15 +1,16 @@
 import { ChromeBridgeError } from './errors.js';
 
-export const textActions = new Set(['type', 'setValue', 'focus', 'selectText', 'paste']);
+export const textActions = new Set(['type', 'setValue', 'replaceText', 'focus', 'selectText', 'paste']);
 
-export function editOptions({ action, text = '', clear, prefix, suffix, selectionType, expectedSelection }, single = false) {
-  return { action, text, clear: action === 'setValue' || clear === true, prefix, suffix, selectionType, expectedSelection,
+export function editOptions({ action, text = '', oldText, newText, clear, prefix, suffix, selectionType, expectedSelection }, single = false) {
+  return { action, text: action === 'replaceText' ? newText : text, oldText,
+    clear: action === 'setValue' || clear === true, prefix, suffix, selectionType, expectedSelection,
     password: single && action === 'type' };
 }
 
 // Runs on the pinned node. The old document, selection and expected result
 // stay in one short-lived CDP object group and never cross the bridge.
-export function editField(mode, { action, text, clear, prefix = '', suffix = '', selectionType = 'select', expectedSelection, password }, prior) {
+export function editField(mode, { action, text, oldText, clear, prefix = '', suffix = '', selectionType = 'select', expectedSelection, password }, prior) {
   if (!(this instanceof Element)) return false;
   const { localName, type } = this;
   const input = localName === 'input';
@@ -17,8 +18,10 @@ export function editField(mode, { action, text, clear, prefix = '', suffix = '',
   const editable = !input && !area;
   const date = input && ['date', 'time', 'datetime-local', 'month', 'week'].includes(type);
   const native = date || (input && ['number', 'email'].includes(type));
+  const replace = action === 'replaceText';
   const select = action === 'selectText', paste = action === 'paste', focus = action === 'focus';
-  if (typeof text !== 'string' || (date && !clear) || ((select || paste) && (native || !text))
+  if (typeof text !== 'string' || (date && !clear) || (replace && (typeof oldText !== 'string' || !oldText))
+    || ((select || paste || replace) && (native || !text))
     || (input && !native && !['text', 'search', 'tel', 'url'].includes(type) && !(password && type === 'password'))) return false;
   // Never replace a rich document or infer its contents from visible lines.
   const plain = () => this.isContentEditable && ['true', 'plaintext-only'].includes(this.contentEditable)
@@ -62,14 +65,15 @@ export function editField(mode, { action, text, clear, prefix = '', suffix = '',
     [start, end] = range();
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > previous.length) return false;
     if (expectedSelection !== undefined && (previous.slice(start, end) !== expectedSelection ||
-      (expectedSelection && previous.indexOf(expectedSelection) !== previous.lastIndexOf(expectedSelection)))) return false;
+      (!prior && expectedSelection && previous.indexOf(expectedSelection) !== previous.lastIndexOf(expectedSelection)))) return false;
   }
-  if (select && mode !== 'plan') {
-    const match = prefix + text + suffix;
+  if (replace || (select && mode !== 'plan')) {
+    const needle = replace ? oldText : text;
+    const match = prefix + needle + suffix;
     const i = previous.indexOf(match);
     if (i < 0 || previous.indexOf(match, i + 1) !== -1) return false;
     start = i + prefix.length;
-    end = start + text.length;
+    end = start + needle.length;
     if (selectionType === 'before') end = start;
     if (selectionType === 'after') start = end;
   }

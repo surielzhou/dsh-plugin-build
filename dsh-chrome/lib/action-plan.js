@@ -7,6 +7,7 @@ const keys = {
   click: ['ref', 'button', 'clickCount', 'modifiers', 'waitFor'],
   type: ['ref', 'text', 'clear', 'pressEnter', 'waitFor'],
   focus: ['ref'], setValue: ['ref', 'text', 'waitFor'], paste: ['ref', 'text', 'expectedSelection', 'waitFor'],
+  replaceText: ['ref', 'oldText', 'newText', 'prefix', 'suffix', 'waitFor'],
   selectText: ['ref', 'text', 'prefix', 'suffix', 'selectionType'],
   select: ['ref', 'values', 'waitFor'], choose: ['ref', 'option', 'waitFor'],
   fill: ['fields', 'waitFor'], check: ['ref', 'checked'],
@@ -20,7 +21,7 @@ export function planSchema(singleProperties) {
   const properties = { action: { type: 'string', required: true, enum: Object.keys(keys) } };
   properties.locator = {
     type: 'object', additionalProperties: false,
-    description: 'Later click/check only. Instead of ref, target one newly appearing AX role and exact name after an earlier action. Stop if a decision is needed.',
+    description: 'Later click/check only. Instead of ref, target one newly appearing AX role and exact name after an earlier action. Example steps: [{"action":"click","ref":"e1"},{"action":"click","locator":{"role":"button","name":"Details"}}]. Stop if a decision is needed.',
     properties: {
       role: {type: 'string', required: true, enum: [...clicks,...checks]},
       name: {type: 'string', required: true},
@@ -46,6 +47,7 @@ export function validatePlan(steps) {
     throw new ChromeBridgeError('INVALID_ARGS', `No write sent. Provide 1–${maxSteps} batch steps.`);
   }
   const refs = [];
+  const selections = new Set();
   for (const [i, step] of steps.entries()) {
     const reject = reason => {
       throw new ChromeBridgeError('INVALID_ARGS', `No write sent. Step ${i + 1}: ${reason}`);
@@ -67,6 +69,9 @@ export function validatePlan(steps) {
       }
     } else if (keys[action].includes('ref') && (action !== 'scroll' || ref !== undefined)) {
       if (typeof ref !== 'string' || !/^e\d+$/.test(ref)) reject('Expected a current snapshot ref.');
+      if (action === 'type' && selections.has(ref)) reject('type appends. Use replaceText or paste at the selection.');
+      if (action === 'selectText') selections.add(ref);
+      if (['setValue','paste','replaceText'].includes(action)) selections.delete(ref);
       refs.push(ref);
     }
     if (action === 'fill') refs.push(...step.fields.map(f => f.ref));

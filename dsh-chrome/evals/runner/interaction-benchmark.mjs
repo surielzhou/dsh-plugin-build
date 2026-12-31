@@ -8,9 +8,12 @@ import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../..');
 const git = (...args) => execFileSync('git', args, { cwd: root });
-const latency = process.argv.includes('--latency');
-for (const arg of process.argv.slice(2)) assert.ok(['--fetch-fixtures','--latency'].includes(arg), 'Unknown option ' + arg);
-const baseline = latency ? '2a8f07167715c7201752d186c017144fd199d1c8' : '4279b3887e0a38256eceb8908856b468d6cfacb8';
+const replace = process.argv.includes('--replace');
+assert.ok(!replace || !process.argv.includes('--latency'), 'Select one workload');
+const latency = replace || process.argv.includes('--latency');
+const mode = replace ? 'replace' : latency ? 'latency' : 'historical';
+for (const arg of process.argv.slice(2)) assert.ok(['--fetch-fixtures','--latency','--replace'].includes(arg), 'Unknown option ' + arg);
+const baseline = replace ? '4014582d79caf97ce272a36694b8e0b052e805ca' : latency ? '2a8f07167715c7201752d186c017144fd199d1c8' : '4279b3887e0a38256eceb8908856b468d6cfacb8';
 const head = () => git('rev-parse', 'HEAD').toString().trim();
 const clean = () => !git('status', '--porcelain', '--', '.').length;
 const candidate = head(), startedClean = clean();
@@ -55,13 +58,14 @@ try {
       const raw = execFileSync(process.execPath, ['test/form-e2e.mjs', '--interaction-sample'], {
         cwd: group === 'control' ? control : root, encoding: 'utf8', timeout: 90000,
         env: { ...process.env, DSH_INTERACTION_ASSETS: assets, DSH_INTERACTION_GROUP: group,
-          DSH_INTERACTION_MODE: latency ? 'latency' : 'historical' },
+          DSH_INTERACTION_MODE: mode },
       });
       const [browser, rows] = raw.trim().split('\n');
       chrome ??= browser;
       assert.equal(browser, chrome);
       const results = JSON.parse(rows);
-      assert.deepEqual(results.map(r => r.task), ['plain','react','codemirror','monaco','custom','veto','center','dialog','canvas']);
+      const first = replace ? ['codemirror','monaco','plain','react'] : ['plain','react','codemirror','monaco'];
+      assert.deepEqual(results.map(r => r.task), [...first,'custom','veto','center','dialog','canvas']);
       if (latency) for (const row of results) {
         const { calls, inAct } = row.timingMs;
         assert.equal(calls.snapshot + calls.screenshot + calls.act + calls.other, row.ms);
@@ -94,11 +98,11 @@ function score(group) {
 }
 const summary = { control: score('control'), candidate: score('candidate') };
 console.log(JSON.stringify({
-  baseline, candidate, gitClean: startedClean && clean(), chrome, ...(latency && { mode: 'latency' }),
+  baseline, candidate, gitClean: startedClean && clean(), chrome, ...(latency && { mode }),
   fixtures: Object.fromEntries(fixtures.map(([name,version]) => [name,version])), summary, runs,
 }, null, 2));
 for (const result of latency ? Object.values(summary) : [summary.candidate]) {
-  if (result.completed !== result.tasks || result.vetoPassed !== 3 || result.customPastes !== 3
+  if (result.completed !== result.tasks || result.vetoPassed !== 3 || result.customPastes !== (replace && result === summary.candidate ? 0 : 3)
       || result.blanks || result.falseVerifications || (latency && (result.calls !== 57 || result.observed !== result.tasks))) {
     process.exitCode = 1;
   }

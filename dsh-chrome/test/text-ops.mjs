@@ -22,6 +22,40 @@ export async function verifyTextOps({ host, cdp, evaluate, ref }) {
   }
   const state = () => page('[field.value ?? field.textContent, guard.value, effects]');
 
+  const local = {oldText:'red',newText:'新🙂',prefix:'blue '};
+  for (const markup of [undefined, '<input value="red blue red">', '<div contenteditable="plaintext-only" role="textbox">red blue red</div>']) {
+    await mount(markup);
+    for (const prefix of ['', 'missing']) {
+      await assert.rejects(act('replaceText', {...local,prefix}), {code:'INVALID_ACTION'});
+    }
+    assert.equal((await act('replaceText',local)).verified, true);
+    assert.deepEqual(await state(), ['red blue 新🙂', 'untouched', ['input']]);
+    const replaced = await plan([{action:'replaceText',ref:await target(),oldText:'新🙂',newText:'violet'}]);
+    assert.equal(replaced.batch.items[0].status, 'verified');
+    assert.deepEqual(await state(), ['red blue violet', 'untouched', ['input','input']]);
+  }
+  for (const hook of ['field.readOnly = true', 'field.onbeforeinput = e => e.preventDefault()', 'field.oninput = () => field.value = "red blue red"']) {
+    await mount(undefined, hook);
+    await assert.rejects(act('replaceText',local));
+    const [value, guard, effects] = await state();
+    assert.deepEqual([value,guard], ['red blue red','untouched']);
+    assert.ok(effects.length <= 1);
+  }
+  await mount();
+  const same = await target();
+  const selectLast = {action:'selectText',ref:same,text:'red',prefix:'blue '};
+  await assert.rejects(plan([selectLast,{action:'type',ref:same,text:'skip'}]), {code:'INVALID_ARGS'});
+  assert.deepEqual(await state(), ['red blue red','untouched',[]]);
+  await plan([selectLast,{action:'paste',ref:same,text:'green',expectedSelection:'red'}]);
+  assert.deepEqual(await state(), ['red blue green','untouched',['green','input']]);
+
+  await mount('<input value="">');
+  const single = await target();
+  await assert.rejects(host.act({action:'fill',fields:[{ref:single,text:'wrong'}]}), {code:'INVALID_ACTION'});
+  assert.ok((await host.act({action:'type',ref:single,text:'ok',pressEnter:true})).verified);
+  assert.deepEqual(await state(),['ok','untouched',['input']]);
+  await assert.rejects(host.act({action:'type',ref:single,text:'wrong'}),{code:'STALE_REF'});
+
   // A quiet field still returns a fresh view. Never trim the value check
   // or the feedback window when the page advertises asynchronous updates.
   await mount('<input value="old">');
@@ -77,7 +111,7 @@ export async function verifyTextOps({ host, cdp, evaluate, ref }) {
     const id = await target();
     const batch = await plan([
       { action: 'selectText', ref: id, text: 'red', suffix: ' blue', selectionType },
-      { action: 'paste', ref: id, text: '!', ...(selectionType !== 'select' && { expectedSelection: '' }) },
+      { action: 'paste', ref: id, text: '!', expectedSelection: selectionType === 'select' ? 'red' : '' },
     ]);
     assert.deepEqual(batch.batch.items.map(item => item.status), ['verified','verified']);
     assert.deepEqual(await state(), [expected, 'untouched', ['!', 'input']]);

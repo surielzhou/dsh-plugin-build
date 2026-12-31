@@ -1,6 +1,6 @@
 {
   "id": "l1-snapshot-and-sites",
-  "version": 5,
+  "version": 6,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 snapshot压缩与站点归一化",

@@ -19,7 +19,7 @@
 - 本地桥：extension ↔ native host ↔ UDS ↔ Host；handshake（protocol v1）、连接丢失、超时/取消、socket 0700/0600、`current.json`。
 - `chrome_tabs`：`list` / `create` / `claim` / `release` / `activate` / `close` / `group` / `mark`。当前 Session 只能操作自己 claim/create 的 tab。`create` 带非空 http(s) URL 与 `chrome_act navigate` 一样需先过 blocklist + 站点授权；`about:blank` / `list` 等纯标签管理不要求站点 grant。重新认领可保留同一文档的快照，但旧游标失效。`claim` 只在实际清除具体快照时返回 `invalidatedSnapshotId`。
 - `chrome_snapshot` 默认读取无障碍树（AX），给出短 ref 和可用的控件状态。`mode:"text"` 读取可见文本。默认上限为 12,000 字符、400 节点。支持 `interactiveOnly`、`within` 及游标续读。
-- `chrome_act` 可执行单步或用 `batch` 顺序执行一组动作。单步支持 `navigate`、`back`、`forward`、`reload`、`click`、`focus`、`selectText`、`paste`、`setValue`、`type`、`select`、`choose`、`fill`、`point`、`drag`、`scroll`、`key` 和 `wait`。写入、导航、重载或新快照使旧 ref 失效（`STALE_REF`）。可用 `observe` 在同一次调用中获得新引用。
+- `chrome_act` 可执行单步或用 `batch` 顺序执行一组动作。单步支持 `navigate`、`back`、`forward`、`reload`、`click`、`focus`、`selectText`、`paste`、`setValue`、`replaceText`、`type`、`select`、`choose`、`fill`、`point`、`drag`、`scroll`、`key` 和 `wait`。写入、导航、重载或新快照使旧 ref 失效（`STALE_REF`）。可用 `observe` 在同一次调用中获得新引用。
 - 使用引用时，Host 在解析节点和调用页面函数前核对主文档。点击在移动鼠标和每次按下（`mousePressed`）前复查。为保持按下和释放成对，`mouseReleased` 和 `keyUp` 沿用原连接与标签归属，期间另取快照不打断释放。输入会在聚焦和 `Input.insertText` 前分别检查。上传在设置文件前再次检查，并使用已解析节点的 `objectId`。检查和写入是独立的 CDP 请求。
 - 同 URL 重载后请重新获取快照。引用编号输错不会使当前快照失效。文本等待超时后，只有确认原文档未变才能继续用旧引用。`chrome_eval` 或 `chrome_upload` 进入执行后，即使连接调试器失败或上传文件复查失败，也会清除目标标签页的原快照。参数预检拒绝且页面未变时，原引用仍有效。
 - 动态跳转到已授权站点会在同一调用中补记目标站点审计。未获授权时隐藏目标页标题和 URL。断连后旧动作停止向新连接发请求，重新认领时先核对页面，避免重复写入。
@@ -74,24 +74,30 @@
 
 ### 通用交互
 
-整段替换用 `setValue`，追加用 `type`。局部修改用 `selectText` 指定原文。重复出现时用紧邻的 `prefix` 或 `suffix` 消除歧义。`selectionType` 默认选中匹配文本，也可以设为 `before` 或 `after` 把光标放在两端。以下示例将「red blue red」末尾的 red 换成 violet。
+普通文本框和纯文本编辑区支持局部替换。把「red blue red」末尾的 red 换成 violet，单步或 `batch.steps` 都可用如下动作。`oldText` 和 `newText` 各 1–2048 个字符，原文及紧邻的 `prefix`、`suffix` 合起来须唯一匹配。工具选中原范围，写入一次并核对全文。未找到、仍有歧义或无法核对全文时停止。
+
+```json
+{"action":"replaceText","ref":"e3","oldText":"red","prefix":"blue ","newText":"violet"}
+```
+
+整段替换用 `setValue`，追加用 `type`。需要页面接收粘贴事件时，先 `selectText` 再 `paste`。同一批次对选区使用 `type` 会在首步前拒绝。`selectionType` 默认选中匹配文本，也可用 `before` 或 `after` 将光标放在两端。
 
 ```json
 {"action":"batch","steps":[
   {"action":"selectText","ref":"e3","text":"red","prefix":"blue "},
-  {"action":"paste","ref":"e3","text":"violet"}
+  {"action":"paste","ref":"e3","text":"violet","expectedSelection":"red"}
 ]}
 ```
 
-- 选区操作适用于可核对的普通文本框和纯文本编辑区。`focus` 聚焦字段。`paste` 要求目标仍持有焦点，传递一次纯文本粘贴事件，不读写系统剪贴板。批次中校验刚选中的范围。单步可传 `expectedSelection` 核对唯一选区，空串要求光标已折叠。`verified` 仅表示操作时读回符合预期，保存结果还需另查。遇到不确定回执先读页面，避免重复输入。
+- 选区操作适用于可核对的普通文本框和纯文本编辑区。`focus` 聚焦字段。`paste` 要求目标仍持有焦点，传递一次纯文本粘贴事件，不读写系统剪贴板。同批次允许重复词，但必须仍是刚才选中的节点、范围与原文。单步可传 `expectedSelection` 核对唯一选区，空串要求光标已折叠。`verified` 仅表示操作时读回符合预期，保存结果还需另查。遇到不确定回执先读页面，避免重复输入。
 - 展开后才出现、名称事先明确的控件可用 `{"action":"batch","steps":[{"action":"click","ref":"e7"},{"action":"click","locator":{"role":"button","name":"Preview"}}]}`。前面必须有显式引用。若下一步使用 `locator`，当前点击或按键完成后直接检查文档并等待该目标。已指定的 `waitFor` 仍优先。后续 `click` 或 `check` 按角色与无障碍名称精确匹配，最多等待 2.5 秒。预检已存在、重名、替换、提交或跳转控件均停止。涉及业务决策需单独确认。
 - 普通控件优先用引用。中心被非交互层局部遮住时会复核同一控件的其他命中点。绘图区缺少可用引用时，先调用 `chrome_screenshot({"interactive":true})`，按返回的 `cssWidth`、`cssHeight` 换算视口 CSS 整数坐标，再单步调用 `chrome_act({"action":"drag","viewId":"截图返回的值","x":30,"y":40,"toX":80,"toY":60})`。`point` 只传起点。需要持续站点授权，凭据限当前视口和文档，30 秒内单次使用。画面或目标变化需重新截图。仅同一 Canvas 或 SVG 可拖动，点按也支持无交互语义的 div、span。拒绝跨框架、控件和弹层。派发后检查实际图形，不能据此判定绘制成功。
 
 ### 盲评场景的操作边界
 
 - 编辑完整代码文档时用 `setValue` 或 `type` 配合 `clear:true`，明确给出 `text`，单步与 `batch.steps` 均可。仅在目标能唯一绑定到公开的 Monaco 或 CodeMirror 模型时替换并逐字核对。编辑器的可见行或隐藏输入不能证明全文正确。模型无法确定、只读、共用或发生替换时停止。`fill` 仅用于普通字段。[隔离对照](evals/INTERACTION-BENCHMARK.md)含固定版本的实际编辑器，生产站点如何暴露模型仍需复测。
-- 同源点击触发路由更新时检查当前标签和主帧。观察被导航中断时至多重读一次。`chrome_eval` 派发后若执行上下文被导航销毁，核对新 URL 后可返回 `navigated:true` 与 `resultKnown:false`。它们仅证明页面跳转，不能据此确认工单创建或保存成功。先查页面，避免重复操作。
-- 大表单优先展示弹层与当前活动区域。普通 DOM 变化后，可以在有效期内续读同一文档的冻结内容。再次快照、写入、重载、重领、淘汰或游标已用时，按返回原因处理。
+- 点击或自动观察的表单动作触发同源跳转时检查当前标签和主帧。观察被导航中断时至多重读一次。旧页输入来不及核实会标记 `resultKnown:false`，禁止重发。`chrome_eval` 派发后若执行上下文被导航销毁，核对新 URL 后可返回 `navigated:true` 与 `resultKnown:false`。它们仅证明页面跳转，不能据此确认工单创建或保存成功。先查页面，避免重复操作。
+- 大页默认 AX 首屏保留文档标题，优先展示弹层、焦点区域以及有标题和少量控件的普通分区。`interactiveOnly` 仍过滤页面标题。普通 DOM 变化后，可以在有效期内续读同一文档的冻结内容。再次快照、写入、重载、重领、淘汰或游标已用时，按返回原因处理。
 - 普通文本输入写入并验证后，自动观察在页面已加载且未发现异步反馈标记时可省去额外静默等待，仍返回新快照。编辑器、按回车、显式观察和带反馈的页面保留原等待。无标记的迟到变化可能错过，已知反馈时请设置 `waitFor`。精简视图也会保留状态或告警节点的直接文本。
 - 单步及批次最后一步的动作后观察可在没有指定 `waitFor` 时短暂等待 SPA 变化。页面持续忙碌时返回 `settleState:busy`，此时应按可验证的业务条件继续检查。已知结果文本、选择器时优先显式指定条件。
 - 站点与脚本许可仅授权对应技术操作。仅要求检查时，无权取消、申请、提交或改变业务范围。跨工具授权由 DSH 负责，见[分工及验证范围](evals/BLIND-BENCHMARK.md)。
@@ -196,9 +202,9 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 
 [表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。[第二轮真实 C/D](evals/experiments/form-v2/README.md) 36/36 通过。双勾选为 3、4、3 轮，未达到每次至多两轮的要求。
 
-[#98 第三轮实测](evals/experiments/form-v3/README.md)在 `73fe786` 上通过全部任务，双勾选两轮门槛未过。#116 与 #113 的[性能对照](evals/INTERACTION-BENCHMARK.md#同接口耗时对照)使用 `2a8f071` 为基线。清单 v31 和 [form-v7](evals/FORM-BENCHMARK.md) 不变，按[本轮候选](STATUS.md#verification) [`4014582`](https://github.com/surielzhou/dsh-plugin-build/commit/4014582d79caf97ce272a36694b8e0b052e805ca) 独立复测。[L1 18/18](evals/reports/smoke-perf-v31-l1.md) 已通过。
+[上一轮](STATUS.md#verification) `4014582` 通过 candidate-v32 的 63/63，早先烟测在 GitHub 页漏掉标题。本轮 #117–#125 使用 [form-v8](evals/FORM-BENCHMARK.md)，独立检验原任务和只展开预览的 `dynamic`。正式结论以[候选验证记录](STATUS.md#verification)为准。
 
-[评测入口](evals/README.md)提供当前 v31 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
+[评测入口](evals/README.md)提供当前 v32 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
 本地测试页：`test/fixtures/` 用 `python3 -m http.server 59321 --bind 127.0.0.1 --directory test/fixtures` 服务；页面只用于验证，不进入插件 `files` 打包清单。
 

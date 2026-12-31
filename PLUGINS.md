@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 优化 [#116](https://github.com/surielzhou/dsh-plugin-build/issues/116) 批次等待、[#113](https://github.com/surielzhou/dsh-plugin-build/issues/113) 输入观察。[`4014582`](https://github.com/surielzhou/dsh-plugin-build/commit/4014582d79caf97ce272a36694b8e0b052e805ca) [L1 18/18](dsh-chrome/evals/reports/smoke-perf-v31-l1.md)，待真实复测与独立评审 | 2026-12-31 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 修复 #117–#125，大页、同源观察、局部替换和批次选择。[form-v8](dsh-chrome/evals/FORM-BENCHMARK.md) 待真实复测 | 2026-12-31 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -20,9 +20,9 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
-- **当前进度**　[同接口隔离对照](dsh-chrome/evals/INTERACTION-BENCHMARK.md#同接口耗时对照) `2a8f071` → `4014582`。工具耗时 9,726 → 8,936 ms。两版各完成 24/24、拒绝 3/3、误写 0，调用 57 次。真实模型耗时待验。
+- **当前进度**　#117–#125 已在 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 分支实现。`4014582` 的 candidate-v32 为 63/63，六场景为 36/36。新候选的局部替换与动态目标已在隔离 Chrome 核验。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　dsh 保留 `2a8f071` 的 baseline-v32 原批次，[优化候选](dsh-chrome/STATUS.md#verification)单独采集 [v31](dsh-chrome/evals/casesets/v31.json) 的 candidate-v32 及 [form-v7](dsh-chrome/evals/FORM-BENCHMARK.md) 全量、mixed、interaction。Gemini 独立评审。
+- **下一步**　dsh 按[候选提交](dsh-chrome/STATUS.md#verification) 运行 [v32](dsh-chrome/evals/casesets/v32.json) 的 smoke-v32、baseline-v33 和 [form-v8](dsh-chrome/evals/FORM-BENCHMARK.md)。Gemini 独立评审。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team

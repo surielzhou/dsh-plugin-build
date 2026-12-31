@@ -106,7 +106,7 @@ const HIGH_RISK_PAGE_TOOLS = new Set(['chrome_upload', 'chrome_eval', 'chrome_cd
 const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
 // Scroll can move the viewport without invalidating references.
 const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key',
-  'focus', 'selectText', 'paste', 'setValue', 'point', 'drag']);
+  'focus', 'selectText', 'paste', 'setValue', 'replaceText', 'point', 'drag']);
 
 function emptyUsage() {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };

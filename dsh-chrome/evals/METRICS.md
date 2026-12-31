@@ -94,11 +94,15 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v7）
+## 表单专项（form-v8）
 
 单独跑 `--cases interaction` 六次，核对修改、延迟展开与预览。统计 `signals.autoObserved`（默认观察实际交付）、`textVerified`（单步输入读回）、`dynamicAttempted` 与 `dynamicCompleted`（按角色与名称定位的已尝试及完成步骤）、`visualDispatched`（成功派发的点按或拖拽）。最后一项不代表业务成功。每步按 `batchSteps` 另计，点按与拖拽仅单步。报告不含选区、粘贴文本或截图令牌。
 
-本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 使用清单 v31 和 form-v7。`baseline-v32` 对应 `2a8f071`，`candidate-v32` 对应优化提交。每个版本内，正式批次与专项使用同一干净提交。D 组和正式基线都使用插件默认配置。C 组显式关闭批量能力。六场景 C/D 和单独的 `mixed`、`interaction` 均按每组每场景三次交替运行。另有 A/B 历史对照，使用原始基点。所有版本均用对应采集版驱动回放。
+- 独立 `dynamic` 保持原值，要求打开和预览各一次，禁止输入。`interaction` 允许把末词逐步删短至原有空格，再单调增长到目标，也允许直接替换。清空、错误中间值、重新加回旧词、打开后继续编辑均失败。
+- `replaceAttempted` 统计单步调用与已尝试的批内替换。`replaceVerified` 要求单步成功且有 `verified:true`，或批内该步为 `verified`。`replaceRuns / dynamicRuns` 按操作阶段实际尝试的运行去重，`replacePassedRuns / dynamicPassedRuns` 还要求相应读回或动态步骤完成且整例通过。`wrongTargets` 累加页面误操作数，`wrongInputRuns` 统计曾错误输入的运行。
+- 分场景查看 `formByAction`、`formRefetches`、`formRecoveryDecisions`、`batch.preflightRejected / replanned` 和 `signals.rejectedEnterPlans`。最后一项限含 Enter 或 `pressEnter:true` 且因 `INVALID_ARGS` 被预检拒绝的计划。不以采用率代替正确率、轮次、工具调用、令牌和耗时。
+
+本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 使用清单 v32 和 form-v8，正式新基线为 `baseline-v33`。同一提交内 C 显式关闭批次，D 保持默认。六场景、`mixed`、`interaction`、`dynamic` 分批交替，每组每场景三次。A/B 仅改变任务指引。所有版本均用采集时的驱动回放。
 
 ### 盲测反馈的观测指标
 
@@ -106,10 +110,10 @@
 
 | 反馈 | 读取字段与口径 |
 |---|---|
-| #108 组合选择 | `signals` 下 `chooseSucceeded/Failed/Unknown` 与 `selectSucceeded/Failed/Unknown` 分开统计。单步按工具成功或失败计。计划按已尝试步骤的终态回执计，核实和已满足均归成功，未知单列。批次后续失败仍保留前面已完成步骤，未尝试项不计。 |
+| #108 组合选择 | `signals` 下 `chooseSucceeded/Failed/Unknown` 与 `selectSucceeded/Failed/Unknown` 分开统计。单步按工具成功或失败计，导航导致 `resultKnown:false` 计 Unknown。计划按已尝试步骤的终态回执计，核实和已满足均归成功，未知单列。批次后续失败仍保留前面已完成步骤，未尝试项不计。 |
 | #109 遮挡 | `signals.obscured` 按返回 `OBSCURED` 的 `chrome_act` 调用计。零按下需另核对页面事件、终态错误审计和批次派发标记。 |
 | #110 同源导航 | `signals.navigated` 只计 `chrome_act` 或 `chrome_eval` 成功返回中明确带 `navigated:true` 的返回。不能据此认定业务保存或提交成功。 |
-| #111 编辑器 | `signals.editorVerified` 只计成功的 `type` 或 `batch` 返回中的 `editorVerified:true`。每次工具调用至多计一次，未携带标记时不推断验证结果。 |
+| #111 编辑器 | `signals.editorVerified` 只计成功的 `type`、`setValue` 或 `batch` 返回中的 `editorVerified:true`。每次工具调用至多计一次，未携带标记时不推断验证结果。 |
 | #112 大页面与续读 | 对照 `observations.truncated`、`continued` 和 `retruncated`。最后一项表示续读仍截断。分别比较实际全树、局部、文本读取与返回字符，冻结续读不增加底层读取次数。 |
 | #113 SPA 等待 | 成功的内嵌观察按 `settleState` 分为 `settleQuiet`、`settleWiden`、`settleBusy`，分别表示探针读到安静状态、检测到更新或弹层需扩大读取、仍繁忙或未能确认。未启用探针的调用不计入三项。 |
 | #114 任务授权 | 记录任务授权边界、真实审批选择和等待时间。headless 预置授权、模拟审批与站点授权次数均不能证明 DSH 提供任务级授权，需[人工复核](MANUAL-ACCEPTANCE.md)。 |
@@ -124,8 +128,9 @@
 - 一次 `chrome_act` 批次只计一次调用。每次调用只能传两个 `targets` 或 1–12 个 `steps`。`steps` 默认 `observe:diff`，持续授权下的同站表单操作默认沿用 AX 观察，`targets` 默认 `none`。成功的内嵌快照按实际返回字符及读取次数统计。步骤内等待时间计入批次总时长，缺少逐步计时，不能当作额外的独立等待调用。
 - `whole` 和 `phase` 都保留 `batch.calls`、`stepCalls`、`planned` 和 `dispatched`。`batchSteps` 仅按 `steps` 中合法的动作名计计划步数，包含中断后未执行的步骤，不输出页面内容和参数。一次 `fill` 即使包含多个字段也只算一步。
 - `mixedCalls` 统计至少含两种动作的计划，`mixedCompleted` 统计其中所有步骤完成且工具成功的批次。每组 `mixedRuns` 统计操作阶段采用过混合计划的运行数，`mixedCompletedRuns` 统计其中完成过至少一批并通过任务的运行数。两者分母均为该组全部运行。采用混合计划的任务仍可能追加单步操作，须结合调用、重规划和独立页面判定解读。
-- `verified` 只计实际派发且读回已核实的 `check/type/select/choose/fill`，已满足而未派发记 `skipped`。其他成功步骤记 `completed`，其中等待无派发，滚动、点击、按键和导航有派发。未知、失败、未尝试分别计 `unknown`、`failed`、`unattempted`，未尝试必须是连续尾段。任一项未完成而工具返回成功时判为证据冲突。
+- `verified` 只计实际派发且读回已核实的 `check/type/setValue/replaceText/selectText/paste/focus/select/choose/fill`，已满足而未派发记 `skipped`。其他成功步骤记 `completed`，其中等待无派发，滚动、点击、按键和导航有派发。未知、失败、未尝试分别计 `unknown`、`failed`、`unattempted`，未尝试必须是连续尾段。任一项未完成而工具返回成功时判为证据冲突。
 - 对每个尝试过的 `steps` 步骤核对同调用、同标签、同连接的进度审计和终态回执。预检失败允许全未尝试且无进度，预检拒绝需匹配 `deny`。执行错误需有 `error` 审计与匹配的错误码。仅有进度不能恢复终态。旧 `targets` 的最终复核可能更改此前的验证结果，但不能更改派发记录。
+- 单条授权记录可以解释明确的派发前拒绝，包括认领不存在的页、对未持有的页执行激活、关闭、分组或标记，以及等待时长越界。新站点创建页超时允许 `allow-once/site/all`，必须核对请求来源。页内写入失败或出现失效、换领、断连证据时仍要求终态错误审计。
 - `checkPairs` 只计两个不同 ref 且均为 `checked:true` 的 `targets` 或恰好两条 `check`。双勾选 `twoRoundGate` 要求完整可比的 C/D 结果、D 每次仅一批且两项均派发并核实、无中断和重规划、操作阶段每次至多两轮且中位数比 C 少至少一轮。普通 `completed`、跳过、两次其他动作都不能替代这两项核实。
 
 ### 对照和归档

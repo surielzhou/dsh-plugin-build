@@ -6,9 +6,9 @@ import { siteOriginOf } from '../../lib/sites.js';
 const TOOLS = new Set(['chrome_tabs', 'chrome_snapshot', 'chrome_screenshot', 'chrome_act',
   'chrome_upload', 'chrome_history', 'chrome_download', 'chrome_eval', 'chrome_cdp']);
 const ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select',
-  'choose', 'fill', 'batch', 'scroll', 'key', 'wait', 'setValue', 'selectText', 'paste', 'focus', 'point', 'drag']);
+  'choose', 'fill', 'batch', 'scroll', 'key', 'wait', 'setValue', 'replaceText', 'selectText', 'paste', 'focus', 'point', 'drag']);
 const STEP_ACTIONS = new Set([...ACTIONS].filter(a => !['batch','point','drag'].includes(a)).concat('check'));
-const READBACK_ACTIONS = new Set(['check', 'type', 'choose', 'fill', 'select','setValue','selectText','paste','focus']);
+const READBACK_ACTIONS = new Set(['check', 'type', 'choose', 'fill', 'select','setValue','replaceText','selectText','paste','focus']);
 const isChrome = name => typeof name === 'string' && name.startsWith('chrome_');
 const isCount = value => Number.isSafeInteger(value) && value >= 0;
 const isId = value => typeof value === 'string' && value.length > 0;
@@ -75,7 +75,7 @@ function addObservation(stats, kind, obs, message, gaps) {
 // and history can then ask authorizeOrigin about a different destination.
 const checksDestination = new Set(['act.click','act.back','act.forward']);
 const checksAfterGrant = new Set([...checksDestination,'act.type','act.select','act.choose','act.fill','act.batch','act.scroll',
-  'act.setValue','act.paste','act.focus','act.selectText']);
+  'act.setValue','act.replaceText','act.paste','act.focus','act.selectText']);
 const isSite = value => typeof value === 'string' && siteOriginOf(value) === value;
 
 export function isPreflightDenial(entries, code, tool, kind) {
@@ -123,6 +123,10 @@ export function batchStepDone(item, action) {
 function addStep({signals, waits}, step, item) {
   if (item.status === 'unattempted') return;
   const done = batchStepDone(item, step.action);
+  if (step.action === 'replaceText') {
+    signals.replaceAttempted++;
+    if (item.status === 'verified') signals.replaceVerified++;
+  }
   if (step.locator) {
     signals.dynamicAttempted++;
     if (done) signals.dynamicCompleted++;
@@ -205,7 +209,8 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       settleQuiet: 0, settleWiden: 0, settleBusy: 0,
       continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, partialTimeouts: 0, text: 0 },
     signals: { chooseSucceeded: 0, chooseFailed: 0, chooseUnknown: 0,
-      autoObserved: 0, textVerified: 0, dynamicAttempted: 0, dynamicCompleted: 0, visualDispatched: 0,
+      autoObserved: 0, textVerified: 0, replaceAttempted: 0, replaceVerified: 0, rejectedEnterPlans: 0,
+      dynamicAttempted: 0, dynamicCompleted: 0, visualDispatched: 0,
       selectSucceeded: 0, selectFailed: 0, selectUnknown: 0,
       obscured: 0, editorVerified: 0, navigated: 0, evalCalls: 0, evalWithSummary: 0, evalSummaryRate: null },
     batchSteps: Object.fromEntries(Array.from(STEP_ACTIONS, action => [action, 0])),
@@ -323,18 +328,22 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     if (name !== 'chrome_act') continue;
     const action = args?.action;
     increment(summary.actions, ACTIONS.has(action) ? action : 'other');
+    if (action === 'replaceText') {
+      signals.replaceAttempted++;
+      if (message?.isError === false && meta?.verified === true) signals.replaceVerified++;
+    }
     if (failed && code === 'OBSCURED') signals.obscured++;
     if (['choose','select'].includes(action) && typeof message?.isError === 'boolean') {
-      signals[action + (failed ? 'Failed' : 'Succeeded')]++;
+      signals[action + (failed ? 'Failed' : meta?.resultKnown === false ? 'Unknown' : 'Succeeded')]++;
     }
     if (message?.isError === false) {
       if (meta?.navigated === true) signals.navigated++;
       if (meta?.editorVerified === true && ['type','setValue','batch'].includes(action)) signals.editorVerified++;
-      if (meta?.verified === true && ['type','setValue','paste'].includes(action)) signals.textVerified++;
+      if (meta?.verified === true && ['type','setValue','replaceText','paste'].includes(action)) signals.textVerified++;
       if (['point','drag'].includes(action)) signals.visualDispatched++;
     }
     const automatic = meta?.autoObserved === true && args?.observe === undefined &&
-      ['click','key','type','setValue','paste','selectText','focus','select','choose','fill','point','drag'].includes(action);
+      ['click','key','type','setValue','replaceText','paste','selectText','focus','select','choose','fill','point','drag'].includes(action);
     if (automatic && meta?.observation && message?.isError === false) signals.autoObserved++;
     if (meta?.autoObserved && !automatic) gaps.add('mismatched_observation');
     const mode = args?.observe ?? (automatic || action === 'batch' && Array.isArray(args.steps) ? 'diff' : 'none');
@@ -390,6 +399,8 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       const items = meta?.batch?.items ?? error?.batch?.items ?? error?.info?.batch?.items
         ?? (failed ? entries?.findLast(e => e.decision === 'error')?.batch?.items : undefined);
       const preflight = failed && isBatchPreflight(entries, code);
+      if (preflight && code === 'INVALID_ARGS' && Array.isArray(args.steps) &&
+          args.steps.some(s => (s?.action === 'key' && s.key === 'Enter') || s?.pressEnter === true)) signals.rejectedEnterPlans++;
       if (preflight && items !== undefined) gaps.add('conflicting_batch_receipt');
       if (addBatch(summary, args, items, failed, preflight, gaps)) {
         batch.interrupted++;

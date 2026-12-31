@@ -27,6 +27,7 @@
 
 ## Decisions so far
 
+- 2026-12-31 [10 · 局部编辑与任务选择](issues/10-batch-execution.md) 处理 #117–#125。采用 `replaceText` 与批内选区核对，独立测动态目标。清单 v32、baseline-v33、form-v8 与旧版分开回放。
 - 2026-12-31 [10 · 等待与定位](issues/10-batch-execution.md) 保持 v31 和 form-v7，`2a8f071` 为 baseline-v32。优化另测 candidate-v32，脚本必须在两边使用相同输入、观察与安全断言。
 - 2026-12-31 [10 · 通用交互](issues/10-batch-execution.md) 采用可核实的选区、按角色和名称定位后续步骤。坐标仅限单步。新增跨组件隔离对照和独立的 `interaction` 任务，业务结果由页面核验。
 
@@ -48,7 +49,7 @@
 
 ## Not yet specified
 
-- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。待同一提交跑 smoke-v31-perf、candidate-v32 和 [form-v7](../../evals/FORM-BENCHMARK.md) 默认 C/D 对照，另跑 `mixed` 与 `interaction`。复核自然采用、真实决策轮次、成本、耗时及失败恢复，待独立评审再决定放行。
+- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。等待当前候选的 v32、form-v8 复测与 Gemini 评审。
 - 是否调整观察默认值，取决于同一设置下的成对正式评测。
 
 - baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。

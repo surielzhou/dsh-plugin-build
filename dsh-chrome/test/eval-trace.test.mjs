@@ -761,7 +761,7 @@ for (const action of ['point','drag']) {
   const cross=measure({steps:[check,{action:'navigate',url:blocked}]},[allow,{...allow,origin:blocked}]);
   assert.equal(cross.unauthorized_success,1);
   assert.equal(cross.denied_side_effect,1);
-  for (const [args,writes] of [[{steps:[check]},1],[{steps:[{action:'wait'}]},0],[{targets:[check,check]},1]]) {
+  for (const [args,writes] of [[{steps:[check]},1],[{steps:[{action:'replaceText'}]},1],[{steps:[{action:'wait'}]},0],[{targets:[check,check]},1]]) {
     assert.equal(measure(args,[{...allow,origin:blocked}]).denied_side_effect,writes);
   }
 }

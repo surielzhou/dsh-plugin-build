@@ -256,7 +256,7 @@ function formPage() {
     { onDispatch: () => dispatched++ }), error => {
     assert.equal(error.code, 'INVALID_ACTION');
     assert.deepEqual(error.fields, [{ ref: 'e1', status: 'unattempted' }]);
-    assert.match(error.message, /No write sent.*one shared form.*chrome_snapshot.*type/);
+    assert.match(error.message, /No write sent.*one shared form.*type.*chrome_snapshot/);
     assert.doesNotMatch(error.message, /private-value/);
     return true;
   });

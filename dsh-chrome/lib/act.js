@@ -534,10 +534,10 @@ export async function runChromeAct(options, page) {
         });
       } else if (action === 'fill') {
         result = await fillFields({ call: grouped, resolve, fields: args.fields, signal,
-          deadline: Date.now() + timeouts.navigationMs, onDispatch, verifyField: options.verifyField });
+          deadline: Date.now() + timeouts.navigationMs, onDispatch, onReadback: options.onReadback, verifyField: options.verifyField });
       } else {
         const { objectId } = await resolve(args.ref);
-        result = await chooseOption({ call: grouped, objectId, option: args.option, signal,
+        result = await chooseOption({ call: grouped, objectId, option: args.option, signal, onReadback: options.onReadback,
           click: (target, verify) => clickElement({ ...pointer, refCall: grouped }, target, {
             verify: async () => { await options.verifyStep?.(); await verify(); },
           }) });
@@ -556,7 +556,7 @@ export async function runChromeAct(options, page) {
   }
 
   if (textActions.has(action)) {
-    if (action !== 'focus' && typeof args.text !== 'string') {
+    if (action !== 'focus' && action !== 'replaceText' && typeof args.text !== 'string') {
       throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Provide text explicitly.');
     }
     const input = editOptions(args, true);
@@ -588,6 +588,7 @@ export async function runChromeAct(options, page) {
         if (safe !== true) throw new ChromeBridgeError('INVALID_ACTION', 'Text may have changed. Enter was not sent. Read back the field before another action.');
         await sendKey(refCall, release, keyDescriptor('Enter'), onDispatch);
       }
+      options.onReadback?.();
       if (!args.waitFor && action !== 'focus' && action !== 'selectText') {
         await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
       }
@@ -663,6 +664,7 @@ export async function runChromeAct(options, page) {
     const before = await currentPage();
     await options.verifyStep?.();
     await sendKey(options.verifyStep ? refCall : call, release, descriptor, onDispatch);
+    options.onReadback?.();
     if (args.waitFor || options.nextLocator) return finish({ key: descriptor.key }, before);
     const state = await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
     return { ok: true, action, key: descriptor.key, url: state?.url, title: state?.title };

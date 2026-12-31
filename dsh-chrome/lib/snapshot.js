@@ -99,7 +99,16 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
         else if (role === 'link' && item.rank === PRIORITY.regular) item.rank = PRIORITY.link;
         ordered.push(item);
       }
+      // An unnamed section may surface as a generic AX container. Only
+      // promote a section with both a heading and actionable descendants.
+      if (large && item.panel && !node.ignored) {
+        if (role === 'heading') item.panel.heading = true;
+        if (INTERACTIVE.has(role) && role !== 'link') item.panel.controls++;
+      }
       const ids = node.childIds ?? [];
+      const section = large && (role === 'section' || role === 'region' ||
+        (role === 'generic' && ids.some(id => byId.get(id)?.role?.value === 'heading')));
+      const panel = section ? { controls: 0 } : item.panel;
       const group = !node.ignored && GROUP_ROLES.has(role) && node.backendDOMNodeId != null;
       const ancestor = group ? node.backendDOMNodeId : item.groupId;
       const groupRole = group ? role : item.groupRole;
@@ -107,7 +116,7 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
       // original groupId for scoped queries and checkbox recommendations.
       const context = !node.ignored && (GROUP_ROLES.has(role) || SHELL.has(role) || POPUPS.has(role)) ? item : item.context;
       for (let i = ids.length - 1; i >= 0; i--) {
-        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor, groupRole, context });
+        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor, groupRole, context, panel });
       }
     }
   }
@@ -120,6 +129,7 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
     const focused = ordered.find(({node}) => !DOCUMENTS.has(node.role?.value) &&
       node.properties?.some(p => p.name === 'focused' && p.value?.value === true));
     const group = focused?.context;
+    let summary = false;
     for (const item of ordered) {
       const role = item.node.role?.value;
       const container = item === group;
@@ -130,11 +140,17 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
       if (container) item.activeGroup = true;
       if (container || item === focused || (nearby && relevant)) item.active = true;
       if (item.rank === PRIORITY.dialog) item.order = container || item === focused ? 0 : relevant ? 1 : 2;
+      else if (large && item.node === root && DOCUMENTS.has(role)) item.order = 3;
       else if (container || item === focused) item.order = 3;
       else if (nearby && relevant) item.order = 4;
       else if (item.rank === PRIORITY.popup) item.order = relevant ? 5 : 6;
-      else if (large && item.rank < PRIORITY.shell && relevant) item.order = 7;
-      else item.order = 8 + item.rank;
+      else if (large && item.rank < PRIORITY.shell && !summary && item.parent?.role?.value === 'paragraph' &&
+        ['StaticText','statictext'].includes(role) && item.node.name?.value) {
+        item.order = 6;
+        summary = true;
+      } else if (large && item.rank < PRIORITY.shell && relevant) {
+        item.order = item.panel?.heading && item.panel.controls > 0 && item.panel.controls <= 12 ? 6 : 7;
+      } else item.order = 8 + item.rank;
     }
     ordered.sort((a,b) => a.order - b.order);
   }
@@ -143,7 +159,9 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
 
 function project({ node, parent, depth, groupId, groupRole, rank, activeGroup }, interactiveOnly, collapsed, batch) {
   const role = truncate(clean(node.role?.value), 40);
-  const name = clean(node.name?.value);
+  const title = clean(node.name?.value);
+  const description = DOCUMENTS.has(role) && clean(node.description?.value);
+  const name = description && description !== title ? [title, description].filter(Boolean).join(' — ') : title;
   if (role === 'InlineTextBox' || ((role === 'StaticText' || role === 'statictext')
     && name && name === clean(parent?.name?.value))) return;
   const props = new Map((node.properties ?? []).map(p => [p.name, p.value?.value]));

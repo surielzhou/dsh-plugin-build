@@ -464,7 +464,7 @@ export function apply(ctx, config) {
 
   // Check both surfaces after approval, attach and any queue wait. Never
   // copy metadata from a replacement page into the result or the error.
-  async function verifyPage(exec, entry, binding, previousFrame, pageOrigin = policyContext.get(exec).pageOrigin, postClick = false) {
+  async function verifyPage(exec, entry, binding, previousFrame, pageOrigin = policyContext.get(exec).pageOrigin, postWrite = false) {
     const { tabId } = entry;
     const tab = await binding.readExposedTab();
     checkOrigin(exec, entry, tab.url, pageOrigin);
@@ -473,7 +473,7 @@ export function apply(ctx, config) {
     binding.checkVersion();
     if (previousFrame && (previousFrame.loaderId !== frame.loaderId
       || previousFrame.url !== frame.url || previousFrame.urlFragment !== frame.urlFragment)) {
-      if (postClick) throw new ChromeBridgeError('STALE_STATE', 'Document changed during the post-click observation.');
+      if (postWrite) throw new ChromeBridgeError('STALE_STATE', 'Document changed during the post-action observation.');
       stopDispatch(exec, entry, 'STALE_STATE');
     }
     return { tab, frame };
@@ -782,7 +782,7 @@ export function apply(ctx, config) {
           const context = policyContext.get(exec);
           const binding = context?.binding;
           const batch = context?.batch;
-          if (batch || context?.blockedBeforePress || context?.writeAttempted || context?.executionDenied || (binding && !binding.current()) || binding?.shouldReportInvalidation || error?.code === 'STALE_REF') {
+          if (batch || context?.refusedBeforeWrite || context?.writeAttempted || context?.executionDenied || (binding && !binding.current()) || binding?.shouldReportInvalidation || error?.code === 'STALE_REF') {
             await audit(exec, {
               origin: context?.origin, actionClass: context?.actionClass ?? auditFieldsFor(exec).actionClass,
               decision: 'error', batch, reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
@@ -1523,7 +1523,7 @@ export function apply(ctx, config) {
     action: {
       type: 'string', required: true,
       enum: ['navigate', 'back', 'forward', 'reload', 'click', ...textActions, 'select', 'choose', 'fill', 'scroll', 'key', 'wait', 'point', 'drag', ...(DEFAULTS.experimentalBatch ? ['batch'] : [])],
-      description: 'Replace full text: setValue. Append: type. Select a unique match: selectText. Paste at a focused selection: paste. Focus an editable field: focus. Multiple fields: fill. Native dropdown: select. Linked ARIA list: choose. Drawing surfaces only: point or drag after interactive screenshot.'
+      description: 'One action suffices for a single edit. Replace a unique part: replaceText with oldText/newText and optional exact prefix/suffix. Full value: setValue. Append: type. For selection use selectText then paste, never type. Focus: focus. Known fields in one form: fill. Native select: select. Linked ARIA list: choose waits for options. Use pressEnter only on a standalone input. Drawing surfaces: point or drag after interactive screenshot.'
         + (DEFAULTS.experimentalBatch ? BATCH_ACTION_HINT : ''),
     },
     observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Default diff for mixed steps and continuing a form on a granted site. Use none to skip or full for a new view.' },
@@ -1536,18 +1536,20 @@ export function apply(ctx, config) {
           ref: { type: 'string', required: true }, checked: { type: 'boolean', required: true },
         } } },
     }),
-    option: { type: 'string', description: 'choose: unique visible option label.' },
+    option: { type: 'string', description: 'choose: exact option label for a linked combobox. Opens the list and waits for the option. No preceding click or wait needed.' },
     pressEnter: { type: 'boolean', description: 'type: omit unless confirmation is requested on a known standalone text/search input without form or options. Handlers may submit.' },
-    fields: { type: 'array', description: 'fill: 1–10 fields of the same form. Use fields[].ref only, no top-level ref. Replaces unless clear:false. Stops on failure. Handlers may submit.',
+    fields: { type: 'array', description: 'fill: 1–10 text fields in one confirmed form. For a single input use type, optionally with pressEnter when safe. Use fields[].ref only, no top-level ref. Replaces unless clear:false. Stops on failure. Handlers may submit.',
       items: { type: 'object', additionalProperties: false, properties: {
         ref: { type: 'string', required: true }, text: { type: 'string', required: true }, clear: { type: 'boolean' },
       } } },
     tabId: { type: 'integer', description: 'Optional tab id owned by this Session; defaults to the Session active tab.' },
     url: { type: 'string', description: 'navigate: an absolute http(s) URL or about:blank. New origins trigger site authorization.' },
     ref: { type: 'string', description: 'Current ref for click, text actions, select, choose. Optional for scroll.' },
-    prefix: { type: 'string', description: 'selectText: exact text immediately before the match.' },
+    oldText: { type: 'string', description: 'replaceText: exact original substring, 1–2048 characters.' },
+    newText: { type: 'string', description: 'replaceText: replacement, 1–2048 characters.' },
+    prefix: { type: 'string', description: 'selectText or replaceText: exact text immediately before the match.' },
     expectedSelection: { type: 'string', description: 'paste: require this exact unique selection. Empty requires a collapsed caret. Prefer selectText and paste in one plan.' },
-    suffix: { type: 'string', description: 'selectText: exact text immediately after the match.' },
+    suffix: { type: 'string', description: 'selectText or replaceText: exact text immediately after the match.' },
     selectionType: { type: 'string', enum: ['select','before','after'], description: 'selectText: select the match (default) or position the caret.' },
     viewId: { type: 'string', description: 'point/drag: single-use interactive screenshot. Requires an existing site grant.' },
     x: { type: 'integer', description: 'Viewport CSS pixels from left.' },
@@ -1578,6 +1580,7 @@ export function apply(ctx, config) {
         const where = value?.url ? ` at ${value.url}` : '';
         lines.push(`${value?.action || 'action'} on tab ${value?.tabId ?? '?'}${where}${value?.title ? ` — ${value.title}` : ''}`);
         if (value?.navigated) lines.push('Navigation observed. Check the new page for the intended outcome.');
+        if (value?.resultKnown === false) lines.push('The old page closed before verification. Do not repeat the write.');
         if (value?.selected) lines.push(`selected: ${JSON.stringify(value.selected)}`);
         if (value?.matched !== undefined) lines.push(`wait matched: ${value.matched}`);
         if (value?.typed !== undefined) lines.push(`typed characters: ${value.typed}`);
@@ -1643,6 +1646,8 @@ export function apply(ctx, config) {
           (textActions.has(action) || ['click','select','choose','fill','key'].includes(action)))
           || ['point','drag'].includes(action)) && policy.pageOrigin && accessFor(entry.url).allowed;
       if (autoObserve) args.observe = 'diff';
+      let readingBack = false;
+      const canRecover = action === 'click' || (autoObserve && !['point','drag'].includes(action));
       const observe = args.observe && args.observe !== 'none';
       let baseline;
       const slot = await runTabActionSlot(withTabActionQueue, tabId, {
@@ -1655,7 +1660,7 @@ export function apply(ctx, config) {
             baseline = {
               loaderId: entry.loaderId, url: entry.url, previous: entry.previous,
               settle: !args.waitFor && !lastStep?.waitFor && lastStep?.action !== 'wait' && !navigation
-                && ['click','key','select','choose','type','setValue','paste','fill','batch','point','drag'].includes(action),
+                && ['click','key','select','choose','type','setValue','replaceText','paste','fill','batch','point','drag'].includes(action),
               // A mixed plan can span unrelated groups. A partial tree around
               // the first control would hide later changes from the diff.
               anchor: args.steps?.length > 1 ? undefined : entry.refs?.get(policy.targetRef)?.backendDOMNodeId,
@@ -1674,6 +1679,7 @@ export function apply(ctx, config) {
             if (action === 'batch') policy.batchDeadline = Date.now() + Math.min(args.steps ? 30000 : 10000, DEFAULTS.actionTimeoutMs);
             return await runChromeAct({
               batchDeadline: policy.batchDeadline,
+              onReadback: () => { readingBack = true; },
               onBatchProgress: async batch => {
                 policy.batch = batch;
                 if (!await audit(exec, { origin: policy.pageOrigin, actionClass, decision: 'progress', batch })) {
@@ -1700,12 +1706,22 @@ export function apply(ctx, config) {
               isUrlAuthorized: url => decide(url).allowed && (action !== 'batch' || siteOriginOf(url) === policy.pageOrigin),
             });
           } catch (error) {
+            // Only after the final input returned. Never turn a partial
+            // dispatch, missed explicit wait or failed verification into a pass.
+            if (autoObserve && readingBack && !args.waitFor &&
+                ['STALE_REF','STALE_STATE','CDP_COMMAND_FAILED'].includes(error?.code) &&
+                await confirmedDestination(exec, entry, binding, beforeUrl)) {
+              return { resultKnown:false };
+            }
             // A hit-test refusal may follow a hover or even a prior choose press.
             // Retain refs only for a zero-dispatch action on the same live page.
-            if (['click','choose','batch'].includes(action) && error?.code === 'OBSCURED' && !policy.writeAttempted
-              && binding.current() && binding.ownsVersion() && !exec.signal?.aborted) {
-              policy.blockedBeforePress = await sameDocument(entry, binding.send, exec.signal).catch(() => false)
-                && binding.ownsVersion() && decide(entry.url).allowed;
+            const blocked = ['click','choose','batch'].includes(action) && error?.code === 'OBSCURED';
+            const refusedFill = action === 'fill' && error?.code === 'INVALID_ACTION' &&
+              error.fields?.length === args.fields.length && error.fields.every(f => f.status === 'unattempted');
+            if ((blocked || refusedFill) && !policy.writeAttempted && !policy.executionDenied &&
+                binding.current() && binding.ownsVersion() && !exec.signal?.aborted) {
+              policy.refusedBeforeWrite = await sameDocument(entry, binding.send, exec.signal).catch(() => false)
+                && binding.current() && binding.ownsVersion() && !exec.signal?.aborted && decide(entry.url).allowed;
             }
             // A replacement claim has already checked the document. The
             // interrupted wait has no evidence about that claim's page.
@@ -1721,7 +1737,7 @@ export function apply(ctx, config) {
           } finally {
             // Refresh and observation are independent reads after verification.
             if (action === 'batch') delete policy.batchDeadline;
-            if (mutating && !policy?.blockedBeforePress) {
+            if (mutating && !policy?.refusedBeforeWrite) {
               if (policy?.targetRef) invalidateRefSnapshot(entry, exec, policy.targetRef);
               else invalidateSnapshot(entry, exec, { mutation: true });
             }
@@ -1779,13 +1795,13 @@ export function apply(ctx, config) {
             binding.checkVersion();
             checkOrigin(exec, entry, tab.url, origin);
             if (!recorded) throw new ChromeBridgeError('ACTION_FAILED', 'Could not audit the post-action read.');
-            const click = action === 'click' && policy.writeAttempted && origin && origin === policy.pageOrigin;
+            const recover = canRecover && policy.writeAttempted && origin && origin === policy.pageOrigin;
             const read = baseline => observePage({
               state, entry, binding, args: { observe: args.observe }, baseline,
               signal: exec.signal, settings: DEFAULTS,
               retire: () => invalidateSnapshot(entry, exec),
               verify: async frame => {
-                const page = await verifyPage(exec, entry, binding, frame, origin, click);
+                const page = await verifyPage(exec, entry, binding, frame, origin, recover);
                 if (result.batch && (page.frame?.loaderId !== batchLoaderId ||
                   page.frame?.url + (page.frame?.urlFragment ?? '') !== tab.url)) stopDispatch(exec, entry, 'STALE_REF');
                 return page;
@@ -1796,17 +1812,19 @@ export function apply(ctx, config) {
             try {
               observation = await read(baseline);
             } catch (error) {
-              if (!click || !['STALE_STATE','CDP_COMMAND_FAILED'].includes(error?.code) ||
+              if (!recover || !['STALE_STATE','CDP_COMMAND_FAILED'].includes(error?.code) ||
                   !await confirmedDestination(exec, entry, binding, beforeUrl)) throw error;
               // Discard every node from the interrupted read. Never replay input.
               observation = await read({ settle: true });
             }
+            if (result.resultKnown === false && observation.url === beforeUrl) stopDispatch(exec, entry, 'STALE_STATE');
             const batchRefs = result.batch && !result.plan && confirmedBatchRefs(baseline.batchTargets, entry.refs);
             return { url: observation.url, title: observation.title, refsInvalidated: true, observation,
               ...(autoObserve && { autoObserved: true }),
-              ...(click && observation.url !== beforeUrl && { navigated: true }),
+              ...(recover && observation.url !== beforeUrl && { navigated: true }),
               ...(batchRefs && { batchRefs }) };
           }
+          if (result.resultKnown === false) stopDispatch(exec, entry, 'STALE_STATE');
           const destination = action === 'click' && after.allowed && tab.url !== beforeUrl
             && after.origin === policy.pageOrigin && await confirmedDestination(exec, entry, binding, beforeUrl);
           return {

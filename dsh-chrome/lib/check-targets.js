@@ -1,7 +1,7 @@
 /** Optimized two-checkbox operation. Only Host-resolved nodes are used. */
 import { ChromeBridgeError } from './errors.js';
 
-export const BATCH_ACTION_HINT = ' Batch deterministic mixed actions in steps using current refs. Stop for new UI, approvals and submissions. For two native checkboxes in one confirmed group with known desired states, prefer one batch with targets and observe:diff. A complete readback verifies both targets. Recheck only if evidence is missing, conflicts or a later check is requested.';
+export const BATCH_ACTION_HINT = ' Use steps for multiple known actions. After a trigger use locator with exact role and name for a known new click/check target. Stop for decisions, approvals, Enter and submissions. For two native checkboxes in one confirmed group with known desired states, prefer one batch with targets and observe:diff. A complete readback verifies both targets. Recheck only if evidence is missing, conflicts or a later check is requested.';
 
 // DOM verification runs before observePage. Only link it to fresh AX refs
 // when both original nodes were returned and independently agree in AX.

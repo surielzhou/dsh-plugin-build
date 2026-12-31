@@ -6,6 +6,12 @@
 
 当前候选默认启用 `chrome_act` 的 `batch`。双勾选保留 `targets`，混合操作用 `steps`。隔离 Chrome 已验证执行路径。真实模型能否自然采用、减少往返和降低成本，仍需同一提交的开关对照。
 
+### #117–#125 的交互与评测
+
+- 大页最先交代文档与活动分区。自动观察遇到同源跳转仅允许核验后重读，未核实的动作不计成功读回。
+- 单个输入优先用 `type`，局部替换优先用 `replaceText`。同一表单的多字段用 `fill`，关联选项用 `choose`，已知依赖目标用 `steps` 的 `locator`。Enter 保持原限制，批内不放行。
+- [form-v8](../../evals/FORM-BENCHMARK.md) 保留六场景和混合任务，在 `interaction` 外加独立 `dynamic`，同时核对自然采用、错误输入、误点、重规划、令牌与耗时。A/B 按真实工具能力核对，C/D 只改变批次开关。
+
 ### #116、#113 的等待优化
 
 1. 已知下一步需要新目标时，点击或按键后的第一项检查是原文档和目标是否仍满足条件。无需在定位前固定等 250 ms。仍按角色与完整名称匹配，2.5 秒内出现唯一目标才继续，悬停后和按下前核对身份、遮挡与授权。若指定 `waitFor`，先满足它。末步和缺少明确目标的路径保留导航检测。
@@ -26,7 +32,7 @@
 
 [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main。[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的[第三轮真实专项](../../evals/experiments/form-v3/README.md)完成 36/36，双勾选 2/4/2 轮。其中两次自然采用批量，另一次走单步。原定 form-v4 的分组提示和只读恢复随本轮一起复测。
 
-`node test/form-e2e.mjs --plan` 已在隔离 Chrome 通过九步混合操作、四种末步导航及拒绝与中断用例。待 dsh 核对干净候选及实际加载版本，按清单 v31 跑 smoke-v31-perf、candidate-v32 和 [form-v7](../../evals/FORM-BENCHMARK.md)，再结合 Gemini 独立评审决定是否合入。
+`node test/form-e2e.mjs --plan` 已在隔离 Chrome 通过九步混合操作、四种末步导航及拒绝与中断用例。待 dsh 核对干净候选及实际加载版本，按清单 v32 跑 smoke-v32、baseline-v33 和 [form-v8](../../evals/FORM-BENCHMARK.md)，再结合 Gemini 独立评审决定是否合入。
 
 ### 原始分期与估算（2026-12-29）
 
@@ -110,7 +116,7 @@
 | C 关闭批量 | 当前候选显式设置 `experimentalBatch: false` | 同版单步及 `fill` 已能省多少轮，哪些场景仍需额外读取 |
 | D 默认配置 | 与 C 同一提交、任务和系统提示，允许模型自行选择批量 | 相比 C 还省多少轮？双勾选和混合字段分开记录结果 |
 
-[form-v7](../../evals/FORM-BENCHMARK.md) 默认跑 C/D 六场景，共 36 次。另用 `--groups CD --cases mixed` 跑 6 次，独立核对勾选、填写和下拉选择的事件与末态，区分整批完成、部分合并和单步完成。另用 `--groups CD --cases interaction` 跑 6 次，独立核对局部替换、延迟预览、误清空和相邻字段。A/B 只作历史参考。
+[form-v8](../../evals/FORM-BENCHMARK.md) 默认跑 C/D 六场景，共 36 次。另用 `--groups CD --cases mixed` 跑 6 次，独立核对勾选、填写和下拉选择的事件与末态，区分整批完成、部分合并和单步完成。另用 `--groups CD --cases interaction` 跑 6 次，独立核对局部替换、延迟预览、误清空和相邻字段。另跑 `--cases dynamic` 6 次隔离展开与预览。A/B 单独比较提示差异。
 
 先核对加载的提交和任务指纹。固定专项驱动与页面，记录外置测试材料哈希。核对组内工具指纹和跨组归一化配置，另记系统引导、任务文本及首轮输入 token。C/D 仅用于比较同一提交上的批量开关，正式优化结论仍需独立双批证据。
 

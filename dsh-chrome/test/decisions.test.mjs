@@ -138,7 +138,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   const s = summarizeDecisions(events);
   assert.deepEqual(s.gaps,[]);
   assert.deepEqual(s.signals,{ chooseSucceeded:1,chooseFailed:1,chooseUnknown:0,
-    autoObserved:0, textVerified:0, dynamicAttempted:0, dynamicCompleted:0, visualDispatched:0,
+    autoObserved:0, textVerified:0, replaceAttempted:0, replaceVerified:0, rejectedEnterPlans:0, dynamicAttempted:0, dynamicCompleted:0, visualDispatched:0,
     selectSucceeded:1,selectFailed:0,selectUnknown:1,obscured:1,editorVerified:1,navigated:1,
     evalCalls:0,evalWithSummary:0,evalSummaryRate:null });
   assert.deepEqual([s.waits.planFixed,s.waits.planFixedRequestedMs,s.waits.planCondition,s.waits.planEmbedded],
@@ -413,5 +413,14 @@ for (const actionClass of ['act.back','act.forward','act.click','act.batch']) {
   assert.doesNotMatch(JSON.stringify(s),/private/);
   delete r.data.meta.autoObserved;
   assert.ok(summarizeDecisions(data).gaps.includes('mismatched_observation'));
+}
+{
+  const a=call(2,'a',{action:'replaceText',ref:'e1',oldText:'private',newText:'private2'});
+  const b=call(3,'b',{action:'choose',ref:'e2',option:'private'});
+  const s=summarizeDecisions([message(1,a,b),a,b,result(4,'a',{meta:{verified:true}}),
+    result(5,'b',{meta:{navigated:true,resultKnown:false}})]);
+  assert.deepEqual([s.signals.replaceAttempted,s.signals.replaceVerified,s.signals.textVerified],[1,1,1]);
+  assert.deepEqual([s.signals.chooseUnknown,s.signals.chooseSucceeded],[1,0]);
+  assert.doesNotMatch(JSON.stringify(s),/private/);
 }
 console.log('DECISIONS_OK');

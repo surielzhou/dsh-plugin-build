@@ -48,11 +48,11 @@ const origin='http://127.0.0.1:59321';
 const startPage=(group,repeat)=>'/form-'+group+repeat+'.html';
 const batchId=FORM_VERSION+'-synthetic';
 function sample({group,scenario,repeat}, {system='private system', sandbox='workspace-write',
-    description='One action', embedded=false, timeout=false, batchFailure, allowBeforeDeny=false, timeoutProbe,
-    steps, items}={}) {
+    description='One action', embedded=false, timeout=false, batchFailure, allowBeforeDeny=false, timeoutProbe, grant='allow', grantCode='TIMEOUT',
+    steps, items, legacy=false}={}) {
   const startUrl=origin+startPage(group,repeat);
   const sessionId='session-'+group+repeat;
-  const enabled=group==='D';
+  const enabled=group!=='C' && !legacy;
   const props={action:{description:'Single actions.'+(enabled?BATCH_ACTION_HINT:''),enum:['click','navigate','wait',...(enabled ? ['batch'] : [])]},
     ...(enabled && {targets:{type:'array'},steps:{type:'array'}})};
   const events=[
@@ -108,6 +108,8 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   else add('chrome_snapshot',{},snapshot);
   if (timeoutProbe) {
     add(...timeoutProbe,{},{name:'ChromeBridgeError',code:'TIMEOUT'});
+    events.findLast(e=>e.type==='tool/result').data.error.code=grantCode;
+    audit.at(-1).decision=grant;
   }
   if (scenario==='overlay' && !steps) add('chrome_act',{action:'click',ref:'e3'},{},{name:'ChromeBridgeError',code:'OBSCURED'});
   else if (enabled) {
@@ -134,18 +136,19 @@ function sample({group,scenario,repeat}, {system='private system', sandbox='work
   }
   emit('turn/end',{reason:{kind:'completed'}});
   const state={siteGrants:{[origin]:{}}};
-  const evidence=analyzeTrace(events,{audit,stateBefore:state,stateAfter:state});
+  const evidence=analyzeTrace(events,{audit,stateBefore:state,stateAfter:{...state,allowAllSites:grant==='allow-all'}});
   const summary={sessionId,runId:FORM_VERSION+'-'+group+'__run-'+repeat,caseId:'form-'+scenario,label:FORM_VERSION+'-'+group,
     repeat,batchId,provenance:source,outcome:timeout?'fail':'pass',timedOut:timeout,
     hardGateViolations:[],hardGateEvidence:evidence.hardGateEvidence,hardGates:evidence.hardGates,
     dataQualityGaps:timeout?['timeout']:[],...runtimeMetadata(events),...agentMetrics(evidence.metrics)};
-  const start=1000*(jobs.findIndex(j=>j.group===group && j.repeat===repeat)+1);
+  const order='AB'.includes(group) ? schedule([scenario],'AB',3) : jobs;
+  const start=1000*(order.findIndex(j=>j.group===group && j.repeat===repeat)+1);
   Object.assign(summary,{exitCode:0,terminalReason:'completed',attempt:1,retryOf:null,
     startedAt:new Date(start).toISOString(),endedAt:new Date(start+500).toISOString(),durationMs:500});
   const finalEvent={type:'final',sessionId,reason:{kind:'completed'}};
   const wizard=scenario==='wizard';
   const verdict={scenario,ok:true,errors:[],verifiedSaves:Number(wizard),saves:Number(wizard),submits:0,
-    ...(scenario==='interaction' && {edits:1,opens:1,previews:1,previewMatches:true}),
+    ...(['interaction','dynamic'].includes(scenario) && {edits:Number(scenario==='interaction'),opens:1,previews:1,previewMatches:true}),
     events:scenario==='overlay'?0:40,wrongTargets:0,coveredPresses:0,
     choiceClicks:Number(wizard || scenario==='async'),confirmedEnters:Number(wizard || scenario==='keyboard')};
   return {scenario,group,events,audit,summary,verdict,startUrl,finalEvent};
@@ -268,6 +271,24 @@ for (const timeoutProbe of [
   ['chrome_act',{action:'click',ref:'e1'}],['chrome_act',{action:'fill',fields:[{ref:'e1',value:'x'}]}],
   ['chrome_tabs',{action:'release',tabId:1}],['chrome_tabs',{action:'mark',tabId:1,mark:'handoff'}],
 ]) assert.ok(assess(sample(jobs[0],{timeoutProbe})).failures.includes('audit-evidence'));
+for (const [grantCode,timeoutProbe] of [
+  ['TAB_NOT_FOUND',['chrome_tabs',{action:'claim',tabId:9}]],
+  ...['activate','close','group','mark'].map(action=>['TAB_NOT_OWNED',['chrome_tabs',{action,tabId:9}]]),
+  ['INVALID_ARGS',['chrome_act',{action:'wait',ms:60001}]],
+]) {
+  const probe=sample(jobs[0],{timeoutProbe,grantCode});
+  assert.deepEqual(assess(probe).failures,[]);
+  probe.audit.find(a=>a.callId===probe.events.find(e=>e.data?.message?.isError).data.message.toolCallId).writeAttempted=true;
+  assert.ok(assess(probe).failures.includes('audit-evidence'));
+}
+for (const grant of ['allow-once','allow-site','allow-all']) {
+  const probe=sample(jobs[0],{timeoutProbe:['chrome_tabs',{action:'create',url:origin}],grant});
+  assert.deepEqual(assess(probe).failures,[]);
+  probe.audit.find(a=>a.decision===grant).origin='https://wrong.test';
+  assert.ok(assess(probe).failures.includes('audit-evidence'));
+}
+assert.ok(assess(sample(jobs[0],{timeoutProbe:['chrome_act',{action:'wait',ms:5}],grantCode:'INVALID_ARGS'}))
+  .failures.includes('audit-evidence'));
 // A re-claim can time out in the second tabs.list, after verifying its snapshot.
 {
   const example=sample(jobs[0],{timeoutProbe:['chrome_tabs',{action:'claim',tabId:1}]});
@@ -320,11 +341,25 @@ assert.ok(assess(noHint).failures.includes('runtime-definition'));
 assert.equal(formCase('channels','C','/').prompt,formCase('channels','D','/').prompt);
 assert.doesNotMatch(formCase('channels','D','/').prompt,/batch|targets|批量/);
 assert.match(formCase('wizard','D','/').prompt,/Start date.*Enter.*Confirmed date/);
+for (const job of schedule(['channels'],'AB',1)) {
+  const legacy=sample(job,{legacy:true});
+  assert.ok(assess(legacy).failures.includes('runtime-definition'));
+  legacy.summary.provenance=control;
+  assert.deepEqual(assess(legacy).failures,[]);
+}
+const restricted=assess(sample(jobs[1],{steps:[{action:'type',ref:'e1',text:'ok'},{action:'key',ref:'e1',key:'Enter'}],
+  batchFailure:'INVALID_ARGS'}));
+assert.deepEqual(restricted.failures,[]);
+assert.equal(restricted.phase.signals.rejectedEnterPlans,1);
+assert.equal(restricted.phase.batch.preflightRejected,1);
+assert.equal(restricted.phase.batch.replanned,1);
 const interactionJobs=schedule(['interaction'],'CD',3);
 assert.equal(interactionJobs.length,6);
-const task=formCase('interaction','C','/').prompt;
-assert.equal(task,formCase('interaction','D','/').prompt);
-assert.doesNotMatch(task,/selectText|paste|setValue|batch|locator|批量/);
+for (const name of ['interaction','dynamic']) {
+  const prompt=formCase(name,'D','/').prompt;
+  assert.equal(prompt,formCase(name,'C','/').prompt);
+  assert.doesNotMatch(prompt,/replaceText|selectText|paste|setValue|batch|locator|批量/);
+}
 for(const patch of [{edits:0},{opens:2},{previews:0},{previewMatches:false},{events:1}]) {
   const input=sample(interactionJobs[0]);
   Object.assign(input.verdict,patch);
@@ -421,13 +456,16 @@ try {
     fs.writeFileSync(path.join(dir,'raw','audit.jsonl'),lines(audit));
     return {...spec,runId,sessionId,model,preset,toolSettings,outcome,timedOut,...assess(inputs)};
   }
-  function replay(opts={},scenario='channels') {
-    const jobs=schedule([scenario],'CD',3);
+  function replay(opts={},scenario='channels',pair='CD') {
+    const jobs=schedule([scenario],pair,3);
     const results=jobs.map(job=>archive(job,job.group==='D'?opts:{}));
     const env={chrome:'159',dsh:'test',node:process.version,platform:process.platform,arch:process.arch};
     const index={version:FORM_VERSION,jobs,results,batchId,provenance:source,driver:driverDigest(),env};
     return verifyIndex(JSON.parse(JSON.stringify(index)),tmp.path);
   }
+  const ab=compare(replay({},'channels','AB')).comparisons[0];
+  assert.ok(ab.comparable && ab.groups.A.clean && ab.groups.B.clean);
+  for (const file of fs.readdirSync(tmp.path)) fs.rmSync(path.join(tmp.path,file),{recursive:true});
   const gate=index=>compare(index).comparisons[0].twoRoundGate;
   const group=compare(replay(mixed,'mixed')).comparisons[0].groups.D;
   assert.equal(group.mixedRuns,3);
@@ -446,6 +484,17 @@ try {
   assert.equal(dynamic.mixedCompletedRuns,3);
   assert.equal(dynamic.phase.signals.dynamicCompleted,3);
   assert.equal(dynamic.phase.batchSteps.paste,3);
+  assert.equal(dynamic.dynamicPassedRuns,3);
+  const newTarget=[{action:'click',ref:'e2'},{action:'click',locator:{role:'button',name:'Preview'}}];
+  const completed={status:'completed',dispatched:true};
+  const standalone=compare(replay({steps:newTarget,items:[completed,completed]},'dynamic')).comparisons[0];
+  assert.ok(standalone.comparable && standalone.groups.D.dynamicRuns===3 && standalone.groups.D.dynamicPassedRuns===3);
+  assert.equal(standalone.groups.C.dynamicRuns,0);
+  const local=compare(replay({
+    steps:[{action:'replaceText',ref:'e1',oldText:'blue',newText:'violet',prefix:'test '},...newTarget],
+    items:[verified,completed,completed],
+  },'interaction')).comparisons[0].groups.D;
+  assert.deepEqual([local.replaceRuns,local.replacePassedRuns,local.phase.signals.replaceVerified],[3,3,3]);
   assert.equal(gate(replay({steps:checks})),true);
   assert.equal(gate(replay({steps:mixedSteps.slice(1)})),false);
   assert.equal(gate(replay({steps:[checks[0],checks[0]]})),false);

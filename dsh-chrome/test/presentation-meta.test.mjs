@@ -8,6 +8,9 @@ import {
   screenshotPresentationMeta,
 } from '../lib/presentation.js';
 
+const moved = actPresentationMeta({}, {action:'replaceText',navigated:true,resultKnown:false,oldText:'private',newText:'private'});
+assert.ok(moved.navigated && moved.resultKnown === false && !moved.verified);
+assert.doesNotMatch(JSON.stringify(moved),/private/);
 const safeMeta = actPresentationMeta({}, { action:'paste', verified:true, autoObserved:true, text:'private' });
 assert.ok(safeMeta.verified && safeMeta.autoObserved && !('text' in safeMeta));
 const interactiveShot = screenshotPresentationMeta({}, {viewId:'private',cssWidth:640,cssHeight:320});

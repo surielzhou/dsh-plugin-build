@@ -48,6 +48,7 @@ export function actPresentationMeta(_args, value) {
     ...(value?.autoObserved === true && { autoObserved: true }),
     ...((value?.editorVerified || (value?.verified && value?.editor)) && { editorVerified: true }),
     ...(value?.navigated && { navigated: true }),
+    ...(value?.resultKnown === false && { resultKnown: false }),
     ...(value?.batch && { batch: value.batch }),
     url: value?.url ?? null,
     title: value?.title ?? null,
