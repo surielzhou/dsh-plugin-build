@@ -1647,7 +1647,7 @@ export function apply(ctx, config) {
           || ['point','drag'].includes(action)) && policy.pageOrigin && accessFor(entry.url).allowed;
       if (autoObserve) args.observe = 'diff';
       let readingBack = false;
-      const canRecover = action === 'click' || (autoObserve && !['point','drag'].includes(action));
+      const canRecover = action === 'click' || autoObserve;
       const observe = args.observe && args.observe !== 'none';
       let baseline;
       const slot = await runTabActionSlot(withTabActionQueue, tabId, {

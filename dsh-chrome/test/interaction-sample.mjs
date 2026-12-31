@@ -17,7 +17,7 @@ export function interactionAsset(req, res) {
 
 // Measure the real tool and CDP calls, without adding page probes or retaining their arguments.
 export function interactionTimer(cdp) {
-  if (!['latency','replace'].includes(process.env.DSH_INTERACTION_MODE)) return;
+  if (!['latency','replace','replace-plan'].includes(process.env.DSH_INTERACTION_MODE)) return;
   let start, calls, inAct, active, releases;
   const tick = () => Math.round(performance.now() - start);
   return {
@@ -103,7 +103,8 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
     ...(modern ? { action:'setValue' } : { action:'type', clear:true }),
     ref:ref(await snapshot(), 'Entry', 'textbox'), text,
   });
-  const replace = process.env.DSH_INTERACTION_MODE === 'replace';
+  const inPlan = process.env.DSH_INTERACTION_MODE === 'replace-plan';
+  const replace = inPlan || process.env.DSH_INTERACTION_MODE === 'replace';
   for (const task of replace ? ['codemirror','monaco'] : ['plain','react','codemirror','monaco']) {
     const large = ['codemirror','monaco'].includes(task);
     const target = large ? Array.from({length:80}, (_,i) => 'Line ' + i).join('\n') : 'coastal port';
@@ -113,9 +114,10 @@ export async function verifyInteractionSample({host, cdp, counts, evaluate, ref,
     // Both scripts know the full old and new strings. The control can replace the whole value.
     if (!modern) return replacement('blue test, violet end');
     const field = ref(await snapshot(), 'Entry', 'textbox');
-    if (replace && group === 'candidate') return host.act({
-      action:'replaceText', ref:field, oldText:'blue', newText:'violet', prefix:'test, ', suffix:' end',
-    });
+    if (replace && group === 'candidate') {
+      const edit = {action:'replaceText', ref:field, oldText:'blue', newText:'violet', prefix:'test, ', suffix:' end'};
+      return host.act(inPlan ? {action:'batch', steps:[edit]} : edit);
+    }
     return host.act({ action:'batch', steps:[
       {action:'selectText', ref:field, text:'blue', prefix:'test, ', suffix:' end'},
       {action:'paste', ref:field, text:'violet'},

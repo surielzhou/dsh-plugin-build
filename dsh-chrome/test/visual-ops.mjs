@@ -110,5 +110,15 @@ export async function verifyVisualOps({host, cdp, evaluate, open}) {
   await open('/wizard.html');
   await mount();
   await assert.rejects(attempt(reload),{code:'STALE_STATE'});
+  // Only a fully released gesture may recover a later interrupted read.
+  for (const extras of [{}, drag]) {
+    await page(`trace.length=0;
+      art.onmouseup = () => setTimeout(() => history.pushState({},'', '/wizard.html?released=${extras.action || 'point'}'), 50);
+      true`);
+    const moved = await attempt(await screenshot(),extras);
+    assert.ok(moved.autoObserved && moved.navigated && moved.refsInvalidated);
+    assert.equal(moved.observation.url,await page('location.href'));
+    assert.deepEqual(await page('trace.filter(([e])=>e==="mousedown"||e==="mouseup").map(([e])=>e)'),['mousedown','mouseup']);
+  }
   console.log('VISUAL_OPS_OK');
 }

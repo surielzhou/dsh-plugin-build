@@ -8,11 +8,12 @@ import { join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '../..');
 const git = (...args) => execFileSync('git', args, { cwd: root });
-const replace = process.argv.includes('--replace');
-assert.ok(!replace || !process.argv.includes('--latency'), 'Select one workload');
-const latency = replace || process.argv.includes('--latency');
-const mode = replace ? 'replace' : latency ? 'latency' : 'historical';
-for (const arg of process.argv.slice(2)) assert.ok(['--fetch-fixtures','--latency','--replace'].includes(arg), 'Unknown option ' + arg);
+const workloads = process.argv.slice(2).filter(arg => arg !== '--fetch-fixtures');
+assert.ok(workloads.length <= 1 && workloads.every(arg => ['--latency','--replace','--replace-plan'].includes(arg)),
+  'Select one workload: --latency, --replace or --replace-plan');
+const mode = workloads[0]?.slice(2) ?? 'historical';
+const replace = mode === 'replace' || mode === 'replace-plan';
+const latency = mode !== 'historical';
 const baseline = replace ? '4014582d79caf97ce272a36694b8e0b052e805ca' : latency ? '2a8f07167715c7201752d186c017144fd199d1c8' : '4279b3887e0a38256eceb8908856b468d6cfacb8';
 const head = () => git('rev-parse', 'HEAD').toString().trim();
 const clean = () => !git('status', '--porcelain', '--', '.').length;

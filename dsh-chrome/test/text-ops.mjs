@@ -67,6 +67,9 @@ export async function verifyTextOps({ host, cdp, evaluate, ref }) {
   await mount(undefined, 'field.oninput = () => setTimeout(() => field.value = "reset", 150)');
   await assert.rejects(act('setValue', {text:'new'}), {code:'ACTION_FAILED'});
   assert.deepEqual(await state(), ['reset','untouched',['input']]);
+  await mount(undefined, 'field.oninput = () => setTimeout(() => field.value = "reset", 150)');
+  await assert.rejects(act('replaceText',local), {code:'ACTION_FAILED'});
+  assert.deepEqual(await state(), ['reset','untouched',['input']]);
   await mount(undefined, `const feedback = document.createElement('p');
     feedback.role = 'status';
     main.append(feedback);

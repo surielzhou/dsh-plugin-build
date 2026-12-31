@@ -4,7 +4,7 @@
 
 ## 局部替换对照
 
-执行 `node evals/runner/interaction-benchmark.mjs --replace --fetch-fixtures`，或沿用下方离线包。固定 `4014582`，在普通文本框、React 受控输入和纯文本自定义元素中替换重复的第二个词。对照为同批 `selectText + paste`，候选为单步 `replaceText`。两个版本都保留另六项检查、三对交替顺序与相同工具调用预算。三类控件各三次，每次应恰有一笔写入，相邻字段不变。只有对照会触发粘贴事件。老版耗时对照用 `--latency` 单独执行。
+执行 `node evals/runner/interaction-benchmark.mjs --replace --fetch-fixtures`，或沿用下方离线包。固定 `4014582`，在普通文本框、React 受控输入和纯文本自定义元素中替换重复的第二个词。对照为同批 `selectText + paste`，候选为单步 `replaceText`。两个版本都保留另六项检查、三对交替顺序与相同工具调用预算。三类控件各三次，每次应恰有一笔写入，相邻字段不变。只有对照会触发粘贴事件。另用 `--replace-plan` 保持两侧都走批次，候选仅含一步 `replaceText`。这样能区分进入单步导航检查的耗时与局部编辑本身的耗时。脚本调用量固定，只有真实任务能衡量模型重试减少的收益。老版耗时对照用 `--latency` 单独执行。
 
 ## 同接口耗时对照
 
