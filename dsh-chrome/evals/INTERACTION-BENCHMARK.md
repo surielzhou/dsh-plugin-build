@@ -6,7 +6,22 @@
 
 执行 `node evals/runner/interaction-benchmark.mjs --replace --fetch-fixtures`，或沿用下方离线包。固定 `4014582`，在普通文本框、React 受控输入和纯文本自定义元素中替换重复的第二个词。对照为同批 `selectText + paste`，候选为单步 `replaceText`。两个版本都保留另六项检查、三对交替顺序与相同工具调用预算。三类控件各三次，每次应恰有一笔写入，相邻字段不变。只有对照会触发粘贴事件。另用 `--replace-plan` 保持两侧都走批次，候选仅含一步 `replaceText`。这样能区分进入单步导航检查的耗时与局部编辑本身的耗时。脚本调用量固定，只有真实任务能衡量模型重试减少的收益。老版耗时对照用 `--latency` 单独执行。
 
+### 2026-12-31 局部替换实测
+
+[`1d7f592`](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa) 与 `4014582` 在 Chrome 159.0.8154.113 各做三轮。下表每行是独立运行，左右两列各自有相同的对照脚本。局部编辑用时只合计普通输入、React 受控输入和自定义纯文本元素各三次。
+
+| 对照方式与原始计数 | 旧批次 → 候选，9 次局部编辑 ms | 旧批次 → 候选，27 项合计 ms |
+|---|---:|---:|
+| [两步选区粘贴 → 单步替换](experiments/interaction-replace-v1.json) | 1068 → 2559 | 8080 → 9752 |
+| [两步选区粘贴 → 批内一步替换](experiments/interaction-replace-plan-v1.json) | 1067 → 1021 | 8099 → 8079 |
+
+每条路径的 9 次局部编辑均一次写对，未改动相邻值。各版本各组 24 个正例全部正确、3 个拒绝安全停止，零清空、误写或虚假核实。每组均为 57 次工具调用，24 次内嵌观察。
+
+单步在读回前检查导航，含 250 ms 等待，测试包含延迟 150 ms 回滚的拒绝。计划在步骤完成时核验，末尾统一观察。两边同走批次后差距很小，三轮不足以断言稳定提速。单步意在减少错误组合与模型重试，真实收益需按 [form-v8](FORM-BENCHMARK.md) 复测。两种路径都要单独确认业务最终结果。
+
 ## 同接口耗时对照
+
+[本轮同接口复跑](experiments/interaction-latency-v2.json) 对比 `2a8f071` 与 [`1d7f592`](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa)，合计 9730 → 8975 ms。两侧都是 24/24 正例、3/3 安全停止、57 次调用与 24 次内嵌观察。本组使用原工作负载，未换用 `replaceText`。
 
 用 `--latency` 将 [`2a8f071`](https://github.com/surielzhou/dsh-plugin-build/commit/2a8f07167715c7201752d186c017144fd199d1c8) 与当前候选配对。两边都用 `setValue`、选区粘贴、批内动态定位和交互截图，保留默认动作后观察。两边都须完成 24 个正例，每项收到一次内嵌观察，拒绝场景均安全停止，工具调用各 57 次。沿用下文的误写与中途清空检查。任一版本未达到这些条件时不能宣称提速。
 

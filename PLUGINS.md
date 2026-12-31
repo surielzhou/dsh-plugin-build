@@ -20,7 +20,7 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
-- **当前进度**　#117–#125 已在 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 分支实现。`4014582` 的 candidate-v32 为 63/63，六场景为 36/36。新候选在隔离 Chrome 核验局部替换、动态目标及指针释放后跳转，分开测量单步与批次耗时，并补齐授权后执行失败的审计。
+- **当前进度**　#117–#125 已在 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 分支实现。`4014582` 的 candidate-v32 为 63/63，六场景为 36/36，局部编辑与延迟预览为 0/6。新候选 [`1d7f592`](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa) 已通过 [L1 18/18](dsh-chrome/evals/reports/smoke-form-v32-l1.md)，在隔离 Chrome 核验局部替换、动态目标及指针释放后跳转，分开测量单步与批次耗时，并补齐授权后执行失败的审计。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
 - **下一步**　dsh 按[候选提交](dsh-chrome/STATUS.md#verification) 运行 [v32](dsh-chrome/evals/casesets/v32.json) 的 smoke-v32、baseline-v33 和 [form-v8](dsh-chrome/evals/FORM-BENCHMARK.md)。Gemini 独立评审。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)

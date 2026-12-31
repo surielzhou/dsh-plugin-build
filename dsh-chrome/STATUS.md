@@ -168,6 +168,9 @@
 
 ### #98 大页、动作恢复与局部替换 #117–#125（2026-12-31）
 
+- **唯一复测代码提交** [`1d7f592`](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa)（`1d7f5923adc32ba92782fdb8b1468c8a18dcadaa`）。后续文档和证据提交未改动可执行内容。`node evals/runner/run.mjs --caseset v32 --only-bucket l1_script --label smoke-form-v32-l1` 的 [18/18](evals/reports/smoke-form-v32-l1.md)（[JSON](evals/reports/smoke-form-v32-l1.json)）来自批次 `smoke-form-v32-l1__2026-12-31T02-09-23-628Z__15859`。按批次生成报告，`node test/replay.mjs` 回放 45 份，按预期拒绝 2 份旧档案。L1 执行当前检出，外部 profile 预检为 `4014582`，不作为本版已加载证据。
+- [跨组件对照](evals/INTERACTION-BENCHMARK.md#局部替换对照)在干净提交上分别跑 `--replace`、`--replace-plan` 和 `--latency`。每组正例 24/24、否决 3/3、零误写，调用 57 次。与 `4014582` 两步批次相比，九次单步局部替换用时 1068 → 2559 ms，等价批次 1067 → 1021 ms。单步保留导航和回滚检查，不能据此宣称整体提速。[盲评六项](evals/experiments/blind-v3.json)相对 `31fd55a` 为 6/18 → 18/18。
+- `4014582` 的 `form-v7-1798682421716-13310` 用原驱动回放为 0/6，C、D 都是 0/3。5 次有 `wrong_input`，另 1 次重开页面并打乱顺序。D 的动态定位尝试为 0/3，C → D 调用 80 → 106，E2E 221.260 → 389.631 秒。D1 超时，D 组令牌总量缺失。C3 和 D1 均重开页面，D2 的 `selectText + type` 导致追加，D3 遇到局部选区粘贴拒绝。旧判定与新判定不同，保留原结果。
 - #119 追加核对。`4014582` 的 `form-v7-1798682421716-13310` D1 运行超时，68 次 Chrome 调用。seq 311 点按被遮挡，仅有授权记录。当前 Host 对所有进入执行后抛出的错误写入终态审计。回放保留旧版白名单，并核对带终态的建页站点授权。超时、重开页面与错误输入仍会使任务失败。
 - 首次隔离对照发现局部替换在单步模式有额外的导航等待。保留 150 ms 回滚拒绝验证，增加 `--replace-plan` 与原来的两步批次同口径对照。#118 的自动观察恢复覆盖已安全释放的点按和拖动。`--visual-ops`、`--text-ops`、`--blind --case=navigation` 复跑通过。
 - `node --test test/*.test.mjs` 通过 18/18，安装版 DSH 0.4.0-rc.1 的 Electron 执行 `test/host-actions.test.mjs --installed-dsh` 通过。`node evals/runner/run.mjs --validate --caseset v32` 校验 33 项，8 条 L1 更新并保留旧版用例。form-v8 驱动 `aed5d872c01cb86fcf716476e978e180b3b16fdffaca18fe52793a549857957b`。`--plan` 核对 C/D、A/B 各 36 次，三项独立专项各 6 次。
@@ -178,7 +181,7 @@
 
 ### #98 等待优化 #116、#113（2026-12-31）
 
-- **本轮优化复测提交** [`4014582`](https://github.com/surielzhou/dsh-plugin-build/commit/4014582d79caf97ce272a36694b8e0b052e805ca)（`4014582d79caf97ce272a36694b8e0b052e805ca`）。`2a8f071` 作为基线对照。后续归档仅含文档和证据。
+- **历史性能候选** [`4014582`](https://github.com/surielzhou/dsh-plugin-build/commit/4014582d79caf97ce272a36694b8e0b052e805ca)（`4014582d79caf97ce272a36694b8e0b052e805ca`）。`2a8f071` 作为基线对照。后续归档仅含文档和证据。
 - 干净提交运行 `node evals/runner/run.mjs --caseset v31 --only-bucket l1_script --label smoke-perf-v31-l1`。批次 `smoke-perf-v31-l1__2026-12-30T17-05-39-600Z__97384` [18/18 通过](evals/reports/smoke-perf-v31-l1.md)（[JSON](evals/reports/smoke-perf-v31-l1.json)）。`node test/replay.mjs` 回放 44 份，按预期拒绝 2 份历史异常。L1 运行本检出脚本，外部 profile 预检加载 `2a8f071`，不能计为优化候选的真实模型验收。
 - `node evals/runner/interaction-benchmark.mjs --latency` 配合校验过的本地压缩包，在[同接口对照](evals/INTERACTION-BENCHMARK.md#同接口耗时对照)中两版各 24/24 正例、3/3 安全停止、57 次调用、24 次内嵌观察、9,462 字符。误写和中途清空均为 0。工具耗时 9,726 → 8,936 ms。弹窗三次 2,622 → 2,227 ms，普通与 React 输入六次 1,898 → 1,613 ms。弹窗每次多一次局部查询。详见[54 个样本](evals/experiments/interaction-latency-v1.json)。
 

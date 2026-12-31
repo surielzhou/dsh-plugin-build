@@ -14,6 +14,8 @@
 
 ## 既往结果
 
+`4014582` 的 `form-v7-1798682421716-13310` 用原驱动回放为 0/6，C、D 都是 0/3。5 次有 `wrong_input`，另 1 次重开页面并打乱顺序。D 的动态定位尝试为 0/3，C → D 调用 80 → 106，E2E 221.260 → 389.631 秒。D1 超时，D 组令牌总量缺失。C3 和 D1 均重开页面，D2 的 `selectText + type` 导致追加，D3 遇到局部选区粘贴拒绝。旧判定与新判定不同，保留原结果。 同版默认六场景 36/36，混合任务 6/6，双勾选门槛通过。旧版结果见[原始批次编号与对照](../STATUS.md#verification)。
+
 [form-v3 实测](experiments/form-v3/README.md)全量成功 36/36，D 双勾选 2/4/2 轮。v4 沿用任务及每次至多两轮的门槛。D 的精简快照可显示两项的分组提示。两组均限制动作后局部读取超时，完整报告新增 `groupTotals`。按组核对最慢记录和 `reads.partialTimeout`，同时保留每次超时和恢复证据。
 
 [form-v2 实测](experiments/form-v2/README.md)全量 36/36，D 双勾选三次自然采用，但操作阶段为 3、4、3 轮。v3 保留任务与判定门槛，补充跨 DOM 与 AX 的核实结果、失败调用审计和运行环境核对。只在 D 显式开启候选。
@@ -83,7 +85,7 @@ node evals/runner/form-report.mjs --history evals/reports/baseline-v21.json --ru
 - 使用实际批准的 DSH 安装及已授权的本地测试 profile。以下变量分别代表安装版可执行文件、当前加载的目标提交、批次目录与相应原始运行目录。
 
 ```bash
-CANDIDATE_COMMIT=$(git rev-parse HEAD)  # 使用 STATUS.md 固定的代码提交
+CANDIDATE_COMMIT=1d7f5923adc32ba92782fdb8b1468c8a18dcadaa
 test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT" || exit 1
 # A/B 使用当前候选，另测旧版时单独固定实际加载的提交。
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases channels --commit "$CANDIDATE_COMMIT"

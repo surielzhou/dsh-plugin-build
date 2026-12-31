@@ -204,7 +204,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" test/check-targets.test.mjs
 
 [表单专项](evals/FORM-BENCHMARK.md)支持真实 Agent 任务调度、独立保存核对和决策轮次回放。[第二轮真实 C/D](evals/experiments/form-v2/README.md) 36/36 通过。双勾选为 3、4、3 轮，未达到每次至多两轮的要求。
 
-[上一轮](STATUS.md#verification) `4014582` 通过 candidate-v32 的 63/63，早先烟测在 GitHub 页漏掉标题。本轮 #117–#125 使用 [form-v8](evals/FORM-BENCHMARK.md)，独立检验原任务和只展开预览的 `dynamic`。正式结论以[候选验证记录](STATUS.md#verification)为准。
+[上一轮](STATUS.md#verification) `4014582` 通过 candidate-v32 的 63/63，早先烟测在 GitHub 页漏掉标题。本轮 [`1d7f592`](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa) 的 [L1 18/18](evals/reports/smoke-form-v32-l1.md)。#117–#125 使用 [form-v8](evals/FORM-BENCHMARK.md)，独立检验原任务和只展开预览的 `dynamic`。正式结论以[候选验证记录](STATUS.md#verification)为准。
 
 [评测入口](evals/README.md)提供当前 v32 清单的校验、L1 批量运行、离线回放和[正式配对检查](evals/README.md#正式配对检查)命令。回放只累计同一冻结视图中已交付的分页正文，引用仍以末页为准。重新认领后移除旧游标。跨认领续读会丢弃整条链的正文。续读不会刷新页面，也无法证明未出现的内容不存在。另见[历次报告](STATUS.md#verification)、[跨模块评审](evals/REVIEW-LIFECYCLE.md)和[本轮复测清单](evals/REVIEW-WAVE-5.md)。
 
