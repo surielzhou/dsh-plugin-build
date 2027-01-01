@@ -8,8 +8,7 @@
 
 ## Current
 
-- [无源码视图对照](evals/experiments/no-source-verification/README.md)已归档。Codex 在两种编辑器中都能改对指定段落的同名设置。整段复制、失焦重读与摘要都相符时仍可能误报全文。正在评审[后续步骤能依赖哪些结果](.scratch/dsh-chrome-architecture/architecture.md#后续步骤能依赖哪些结果)。
-- 优先评审[陌生控件能执行哪些动作，怎样核实结果](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md)。[草案](.scratch/dsh-chrome-architecture/architecture.md#54-陌生控件的操作能力)区分业务对象、输入接收者与结果证据。现有模拟和真实编辑器的公开接口验证，不能替代对未知控件的验收。
+- [陌生控件的操作与核实原则](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md#answer)和[五条观察规则](.scratch/dsh-chrome-architecture/issues/03-observation.md#answer)已确认。下一项是计划如何表达授权范围内的目标、步骤依赖和停止条件。当前通用 steps 尚不提供这些新增保证。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前评测代码为 `1d7f592`。本轮先评审[操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md)。保留九工具，单步与批次共用执行规则，常规计划只执行明确且能唯一核实的动作。尚未改动运行逻辑。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
@@ -34,7 +33,8 @@
 
 ## Done
 
-- [x] 撤去实验页的完整源码入口，分别核对局部修改、选区不完整、回滚和内部值偏差。归档[分组记录](evals/experiments/no-source-verification/results.json)及操作端与离线判定的差异。更新规格草案，保留第 07 票开放。
+- [x] 记录两轮观察决策，补充[批内复核与交回模型](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)和[当前 Host 的 13 组对照](evals/experiments/batch-observation/README.md)。本轮归档控件能力票。观察票已写 Answer，按每会话一张非调研票的约定保持开放待归档。
+- [x] 撤去实验页的完整源码入口，分别核对局部修改、选区不完整、回滚和内部值偏差。归档[分组记录](evals/experiments/no-source-verification/results.json)及操作端与离线判定的差异。更新[陌生控件的核实方案](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md)。
 - [x] 使用 Codex Chrome 扩展实际操作与上轮同版本的输入控件，增加隐藏接口、完整源码视图与配对反例。归档[分组结果](evals/experiments/codex-controls/results.json)，补充[全选、传递及核实条件](.scratch/dsh-chrome-architecture/architecture.md#全选传递和核实分别判断)。
 - [x] 补齐跨组件交互的架构评审问题。完成[六类输入区的隔离对照](evals/experiments/control-capabilities/README.md)，记录通用输入可达和局部误报全文的条件。未增加组件适配或工具权限。
 - [x] 复核五批 form-v8 原始记录，归档[同版结果](evals/experiments/form-v8/README.md)。完成[两项 Codex 对照调研](.scratch/dsh-chrome-architecture/map.md#decisions-so-far)，整理[术语](GLOSSARY.md)、现有动作、模块分工、失败与验收草案。未进行架构切换。
@@ -150,7 +150,7 @@
 
 ## Next
 
-1. 评审哪些局部编辑能由 Host 复核，哪些依赖模型判读画面。用组合框选项、虚拟行复用、校验与保存检查同一套条件。再评审[一次观察能支持哪些后续动作](.scratch/dsh-chrome-architecture/issues/03-observation.md)，依次确认计划执行、结果和审计、兼容与评测。
+1. 归档观察票后，继续评审[同一计划怎样预检、执行和停下](.scratch/dsh-chrome-architecture/issues/04-execution.md)。用指定面板内的 Preview、两项联动和同字段先写后改，区分可从现有动作推导的前提与必须显式声明的依赖。之后评审结果和审计、兼容与评测。
 2. 规格确认后，Codex 按[切换顺序](.scratch/dsh-chrome-architecture/architecture.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](.scratch/dsh-chrome-architecture/architecture.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -161,6 +161,7 @@
 
 ## Blockers / Decisions needed
 
+- [三轮对照](evals/experiments/batch-observation/README.md)复现快照到预检之间改名、同一按钮换记录、唯一候选出现在错误区域和 steps 不复核先前结果。现有定位只收角色与名称，部分失败只回进度。明确范围或依赖无法表达时应先拆批。
 - Host 的字段读回可能与控件内部数据不一致。未验证多数生产站点是否有独立全文证据。只需核实局部的任务不预设源码入口。要求全文精确替换时，尚缺在接口隐藏的站点确认文档范围、版本和完整内容的依据。
 - 隔离环境中即使选区、复制及写后回显都一致，仍可能只改到了局部。需确定全文身份与完整范围的证据要求，以及能安全使用通用键鼠和粘贴的条件。缺少未针对性开发的真实控件盲测，不能宣称减少了求值或审批。
 - [同页控件的批次范围](.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md)仍开放。#108 移除 `aria-expanded` 后结果核实、#119 框架参数拒绝的审计缺口、#127 同字段先写再替换的预检、#128 五个高风险工具的审计分类仍需处理。#124 动态定位在独立专项 D 组 0/3，需区分是否已有角色证据。
@@ -169,6 +170,12 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 批次观察与依赖（2027-01-01）
+
+- 基线 `5f6f037`。从 `dsh-chrome/` 分别执行 `node test/form-e2e.mjs` 加 `--plan`、`--dynamic`、`--batch` 和 `--cursor`，四种模式通过。Chrome 159.0.8154.113，Node 24.24.0。
+- 复用同一 Host 测试入口，在隔离 Chrome 的回环页面交替顺序跑 13 个场景各三次。对照独立页面事件、终态、逐步回执和观察。39 次均有记录，按场景三轮结果一致。[重建条件和逐组结果](evals/experiments/batch-observation/README.md)单列了错误派发，不能按 39 次通过计。模拟 DSH 服务和桥传输，未改运行代码或正式清单，未跑真实 DSH 与业务提交。
+- 临时 Node 断言逐项比对原始记录与报告中的场景顺序、返回码、派发状态和读取次数。校验 9 个工具、19 个单步动作、18 种批次步骤、3 个示例、观察决策、票依赖和文档链接。`git diff --check` 通过。
 
 ### 无源码视图的编辑与核实（2027-01-01）
 
