@@ -8,6 +8,7 @@
 
 - 2027-01-01 用户已确认。模型决定业务目标、操作顺序与停止点。插件处理已确定的交互细节，按浏览器通用语义设计，组件与站点用于验收。模型一次可以规划一批操作，出现业务选择时交回模型。
 - 保留九个工具和既有合法调用，先统一单步与批次的内部执行，凭评测决定后续是否收敛。后出现的目标必须已指定动作、精确角色和名称，并能唯一核实。日常操作用受约束的计划，通用脚本维持独立高风险审批。
+- 用户要求兼容未逐个适配的三方控件，避免遇到虚拟编辑器就转向脚本。[隔离对照](../../evals/experiments/control-capabilities/README.md)验证了通用输入路径和全文误判反例。[操作能力草案](architecture.md#54-陌生控件的操作能力)提出按请求范围、实际输入节点和验证对象来判断。具体执行条件待评审。
 - 以 [Chrome 桥规格](../../docs/specs/dsh-chrome-bridge.md)、[同页控件的批次范围](../dsh-chrome-evaluation/issues/10-batch-execution.md) 和 [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871) 为起点。保留已有桥、安全和归属约束。评估历史仍由[评估地图](../dsh-chrome-evaluation/map.md)维护。
 - 遵循 dsh-doc、Wayfinder、grilling 和 domain-modeling。按插件约定用同目录 issues 中的 Type、Status、Blocked by 和 Assignee 跟踪。先查未认领且依赖已完成的票，每轮最多解决一张非调研票。调研分支只读引用，不合并。定稿才移入 docs/specs。
 
@@ -19,7 +20,7 @@
 ## Not yet specified
 
 - 需要观测更多真实误判后才能确定的等待预算、局部读取范围与大页面截断策略的具体参数。
-- 哪些交互能从安全的通用语义中获益，哪些仍需明确报告能力不足。待证据齐全再讨论具体专用适配。
+- 哪些站点能提供可独立核实的全文或跨视图身份，需在后续真实任务中采样。合成页上的结果不保证线上组件行为。
 
 ## Out of scope
 

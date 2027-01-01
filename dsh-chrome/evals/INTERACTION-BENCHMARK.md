@@ -2,6 +2,8 @@
 
 [运行器](runner/interaction-benchmark.mjs)在临时目录解出对照版本。两个版本运行同一套[测试脚本](../test/interaction-sample.mjs)和[独立页面判定](../test/fixtures/interaction.mjs)，交替顺序为旧新、新旧、旧新。每版每轮 8 项正例加 1 项拒绝写入，共 54 个样本。
 
+[不读取组件实例的隔离实验](experiments/control-capabilities/README.md)另行比较原生输入、React、CodeMirror、Monaco 和两个范围不同的自定义输入区。该实验直接验证浏览器的行为，未经过插件，不计入这里的 54 个样本。下一版的[验收草案](../.scratch/dsh-chrome-architecture/architecture.md#92-建议的评测矩阵)要求增加未用于开发的控件、全文误判反例和普通 UI 任务转向求值的比例。
+
 ## 局部替换对照
 
 执行 `node evals/runner/interaction-benchmark.mjs --replace --fetch-fixtures`，或沿用下方离线包。固定 `4014582`，在普通文本框、React 受控输入和纯文本自定义元素中替换重复的第二个词。对照为同批 `selectText + paste`，候选为单步 `replaceText`。两个版本都保留另六项检查、三对交替顺序与相同工具调用预算。三类控件各三次，每次应恰有一笔写入，相邻字段不变。只有对照会触发粘贴事件。另用 `--replace-plan` 保持两侧都走批次，候选仅含一步 `replaceText`。这样能区分进入单步导航检查的耗时与局部编辑本身的耗时。脚本调用量固定，只有真实任务能衡量模型重试减少的收益。老版耗时对照用 `--latency` 单独执行。

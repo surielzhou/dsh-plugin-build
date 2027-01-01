@@ -254,6 +254,7 @@ dsh-chrome/
 - [STATUS.md](STATUS.md) — 现在做到哪、下一步、阻塞、验证记录
 - [最终验收清单](docs/FINAL-ACCEPTANCE.md) — S1–S6 结果与已知限制
 - [操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md) · [决策地图](.scratch/dsh-chrome-architecture/map.md) · [操作术语](GLOSSARY.md)。本轮先评审模块分工与动作规则，现有调用保持不变。
+- [陌生控件的操作能力草案](.scratch/dsh-chrome-architecture/architecture.md#54-陌生控件的操作能力)与[隔离实验](evals/experiments/control-capabilities/README.md)。通用交互仍在评审。当前虚拟编辑器的全文替换仍要求能绑定完整模型。
 - [浏览器桥地图](.scratch/dsh-chrome-bridge/map.md) · [评测地图](.scratch/dsh-chrome-evaluation/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)

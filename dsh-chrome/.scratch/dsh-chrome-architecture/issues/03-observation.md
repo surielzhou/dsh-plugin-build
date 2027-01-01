@@ -2,7 +2,7 @@
 
 Type: grilling
 Status: open
-Blocked by: [Codex 官方能核实哪些浏览器能力与权限边界](01-codex-surfaces.md)、[Codex 在本机如何表达、组合和核验浏览器动作](02-codex-actions.md)
+Blocked by: [Codex 官方能核实哪些浏览器能力与权限边界](01-codex-surfaces.md)、[Codex 在本机如何表达、组合和核验浏览器动作](02-codex-actions.md)、[陌生控件能执行哪些动作，怎样核实结果](07-control-capabilities.md)
 
 ## Question
 
