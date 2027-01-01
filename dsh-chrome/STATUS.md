@@ -8,7 +8,7 @@
 
 ## Current
 
-- [五条观察规则](.scratch/dsh-chrome-architecture/issues/03-observation.md#answer)已归档。[计划执行的七项决定](.scratch/dsh-chrome-architecture/issues/04-execution.md#answer)已写进规格草案。批次按序执行，显式声明业务前提，按步骤复核，中断后仅重编剩余目标。新增参数尚不可用。
+- [计划执行方案](.scratch/dsh-chrome-architecture/issues/04-execution.md#answer)已归档。[结果裁决的九项决定](.scratch/dsh-chrome-architecture/issues/05-evidence.md#answer)已写进规格草案。区分终值、过程、工具回执、授权与审计。写后有疑问时只读核实，不能擅自补写。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前评测代码为 `1d7f592`。本轮先评审[操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md)。保留九工具，单步与批次共用执行规则，常规计划只执行明确且能唯一核实的动作。尚未改动运行逻辑。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
@@ -33,7 +33,8 @@
 
 ## Done
 
-- [x] 归档观察票，整理[步骤依赖](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)、预检与[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)。记录[19 组执行对照](evals/experiments/plan-execution/README.md)。按每会话一张非调研票的约定，执行票已写 Answer，保持开放待归档。
+- [x] 归档计划执行票，记录[业务目标怎样判定](.scratch/dsh-chrome-architecture/architecture.md#业务目标怎样判定)、[超时后谁来判断](.scratch/dsh-chrome-architecture/architecture.md#超时后谁来判断)及[19 组结果对照](evals/experiments/outcome-evidence/README.md)。按每会话一张非调研票的约定，结果裁决票已写 Answer，保持开放待归档。
+- [x] 归档观察票，整理[步骤依赖](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)、预检与[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)。记录[19 组执行对照](evals/experiments/plan-execution/README.md)。
 - [x] 记录两轮观察决策，补充[批内复核与交回模型](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)和[当前 Host 的 13 组对照](evals/experiments/batch-observation/README.md)。归档控件能力票。
 - [x] 撤去实验页的完整源码入口，分别核对局部修改、选区不完整、回滚和内部值偏差。归档[分组记录](evals/experiments/no-source-verification/results.json)及操作端与离线判定的差异。更新[陌生控件的核实方案](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md)。
 - [x] 使用 Codex Chrome 扩展实际操作与上轮同版本的输入控件，增加隐藏接口、完整源码视图与配对反例。归档[分组结果](evals/experiments/codex-controls/results.json)，补充[全选、传递及核实条件](.scratch/dsh-chrome-architecture/architecture.md#全选传递和核实分别判断)。
@@ -151,7 +152,7 @@
 
 ## Next
 
-1. 归档计划执行票后，评审[页面结果、写入回执和审计如何分别裁决](.scratch/dsh-chrome-architecture/issues/05-evidence.md)。用相同 `unknown` 回执对应三种终值、点击后等待超时和框架入口拒绝，区分当前状态、历史过程与权限证据。随后评审兼容与评测。
+1. 归档结果裁决票后，评审[如何验证兼容性和真实决策收益](.scratch/dsh-chrome-architecture/issues/06-validation.md)。固定单步和批次的兼容范围、业务结果与恢复的计数方式、授权与审计的验收条件及可比较样本。
 2. 规格确认后，Codex 按[切换顺序](.scratch/dsh-chrome-architecture/architecture.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](.scratch/dsh-chrome-architecture/architecture.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -162,6 +163,7 @@
 
 ## Blockers / Decisions needed
 
+- 在已有站点授权下模拟许可审计写入失败，单步设值仍执行，批次在写前拒绝。输入已生效但错误记录写入失败时只剩许可。真实存储故障未测。当前接口不能由页面终值推断保存次数，缺少独立依据时必须保留未知。
 - 当前预检对 `replaceText` 使用初值，既会误拒合法计划，也会让可预测的非法后步留下首写。批内 `fill` 中断时，外层步骤回执不能还原每个字段的进度。新快照到再次点击之间，业务前提仍可能改变。
 - [三轮对照](evals/experiments/batch-observation/README.md)复现快照到预检之间改名、同一按钮换记录、唯一候选出现在错误区域和 steps 不复核先前结果。现有定位只收角色与名称，部分失败只回进度。明确范围或依赖无法表达时应先拆批。
 - Host 的字段读回可能与控件内部数据不一致。未验证多数生产站点是否有独立全文证据。只需核实局部的任务不预设源码入口。要求全文精确替换时，尚缺在接口隐藏的站点确认文档范围、版本和完整内容的依据。
@@ -172,6 +174,13 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 业务结果、回执与审计（2027-01-01）
+
+- 基线 `e5c12ab`，运行代码与 `1d7f592` 一致。从 `dsh-chrome/` 执行 `node --test test/*.test.mjs` 通过 18/18，`node test/form-e2e.mjs --blind --case=navigation` 通过。Chrome 159.0.8154.113，Node 24.24.0。
+- [19 组对照](evals/experiments/outcome-evidence/README.md)各三轮，第二轮反序，57 次动作结果按组一致。核对前后快照、回执、实际事件、独立服务计数和模拟存储中的审计。含错误继续和证据缺口，不能当作通过率。未操作真实用户记录、启动 DSH 会话或重跑正式评测。
+- 用 `ELECTRON_RUN_AS_NODE=1` 和临时脚本复用 `test/host-actions.test.mjs` 的入口，加载安装版 0.4.0-rc.2 工具校验器。非法模式在包装函数中被拒，之后零桥请求。合法对照有 6 次请求。两者均只记许可。未验证真实 Session 持久化和异步观察事件的顺序。
+- 核对 9 个工具、19 个单步动作、18 种批次步骤、3 个现有示例、实验表格、地图依赖与本地链接。`git diff --check` 通过。
 
 ### 计划预检与恢复（2027-01-01）
 

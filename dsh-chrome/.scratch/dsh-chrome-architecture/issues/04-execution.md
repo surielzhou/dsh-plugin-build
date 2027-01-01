@@ -1,7 +1,8 @@
 # 同一计划怎样预检、执行和停下
 
 Type: grilling
-Status: open
+Status: resolved
+Assignee: Codex
 Blocked by: [一次观察能支持哪些后续动作](03-observation.md)
 
 ## Question
