@@ -1,6 +1,18 @@
-# 深海脉冲 · 深海共生
+# dsh-ojingjing · 深海脉冲
 
-`@local/dsh-abyss@0.3.0` 是面向 DeepSeek Harness Desktop `0.4.0-rc.2` 的实验性三栏皮肤。保留 DSH 的会话、输入、审批和右栏插件。实测范围见 [STATUS](STATUS.md)。
+`@local/dsh-ojingjing@0.3.1`「深海共生」是面向 DeepSeek Harness Desktop `0.4.0-rc.2` 的实验性三栏皮肤。保留 DSH 的会话、输入、审批和右栏插件。实测范围见 [STATUS](STATUS.md)。
+
+## 从 GitHub 安装
+
+1. 克隆仓库的 `main` 分支，或在 GitHub 下载 ZIP 并解压。角色素材随仓库提供，无须安装 npm 依赖、构建或准备图片。
+2. 打开 DSH 的「插件 → 添加插件 → 本地安装」，选择仓库里的 **`dsh-ojingjing` 目录**，其中应有 `package.json` 和 `lib/assets`。使用工具安装时，将该目录的绝对路径交给 `plugin_manager.install_bundle`。
+3. 启用 **dsh-ojingjing**，打开新会话查看女仆和鲸灵，再切到已有对话查看 Q 版状态。DSH 会链接本地目录，使用期间请保留它。
+
+从旧的 `@local/dsh-abyss` 迁移时，请先保留旧目录，在另一个目录检出新版。安装新包后停用旧包，再启用新包，避免双重绘制。要回退时反向切换两个开关即可。
+
+![鲸鱼女仆全身立绘与 Q 版形象](assets/whale-maid.png)
+
+## 体验动效
 
 | 入口 | 试一试 |
 |---|---|
@@ -17,23 +29,22 @@
 
 回合状态包含运行、待回答、待审批、待审计划、完成、中断与错误。等待时留意角色状态，在原生卡片中处理。历史会话显示末回合结果，当前发送被拒时优先提示错误。
 
-## 安装与试用
+## 开发检查
 
-本机已通过插件管理器以本地链接方式安装，保留原目录和素材即可继续使用。若从公开仓库重新检出，先在本目录执行以下命令。需提供有使用权的原版预览或其中的 WebP，脚本只接受与现有动作遮罩匹配的素材。无须安装 npm 依赖。
+在插件目录用 Node 运行以下检查。安装无需运行这些命令。
 
 ```sh
-node prepare-art.mjs /path/to/abyss-pulse-two.html
 node --check index.js && node --check client.js
 node --test tests/check.mjs
 ```
 
-在 DSH 的「插件 → 添加插件」选择本地安装，填入包含本包清单的目录。也可用 DSH 的 `plugin_manager.install_bundle`。核对名称「深海脉冲」和启用状态。打开新会话查看海景，再进入一条已有对话查看状态。开启系统「减少动态效果」时，场景保持静止，点鲸灵仍可看到「鲸灵向你问好」。
+开启系统「减少动态效果」时，场景保持静止，点鲸灵仍可看到「鲸灵向你问好」。
 
 ## 架构与素材
 
 - Host 入口为空。Client 只依赖宿主 React、主题与公开插槽。主题用 `overrideTokens` 叠加，注册和清理由 Cordis 接管。
 - `conversation.hero.frame` 承载首页，`conversation.hero.headline` 为绘图提供自有定位点。`sidebar.session.action` 装饰原生按钮，`conversation.composer.dock` 和 `conversation.session.header.utilities` 读取当前会话的投影。没有新会话事件、模型请求或自定义审批入口。
-- 水光、鲸灵网格、动作遮罩与图标来自本项目设计。用户提供并选定的双人角色图沿用「深海脉冲 2.0」预览中的原始 WebP，只随本机 bundle 使用。公开仓库不分发该图，也不授予对该图的再发布许可。
+- 水光、鲸灵网格、动作遮罩与图标来自本项目设计。项目所有者提供并授权随插件分发的[女仆原图](assets/whale-maid.png)为 1536×1024 PNG。运行时直接加载[配套 WebP](lib/assets/maid-a55aea35b179.webp)，与原有动作遮罩匹配。角色图随本项目提供，未另行授予独立的素材许可。
 - `conversation.input.overlay` 使用修订号、草稿是否为空和引用、附件数量驱动响应。只有用户点击快捷任务时才调用 `captureInsertion` 和 `insertText`，不保存草稿或文件内容。`conversation.hero.workspace.mark`、`sidebar.session.row.leading` 是非交互装饰。
 - `conversation.chat.turnTail` 只在最后一轮成功时挂载大鲸灵。会话里的角色共享本地动作时间，订阅当前回合的压缩投影和输入修订号。每个画布离开可视区或窗口不可见时暂停。
 - `shell.overlay` 中的透明装饰层用被动指针事件识别可用按钮、标签、菜单项等，直接使用指针坐标绘制，最多同时显示三次点击和一次悬停。不读控件内容、不改宿主节点，不拦截点击。非语义化控件、独立网页和自绘画布不保证触发。没有更换原生标签和第三方控件的内部动画。

@@ -10,22 +10,36 @@ const manifest = json('package.json')
 const code = read('client.js').toString()
 
 test('bundle identity, entry points and both detail pages', () => {
-  assert.equal(manifest.name, '@local/dsh-abyss')
-  assert.equal(manifest.version, '0.3.0')
+  assert.equal(manifest.name, '@local/dsh-ojingjing')
+  assert.equal(manifest.version, '0.3.1')
   assert.equal(manifest.engines.dsh, '0.4.0-rc.2')
-  assert.ok(read(manifest.dsh.bundle.patch).toString().includes("name: '" + manifest.name + "'"))
+  const patch = read(manifest.dsh.bundle.patch).toString()
+  assert.match(patch, /- id: dsh-ojingjing\s/)
+  assert.ok(patch.includes("name: '" + manifest.name + "'"))
   for (const key of ['.', './client', './icon']) assert.ok(read(manifest.exports[key]).length)
-  assert.match(code, /id: '@local\/dsh-abyss'/)
+  assert.match(code, /id: '@local\/dsh-ojingjing'/)
+  assert.ok(code.includes("overrideTokens('" + manifest.name + "'"))
   for (const lang of ['zh', 'en']) {
     const {title, description, detail} = json('locale/' + lang + '.json').meta
-    assert.ok(title && description)
+    assert.equal(title, 'dsh-ojingjing')
+    assert.ok(description)
     assert.match(read(detail).toString(), /!\[.+?\]\(preview\.svg\)/)
     assert.ok(read('docs/preview.svg').length)
   }
 })
 
+test('the unmodified double portrait ships in the source tree', () => {
+  assert.ok(manifest.files.includes('assets/whale-maid.png'))
+  const png = read('assets/whale-maid.png')
+  assert.equal(png.readUInt32BE(16), 1536)
+  assert.equal(png.readUInt32BE(20), 1024)
+  assert.equal(createHash('sha256').update(png).digest('hex'),
+    '650d24257a49171124b78f8938a4856bc55f786d8732e7d42693879089674ff2')
+})
+
 test('DSH asset export resolves to the approved 1536 × 1024 WebP with its exact revision', () => {
-  const name = code.match(/plugins\/@local\/dsh-abyss\/assets\/(maid-\w+\.webp)/)[1]
+  assert.ok(manifest.files.includes('lib/assets'))
+  const name = code.match(/plugins\/@local\/dsh-ojingjing\/assets\/(maid-\w+\.webp)/)[1]
   const bytes = read(manifest.exports['./assets/*'].replace('*', name))
   assert.equal(bytes.toString('ascii', 8, 12), 'WEBP')
   assert.equal(bytes.readUInt16LE(26) & 0x3fff, 1536)
@@ -136,8 +150,8 @@ test('continuous typing extends a single writing pose and interrupts a splash', 
 })
 
 test('motion layers are bounded, disposable and do not intercept native interactions', () => {
-  assert.match(code, /\.abyss-sea,\.abyss-flight,\.abyss-hotspots\s*\{[^}]+pointer-events:none/)
-  assert.match(code, /clearPose, 'abyss: release transition'/)
+  assert.match(code, /\.ojingjing-sea,\.ojingjing-flight,\.ojingjing-hotspots\s*\{[^}]+pointer-events:none/)
+  assert.match(code, /clearPose, 'ojingjing: release transition'/)
   assert.match(code, /observer\.disconnect\(\)/)
   assert.match(code, /media\.removeEventListener\('change',refresh\)/)
   assert.match(code, /Math.sqrt\(6000000\//)

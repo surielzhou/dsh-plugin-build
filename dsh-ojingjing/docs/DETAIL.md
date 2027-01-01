@@ -1,6 +1,6 @@
 ![A blue whale under rippling shafts of light](preview.svg)
 
-### Ocean Companions
+### Deep Ocean Pulse · Ocean Companions
 
 Open a new conversation and move the pointer to guide the whale. Click it for a ripple. Hover over the maid for a greeting or click her to view the portrait. She takes notes as you type or add references.
 

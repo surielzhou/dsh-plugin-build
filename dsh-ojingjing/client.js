@@ -1,11 +1,11 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-abyss',
+  id: '@local/dsh-ojingjing',
   factory(require) {
     const React = require('react')
     const { createElement: el, useEffect, useRef } = React
-    const artwork = 'plugins/@local/dsh-abyss/assets/maid-a55aea35b179.webp'
+    const artwork = 'plugins/@local/dsh-ojingjing/assets/maid-a55aea35b179.webp'
 
-    // The same two cutouts and articulated poses as the approved Abyss Pulse 2.0 scene.
+    // The same two cutouts and articulated poses as the approved Deep Ocean Pulse 2.0 scene.
     function makeRenderer(canvas, original, mode, dark, tide) {
       const {sin,cos,pow,exp,abs,sqrt,min,max,PI,floor,round}=Math,tau=PI*2;
       const clamp=(n,a=0,b=1)=>min(b,max(a,n)),mix=(a,b,t)=>a+(b-a)*t;
@@ -762,7 +762,7 @@ window.__ModuleLoader__.load({
           if (links > old.links) tide.notice = tide.time
         }
       }, [tide,p.sessionId,revision,links,phase,hasDraft])
-      return el('span', { ref:line, className:'abyss-input', 'aria-hidden':true,
+      return el('span', { ref:line, className:'ojingjing-input', 'aria-hidden':true,
         'data-state':pending ? 'waiting' : running || phase === 'sending' ? 'busy' : hasDraft ? 'draft' : 'idle' })
     }
 
@@ -848,7 +848,7 @@ window.__ModuleLoader__.load({
         raf=requestAnimationFrame(fly)
         return ()=>{cancelAnimationFrame(raf);arrival?.cancel()}
       },[tide])
-      return finished ? null : el('canvas',{ref:layer,className:'abyss-flight','aria-hidden':true})
+      return finished ? null : el('canvas',{ref:layer,className:'ojingjing-flight','aria-hidden':true})
     }
 
     function Artwork({ mode, dark, description, onLayout, state, large=false, phase }) {
@@ -964,7 +964,7 @@ window.__ModuleLoader__.load({
         }
       },[mode,dark,home,small,onLayout,tide,state,large,phase])
       return el('canvas',{ref:surface, width:large?500:small?168:184,height:large?232:small?102:166,
-        className:home?'abyss-sea':small?'abyss-spirit':'abyss-chibi',
+        className:home?'ojingjing-sea':small?'ojingjing-spirit':'ojingjing-chibi',
         role:illustrated?'img':undefined,'aria-hidden':!illustrated,'aria-label':illustrated?description:undefined})
     }
 
@@ -1047,7 +1047,7 @@ window.__ModuleLoader__.load({
       }
       if(layout.limit<88||layout.width<255)return null
       const bottom=Math.max(8,Math.min(24,layout.limit-80))
-      return el('div',{ref:tray,className:'abyss-quick',style:{bottom,'--task-width':Math.min(60, (layout.width-34)/5)+'px'},role:'group','aria-label':t('tasks'),
+      return el('div',{ref:tray,className:'ojingjing-quick',style:{bottom,'--task-width':Math.min(60, (layout.width-34)/5)+'px'},role:'group','aria-label':t('tasks'),
         onPointerMove:e=>{
           if(e.pointerType==='touch')return
           const box=e.currentTarget.getBoundingClientRect()
@@ -1055,13 +1055,13 @@ window.__ModuleLoader__.load({
           aim(2+(e.clientX-box.left-box.width/2)/gap)
         },
         onPointerLeave:()=>aim(null),onBlur:()=>aim(null)},
-        tasks.map((task,i)=>el('button',{type:'button',key:task,className:'abyss-tool',
+        tasks.map((task,i)=>el('button',{type:'button',key:task,className:'ojingjing-tool',
           'aria-label':t(task), title:t(task)+' · '+t('hint'), onFocus:()=>aim(i),
           onMouseDown:e=>e.preventDefault(),onClick:e=>select(i,e)},
-          el('span',{className:'abyss-icon-box',ref:node=>{icons.current[i]=node}},
-            el('span',{className:'abyss-app abyss-'+task},taskIcons[i])),
-          el('span',{className:'abyss-tip','aria-hidden':true},t(task)))),
-        result&&el('span',{role:'status',className:'abyss-result'},t(result)))
+          el('span',{className:'ojingjing-icon-box',ref:node=>{icons.current[i]=node}},
+            el('span',{className:'ojingjing-app ojingjing-'+task},taskIcons[i])),
+          el('span',{className:'ojingjing-tip','aria-hidden':true},t(task)))),
+        result&&el('span',{role:'status',className:'ojingjing-result'},t(result)))
     }
 
     function Gallery({small,t,close}) {
@@ -1071,7 +1071,7 @@ window.__ModuleLoader__.load({
         node.showModal()
         return ()=>{ if(node.open)node.close() }
       },[])
-      return el('dialog',{ref:dialog,className:'abyss-gallery','aria-label':t('companion'),
+      return el('dialog',{ref:dialog,className:'ojingjing-gallery','aria-label':t('companion'),
         onClose:close,onClick:close},
         el('img',{src:require.asset(artwork),alt:t('companion'),style:{marginLeft:small?'-100%':0}}),
         el('button',{type:'button','aria-label':t('close')},'×'))
@@ -1090,15 +1090,15 @@ window.__ModuleLoader__.load({
         // Pointer presses already ripple at the contact point. Keyboard clicks use the whale's center.
         else if(!event.detail && tide.pose)splash(tide,tide.pose.wx,tide.pose.wy)
       }
-      return el('button',{ref:petRef,type:'button',className:pose?'abyss-hit':large?'abyss-report':'abyss-pet',
+      return el('button',{ref:petRef,type:'button',className:pose?'ojingjing-hit':large?'ojingjing-report':'ojingjing-pet',
         'aria-label':large?t('report')+' · '+t('play'):t('summon'),title:t('summon'),onClick:greet,
         style:pose && {left:pose.ax-1.1*pose.height,top:pose.ay+.21*pose.height,width:pose.span*1.05,height:pose.height*.47}},
-        large&&el('svg',{className:'abyss-sound',viewBox:'0 0 500 100',preserveAspectRatio:'none','aria-hidden':true},
+        large&&el('svg',{className:'ojingjing-sound',viewBox:'0 0 500 100',preserveAspectRatio:'none','aria-hidden':true},
           [0,1,2,3,4,5,6].map(i=>el('path',{key:i,style:{animationDelay:(-.65*i)+'s'},
             d:'M-20 '+(78+i*4)+' Q110 '+(45-i*5)+' 220 '+(72+i*2)+' T540 '+(46+i*5)}))),
-        large&&el('span',{className:'abyss-caption'},el('strong',null,t('report')),el('span',null,t('play'),' ↗')),
+        large&&el('span',{className:'ojingjing-caption'},el('strong',null,t('report')),el('span',null,t('play'),' ↗')),
         state&&el(Artwork,{mode:'spirit',state,large}),
-        el('span',{role:'status',className:'abyss-reply'},reply?t('hello'):''))
+        el('span',{role:'status',className:'ojingjing-reply'},reply?t('hello'):''))
     }
 
     function isLastSuccess(snapshot,turn) {
@@ -1120,9 +1120,9 @@ window.__ModuleLoader__.load({
       const leave=()=>{tide.hover=false}
       return el(React.Fragment,null,
         el(Artwork,{mode:'home',dark,description:t('scene'),onLayout:setLayout}),
-        el('div',{className:'abyss-hotspots'},
+        el('div',{className:'ojingjing-hotspots'},
           pose&&el(WhaleButton,{t,tide,pose}),
-          pose&&el('button',{type:'button',className:'abyss-hit','aria-label':t('portrait'),title:t('portrait'),
+          pose&&el('button',{type:'button',className:'ojingjing-hit','aria-label':t('portrait'),title:t('portrait'),
             style:{left:pose.ax-pose.height*.28,top:pose.ay,width:pose.height*.57,height:pose.height},
             'aria-haspopup':'dialog',onPointerEnter:notice,onPointerLeave:leave,onFocus:notice,onBlur:leave,
             onClick:()=>{leave();setOpen(true)}}),
@@ -1174,7 +1174,7 @@ window.__ModuleLoader__.load({
         onBlurCapture:()=>tide.entry?.line?.style.setProperty('--focused','0')},
         el('style',null,sceneStyles),
         hero ? el(Scene,{tide,dark,t}) : el(React.Fragment,null,
-          el('div',{className:'abyss-depth','aria-hidden':true,ref:node=>{tide.depth=node}},el('i'),el('i'),el('i')),
+          el('div',{className:'ojingjing-depth','aria-hidden':true,ref:node=>{tide.depth=node}},el('i'),el('i'),el('i')),
           el(Flight)), children))
     }
 
@@ -1262,13 +1262,13 @@ window.__ModuleLoader__.load({
       const petRef=React.useCallback(node=>{if(tide)tide.pet=node},[tide])
       const greet=()=>{if(!reduced())state.greet=secondsNow()}
       const label=t(compact&&mode==='running'?'compact':mode)
-      return el('span',{ref:header?undefined:ref,className:'abyss-status','data-phase':mode,'data-header':!!header,
+      return el('span',{ref:header?undefined:ref,className:'ojingjing-status','data-phase':mode,'data-header':!!header,
         'aria-label':t('companion')+' · '+label,role:'group'},
         el('button',{type:'button','aria-label':t('smallPortrait'),title:t('smallPortrait'),
-          className:'abyss-buddy','aria-haspopup':'dialog',onPointerEnter:greet,onFocus:greet,
+          className:'ojingjing-buddy','aria-haspopup':'dialog',onPointerEnter:greet,onFocus:greet,
           onClick:()=>setShow(true)},el(Artwork,{mode:'portrait',phase:mode,state})),
         el(WhaleButton,{t,state,petRef}),
-        el('span',{className:'abyss-label',role:'status'},label),
+        el('span',{className:'ojingjing-label',role:'status'},label),
         show&&el(Gallery,{t,small:true,close:()=>setShow(false)}))
     }
 
@@ -1290,9 +1290,9 @@ window.__ModuleLoader__.load({
         wave.current.animate([{transform:'translate(-50%,-50%) scale(.05)',opacity:.85},
           {transform:'translate(-50%,-50%) scale(1)',opacity:0}],{duration:680,easing:'ease-out'})
       }
-      return el('div',{className:'abyss-action','data-wide':wide,onPointerMove:moveOnSkin,onClickCapture:ripple},
+      return el('div',{className:'ojingjing-action','data-wide':wide,onPointerMove:moveOnSkin,onClickCapture:ripple},
         el('style', null, actionStyles),
-        el('span',{className:'abyss-lens','aria-hidden':true}, el('i',{ref:wave})),children)
+        el('span',{className:'ojingjing-lens','aria-hidden':true}, el('i',{ref:wave})),children)
     }
 
     // The shell supplies one input-transparent layer across all columns. Never measure,
@@ -1356,50 +1356,50 @@ window.__ModuleLoader__.load({
       },[])
       return el(React.Fragment,null,
         el('style',null,hidden?surfaceStyles+pausedStyles:surfaceStyles),
-        el('div',{ref:lights,className:'abyss-spray','aria-hidden':true,style:{pointerEvents:'none'}},
+        el('div',{ref:lights,className:'ojingjing-spray','aria-hidden':true,style:{pointerEvents:'none'}},
           el('i'),el('b'),el('b'),el('b')))
     }
 
     function RowBeam({sessionId,useSessions}) {
       const active=useSessions(list=>(list.byId[sessionId]?.retainedBy?.mainView??0)>0)
-      return active?el('span',{'aria-hidden':true,className:'abyss-beam'}):null
+      return active?el('span',{'aria-hidden':true,className:'ojingjing-beam'}):null
     }
 
     function WorkspaceMark() {
-      return el('span',{className:'abyss-mark','aria-hidden':true},
+      return el('span',{className:'ojingjing-mark','aria-hidden':true},
         el('svg',{viewBox:'0 0 21 15',width:19,height:15,fill:'none',stroke:'currentColor',strokeWidth:1.45,
           strokeLinecap:'round'},[4,8,12].map(y=>el('path',{key:y,d:'M1 '+y+'q3 -3 6 0t6 0 6 0'}))))
     }
 
     const surfaceStyles = `
-      .abyss-spray {
+      .ojingjing-spray {
         --foam:var(--dsw-alias-state-business-primary);
         --rim:color-mix(in srgb,var(--foam) 36%,transparent);
         --haze:color-mix(in srgb,var(--foam) 13%,transparent);
       }
-      .abyss-spray {position:fixed;inset:0;z-index:1;overflow:clip;pointer-events:none!important;contain:strict}
-      .abyss-spray>* {position:absolute;pointer-events:none;opacity:0;color:var(--foam);box-sizing:border-box}
-      .abyss-spray i {width:80px;height:28px;border-radius:50%;
+      .ojingjing-spray {position:fixed;inset:0;z-index:1;overflow:clip;pointer-events:none!important;contain:strict}
+      .ojingjing-spray>* {position:absolute;pointer-events:none;opacity:0;color:var(--foam);box-sizing:border-box}
+      .ojingjing-spray i {width:80px;height:28px;border-radius:50%;
         background:radial-gradient(ellipse at 50% 52%,var(--rim),transparent 68%)}
-      .abyss-spray i::before {content:'';position:absolute;inset:68% 6% auto;height:1.5px;
+      .ojingjing-spray i::before {content:'';position:absolute;inset:68% 6% auto;height:1.5px;
         background:linear-gradient(90deg,transparent,currentColor,transparent);filter:drop-shadow(0 0 4px currentColor)}
-      .abyss-spray b {width:76px;height:76px;border-radius:50%;border:1.5px solid currentColor;
+      .ojingjing-spray b {width:76px;height:76px;border-radius:50%;border:1.5px solid currentColor;
         box-shadow:0 0 9px var(--rim),inset 0 0 13px var(--rim);background:radial-gradient(transparent 36%,var(--haze))}
-      .abyss-spray b::before {content:'';position:absolute;inset:9px;border-radius:50%;border:1px solid var(--rim)}
-      .abyss-spray b::after {content:'';position:absolute;left:49%;top:49%;width:3px;height:3px;border-radius:50%;
+      .ojingjing-spray b::before {content:'';position:absolute;inset:9px;border-radius:50%;border:1px solid var(--rim)}
+      .ojingjing-spray b::after {content:'';position:absolute;left:49%;top:49%;width:3px;height:3px;border-radius:50%;
         box-shadow:34px 24px,11px -40px,-32px 32px,45px -15px,-25px -32px,-40px 2px,3px 47px,28px -41px}
     `
     const pausedStyles = `
-      .abyss-depth,.abyss-depth::before,.abyss-depth i,.abyss-sound path,.abyss-status::after,
-      .abyss-mark path,.abyss-input:after,.abyss-lens:before,.abyss-beam:after {animation-play-state:paused!important}
+      .ojingjing-depth,.ojingjing-depth::before,.ojingjing-depth i,.ojingjing-sound path,.ojingjing-status::after,
+      .ojingjing-mark path,.ojingjing-input:after,.ojingjing-lens:before,.ojingjing-beam:after {animation-play-state:paused!important}
     `
     const actionStyles = `
-      .abyss-action,.abyss-beam,.abyss-mark,.abyss-quick,.abyss-status,.abyss-hit,.abyss-input {
+      .ojingjing-action,.ojingjing-beam,.ojingjing-mark,.ojingjing-quick,.ojingjing-status,.ojingjing-hit,.ojingjing-input {
         --foam:var(--dsw-alias-state-business-primary);
         --rim:color-mix(in srgb,var(--foam) 36%,transparent);
         --haze:color-mix(in srgb,var(--foam) 13%,transparent);
       }
-      .abyss-action {
+      .ojingjing-action {
         --dsw-alias-button-elevated-fill:var(--dsw-specific-sidebar-glass-fill);
         --dsw-alias-button-floating-hover:var(--dsw-specific-sidebar-glass-hover);
         position:relative; display:flex; flex:1 1 auto; min-width:0;
@@ -1408,113 +1408,113 @@ window.__ModuleLoader__.load({
         box-shadow:inset 0 0 0 1px var(--rim),0 4px 16px var(--haze);
         transition:box-shadow .24s, scale .3s cubic-bezier(.15,1.7,.32,1);
       }
-      .abyss-action[data-wide=false] {flex:0 0 auto}
-      .abyss-action:is(:hover,:focus-within) {box-shadow:0 0 17px var(--rim),inset 0 0 0 1px var(--foam)}
-      .abyss-action:active {scale:.962}
-      .abyss-lens {
+      .ojingjing-action[data-wide=false] {flex:0 0 auto}
+      .ojingjing-action:is(:hover,:focus-within) {box-shadow:0 0 17px var(--rim),inset 0 0 0 1px var(--foam)}
+      .ojingjing-action:active {scale:.962}
+      .ojingjing-lens {
         pointer-events:none; position:absolute; inset:0; border-radius:inherit; overflow:hidden;
         z-index:1; box-shadow:inset 0 1px 0 var(--rim),inset 0 -6px 17px var(--haze);
         background:linear-gradient(167deg,var(--haze),transparent 58%);
       }
-      .abyss-lens::before {
+      .ojingjing-lens::before {
         content:''; position:absolute; left:-16%; width:132%; height:230%; top:66%;
         border:1px solid var(--rim); border-radius:47% 54% 30% 50%; background:var(--haze);
-        animation:abyss-drift 7s ease-in-out infinite alternate;
+        animation:ojingjing-drift 7s ease-in-out infinite alternate;
       }
-      .abyss-lens::after {
+      .ojingjing-lens::after {
         content:'';position:absolute;inset:0;opacity:0;
         background:radial-gradient(ellipse 84px 45px at var(--ax,50%) var(--ay,50%),var(--rim),transparent),
           linear-gradient(112deg,transparent 41%,var(--rim) 49%,transparent 57%) 100% 50%/280% 100% no-repeat;
         transition:opacity .22s;
       }
-      .abyss-action:is(:hover,:focus-within) .abyss-lens::after {animation:abyss-tide .8s ease-out;opacity:1}
-      .abyss-lens i {position:absolute;left:var(--ax,50%);top:var(--ay,50%);opacity:0;
+      .ojingjing-action:is(:hover,:focus-within) .ojingjing-lens::after {animation:ojingjing-tide .8s ease-out;opacity:1}
+      .ojingjing-lens i {position:absolute;left:var(--ax,50%);top:var(--ay,50%);opacity:0;
         width:180%;aspect-ratio:1;border-radius:50%;border:2px solid var(--foam);background:var(--rim)}
-      .abyss-beam {display:inline-block;pointer-events:none;width:3px;height:18px;border-radius:3px;
-        background:var(--foam);box-shadow:0 0 8px var(--foam);animation:abyss-lift .36s cubic-bezier(.16,1.7,.3,1)}
-      .abyss-beam {position:relative;height:21px;background:linear-gradient(var(--rim),var(--foam) 40%,var(--foam) 68%,var(--rim))}
-      .abyss-beam:after {content:'';position:absolute;left:-1px;top:0;width:5px;height:5px;border-radius:50%;
+      .ojingjing-beam {display:inline-block;pointer-events:none;width:3px;height:18px;border-radius:3px;
+        background:var(--foam);box-shadow:0 0 8px var(--foam);animation:ojingjing-lift .36s cubic-bezier(.16,1.7,.3,1)}
+      .ojingjing-beam {position:relative;height:21px;background:linear-gradient(var(--rim),var(--foam) 40%,var(--foam) 68%,var(--rim))}
+      .ojingjing-beam:after {content:'';position:absolute;left:-1px;top:0;width:5px;height:5px;border-radius:50%;
         box-shadow:0 0 5px var(--foam),0 0 9px var(--foam);background:var(--dsw-alias-label-primary);
-        animation:abyss-ray 2.7s ease-in-out infinite}
-      @keyframes abyss-ray {0%,100%{opacity:.16}45%{opacity:1}80%,100%{transform:translateY(16px);opacity:0}}
-      .abyss-mark {display:inline-flex;min-width:0;flex-shrink:100;overflow:hidden;align-items:center;gap:3px;color:var(--foam);margin-inline-end:5px}
-      .abyss-mark path {animation:abyss-waves 2.7s ease-in-out infinite}
-      .abyss-mark path:nth-child(2) {animation-delay:-.45s}
-      .abyss-mark path:nth-child(3) {animation-delay:-.9s}
-      .abyss-mark:hover {filter:drop-shadow(0 0 5px var(--foam))}
-      @keyframes abyss-drift {from{transform:translate(-4%,-1%) rotate(3deg)}to{transform:translate(4%,-10%) rotate(-4deg)}}
-      @keyframes abyss-waves {50%{opacity:.38;transform:translateY(1.5px)}}
-      @keyframes abyss-tide {to {background-position:0 50%,0 50%}}
-      @keyframes abyss-lift {from {opacity:0;scale:.6;translate:0 5px}}
+        animation:ojingjing-ray 2.7s ease-in-out infinite}
+      @keyframes ojingjing-ray {0%,100%{opacity:.16}45%{opacity:1}80%,100%{transform:translateY(16px);opacity:0}}
+      .ojingjing-mark {display:inline-flex;min-width:0;flex-shrink:100;overflow:hidden;align-items:center;gap:3px;color:var(--foam);margin-inline-end:5px}
+      .ojingjing-mark path {animation:ojingjing-waves 2.7s ease-in-out infinite}
+      .ojingjing-mark path:nth-child(2) {animation-delay:-.45s}
+      .ojingjing-mark path:nth-child(3) {animation-delay:-.9s}
+      .ojingjing-mark:hover {filter:drop-shadow(0 0 5px var(--foam))}
+      @keyframes ojingjing-drift {from{transform:translate(-4%,-1%) rotate(3deg)}to{transform:translate(4%,-10%) rotate(-4deg)}}
+      @keyframes ojingjing-waves {50%{opacity:.38;transform:translateY(1.5px)}}
+      @keyframes ojingjing-tide {to {background-position:0 50%,0 50%}}
+      @keyframes ojingjing-lift {from {opacity:0;scale:.6;translate:0 5px}}
       @media(prefers-reduced-motion:reduce){
-        .abyss-action,.abyss-lens::before,.abyss-lens::after,.abyss-beam,.abyss-beam:after,.abyss-mark path {
+        .ojingjing-action,.ojingjing-lens::before,.ojingjing-lens::after,.ojingjing-beam,.ojingjing-beam:after,.ojingjing-mark path {
           animation:none!important;transition:none!important;scale:1!important}
       }
 
     `
     const sceneStyles = `
-      .abyss-report,.abyss-depth,.abyss-action,.abyss-beam,.abyss-mark,.abyss-quick,.abyss-status,.abyss-hit,.abyss-input {
+      .ojingjing-report,.ojingjing-depth,.ojingjing-action,.ojingjing-beam,.ojingjing-mark,.ojingjing-quick,.ojingjing-status,.ojingjing-hit,.ojingjing-input {
         --foam:var(--dsw-alias-state-business-primary);
         --rim:color-mix(in srgb,var(--foam) 36%,transparent);
         --haze:color-mix(in srgb,var(--foam) 13%,transparent);
       }
-      .abyss-depth {position:absolute;inset:0;overflow:clip;pointer-events:none!important;contain:strict;
+      .ojingjing-depth {position:absolute;inset:0;overflow:clip;pointer-events:none!important;contain:strict;
         background:radial-gradient(ellipse 74% 32% at 43% -14%,var(--rim),transparent),
           radial-gradient(ellipse 32% 64% at -20% 78%,var(--haze),transparent),
           radial-gradient(ellipse 33% 55% at 118% 36%,var(--haze),transparent)}
-      .abyss-depth:before {content:'';position:absolute;inset:-30px -10% auto;height:min(32%,270px);
+      .ojingjing-depth:before {content:'';position:absolute;inset:-30px -10% auto;height:min(32%,270px);
         background:linear-gradient(106deg,transparent 22%,var(--haze) 26%,transparent 29%,var(--haze) 34%,
           transparent 35%,transparent 48%,var(--haze) 51%,transparent 56%,var(--haze) 59%,transparent 65%);
-        mask-image:linear-gradient(black,transparent);animation:abyss-light 14s ease-in-out alternate infinite}
-      .abyss-depth i {position:absolute;inset:0;opacity:0;animation:abyss-up 14s linear infinite;
+        mask-image:linear-gradient(black,transparent);animation:ojingjing-light 14s ease-in-out alternate infinite}
+      .ojingjing-depth i {position:absolute;inset:0;opacity:0;animation:ojingjing-up 14s linear infinite;
         background:radial-gradient(circle at 3% 30%,var(--foam) 1px,transparent 1.8px),
           radial-gradient(circle at 9% 60%,var(--foam) 1px,transparent 2px),
           radial-gradient(circle at 96% 74%,var(--foam) 1px,transparent 1.7px),
           radial-gradient(circle at 91% 50%,var(--foam) 1.2px,transparent 2px)}
-      .abyss-depth i:nth-child(2) {animation-delay:-4.6s;inset:-15% 2%}
-      .abyss-depth i:nth-child(3) {animation-delay:-9.3s;inset:0 -1.5%}
-      .abyss-depth[data-phase=running]:before {animation-duration:4s}
-      @keyframes abyss-up {0%{transform:translateY(28%)}33%,62%{opacity:.46}100%{transform:translate(1%,-36%)}}
-      @keyframes abyss-light {from{opacity:.48;transform:translateX(-3%) skew(-4deg)}to{opacity:.97;transform:translateX(4%) skew(6deg)}}
-      .abyss-report {position:relative;display:flex;isolation:isolate;align-items:center;justify-content:space-between;
+      .ojingjing-depth i:nth-child(2) {animation-delay:-4.6s;inset:-15% 2%}
+      .ojingjing-depth i:nth-child(3) {animation-delay:-9.3s;inset:0 -1.5%}
+      .ojingjing-depth[data-phase=running]:before {animation-duration:4s}
+      @keyframes ojingjing-up {0%{transform:translateY(28%)}33%,62%{opacity:.46}100%{transform:translate(1%,-36%)}}
+      @keyframes ojingjing-light {from{opacity:.48;transform:translateX(-3%) skew(-4deg)}to{opacity:.97;transform:translateX(4%) skew(6deg)}}
+      .ojingjing-report {position:relative;display:flex;isolation:isolate;align-items:center;justify-content:space-between;
         overflow:hidden;cursor:pointer;appearance:none;text-align:left;width:100%;height:105px;gap:4px;box-sizing:border-box;
         padding:0 clamp(8px,4%,32px);border-radius:18px;border:1px solid var(--rim);outline-offset:3px;
         color:var(--dsw-alias-label-primary);font:inherit;
         background:radial-gradient(ellipse 37% 124% at 76% 0%,var(--rim),transparent 93%),
           linear-gradient(115deg,var(--dsw-alias-bg-layer-2),var(--haze)),var(--dsw-alias-bg-layer-1);
         box-shadow:inset 0 1px var(--haze);transition:box-shadow .32s,border-color .32s,scale .24s}
-      .abyss-report:is(:hover,:focus-visible){box-shadow:0 4px 22px var(--haze),inset 0 1px var(--rim);border-color:var(--foam)}
-      .abyss-report:focus-visible{outline:2px solid var(--foam)}
-      .abyss-report:active {scale:.988}
-      .abyss-report .abyss-spirit {width:min(53%,238px);height:auto;max-height:106px;object-fit:contain;
+      .ojingjing-report:is(:hover,:focus-visible){box-shadow:0 4px 22px var(--haze),inset 0 1px var(--rim);border-color:var(--foam)}
+      .ojingjing-report:focus-visible{outline:2px solid var(--foam)}
+      .ojingjing-report:active {scale:.988}
+      .ojingjing-report .ojingjing-spirit {width:min(53%,238px);height:auto;max-height:106px;object-fit:contain;
         filter:drop-shadow(0 0 11px var(--rim));transition:transform .42s cubic-bezier(.14,1.5,.36,1)}
-      .abyss-report:is(:hover,:focus-visible) .abyss-spirit {transform:translate(-4px,-2px) rotate(-4deg) scale(1.055)}
-      .abyss-sound {position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;fill:none;
+      .ojingjing-report:is(:hover,:focus-visible) .ojingjing-spirit {transform:translate(-4px,-2px) rotate(-4deg) scale(1.055)}
+      .ojingjing-sound {position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;fill:none;
         stroke:var(--foam);stroke-width:.65;mask-image:linear-gradient(90deg,transparent,var(--foam) 56%)}
-      .abyss-sound path {animation:abyss-swell 4.5s infinite alternate ease-in-out;opacity:.35}
-      @keyframes abyss-swell {0%{transform:translateY(9px);opacity:.22}to{transform:translateY(-17px);opacity:.6}}
-      .abyss-caption {display:grid;gap:6px;line-height:1.35;min-width:0}
-      .abyss-caption strong {font-weight:600;font-size:15px}
-      .abyss-caption span {color:var(--foam);font-size:12px}
-      .abyss-report .abyss-reply {right:10%;bottom:8px}
-      .abyss-sea,.abyss-flight,.abyss-hotspots {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-      .abyss-sea {z-index:-1;animation:abyss-reveal .6s ease-out}
-      .abyss-flight {z-index:12}
-      .abyss-hotspots {z-index:2;overflow:clip}
-      .abyss-hit,.abyss-tool,.abyss-buddy,.abyss-pet {
+      .ojingjing-sound path {animation:ojingjing-swell 4.5s infinite alternate ease-in-out;opacity:.35}
+      @keyframes ojingjing-swell {0%{transform:translateY(9px);opacity:.22}to{transform:translateY(-17px);opacity:.6}}
+      .ojingjing-caption {display:grid;gap:6px;line-height:1.35;min-width:0}
+      .ojingjing-caption strong {font-weight:600;font-size:15px}
+      .ojingjing-caption span {color:var(--foam);font-size:12px}
+      .ojingjing-report .ojingjing-reply {right:10%;bottom:8px}
+      .ojingjing-sea,.ojingjing-flight,.ojingjing-hotspots {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+      .ojingjing-sea {z-index:-1;animation:ojingjing-reveal .6s ease-out}
+      .ojingjing-flight {z-index:12}
+      .ojingjing-hotspots {z-index:2;overflow:clip}
+      .ojingjing-hit,.ojingjing-tool,.ojingjing-buddy,.ojingjing-pet {
         appearance:none;pointer-events:auto;cursor:pointer;position:relative;
         display:inline-flex;align-items:center;justify-content:center;
         border:0;padding:0;margin:0;overflow:visible;outline-offset:3px;
         color:inherit;background:transparent;border-radius:14px;line-height:1;
       }
-      .abyss-hit {position:absolute;border-radius:45%;color:var(--foam)}
-      .abyss-hit:focus-visible,.abyss-tool:focus-visible,.abyss-status button:focus-visible {outline:2px solid var(--foam)}
-      .abyss-quick {
+      .ojingjing-hit {position:absolute;border-radius:45%;color:var(--foam)}
+      .ojingjing-hit:focus-visible,.ojingjing-tool:focus-visible,.ojingjing-status button:focus-visible {outline:2px solid var(--foam)}
+      .ojingjing-quick {
         position:absolute;left:50%;translate:-50% 0;padding:8px 11px;
         display:flex;align-items:center;justify-content:center;pointer-events:auto;isolation:isolate;
-        border-radius:24px;animation:abyss-bloom .5s cubic-bezier(.18,1.48,.42,1) both;
+        border-radius:24px;animation:ojingjing-bloom .5s cubic-bezier(.18,1.48,.42,1) both;
       }
-      .abyss-quick:before {
+      .ojingjing-quick:before {
         content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
         transform:scaleX(var(--spread,1));transition:transform .36s cubic-bezier(.18,1.55,.34,1);
         background:radial-gradient(ellipse 70% 80% at 38% -12%,var(--rim),transparent),
@@ -1522,103 +1522,103 @@ window.__ModuleLoader__.load({
         box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 2px var(--rim),0 9px 34px var(--haze);
         backdrop-filter:blur(16px);
       }
-      .abyss-tool {width:var(--task-width);height:52px;flex:none;}
-      .abyss-icon-box {position:relative;display:flex;align-items:center;justify-content:center;
+      .ojingjing-tool {width:var(--task-width);height:52px;flex:none;}
+      .ojingjing-icon-box {position:relative;display:flex;align-items:center;justify-content:center;
         width:100%;height:100%;transform-origin:50% 90%;
         transition:transform .36s cubic-bezier(.18,1.55,.34,1)}
-      .abyss-app {display:grid;place-items:center;position:relative;overflow:hidden;
+      .ojingjing-app {display:grid;place-items:center;position:relative;overflow:hidden;
         width:min(42px,78%);aspect-ratio:1;border-radius:28%;
         box-shadow:inset 0 2px 3px #fff9,inset 0 -2px 7px #090b4c50,0 2px #142445,0 4px 1px #92baff52,0 7px 9px #00051c9e;
         transition:rotate .4s cubic-bezier(.15,1.7,.3,1),filter .28s,translate .2s}
-      .abyss-app svg {width:100%;height:100%}
-      .abyss-app:before {content:'';position:absolute;inset:2px 7% 60%;border-radius:11px 11px 42% 42%;background:linear-gradient(#ffffff65,#ffffff05)}
-      .abyss-app:after {content:'';position:absolute;inset:0;border-radius:inherit;background:linear-gradient(145deg,#ffffff30,transparent 43%,#170a5c14);border:1px solid #f5feff63}
-      .abyss-browse {background:linear-gradient(135deg,#64edff,#1171dd)}
-      .abyss-reviewCode {background:linear-gradient(150deg,#78deff,#3269df 43%,#343794)}
-      .abyss-test {background:linear-gradient(148deg,#434c70,#121b33 70%)}
-      .abyss-organize {background:linear-gradient(163deg,#88dbff,#3378df 75%)}
-      .abyss-design {background:linear-gradient(142deg,#ffb373,#ec5aa9 39%,#9559ee 73%,#49bbff)}
-      .abyss-tool:is(:hover,:focus-visible){z-index:2}
-      .abyss-tool:is(:hover,:focus-visible) .abyss-app {rotate:-5deg;filter:brightness(1.13) drop-shadow(0 0 10px #77edff55)}
-      .abyss-tool:nth-child(even):is(:hover,:focus-visible) .abyss-app {rotate:5deg}
-      .abyss-tool:active .abyss-app {translate:0 3px}
-      .abyss-tip,.abyss-result {pointer-events:none;position:absolute;white-space:nowrap;padding:7px 10px;
+      .ojingjing-app svg {width:100%;height:100%}
+      .ojingjing-app:before {content:'';position:absolute;inset:2px 7% 60%;border-radius:11px 11px 42% 42%;background:linear-gradient(#ffffff65,#ffffff05)}
+      .ojingjing-app:after {content:'';position:absolute;inset:0;border-radius:inherit;background:linear-gradient(145deg,#ffffff30,transparent 43%,#170a5c14);border:1px solid #f5feff63}
+      .ojingjing-browse {background:linear-gradient(135deg,#64edff,#1171dd)}
+      .ojingjing-reviewCode {background:linear-gradient(150deg,#78deff,#3269df 43%,#343794)}
+      .ojingjing-test {background:linear-gradient(148deg,#434c70,#121b33 70%)}
+      .ojingjing-organize {background:linear-gradient(163deg,#88dbff,#3378df 75%)}
+      .ojingjing-design {background:linear-gradient(142deg,#ffb373,#ec5aa9 39%,#9559ee 73%,#49bbff)}
+      .ojingjing-tool:is(:hover,:focus-visible){z-index:2}
+      .ojingjing-tool:is(:hover,:focus-visible) .ojingjing-app {rotate:-5deg;filter:brightness(1.13) drop-shadow(0 0 10px #77edff55)}
+      .ojingjing-tool:nth-child(even):is(:hover,:focus-visible) .ojingjing-app {rotate:5deg}
+      .ojingjing-tool:active .ojingjing-app {translate:0 3px}
+      .ojingjing-tip,.ojingjing-result {pointer-events:none;position:absolute;white-space:nowrap;padding:7px 10px;
         border-radius:11px;border:1px solid var(--rim);background:var(--dsw-alias-bg-overlay);
         color:var(--dsw-alias-label-primary);font:500 12px/1.4 system-ui}
-      .abyss-tip {bottom:calc(100% + 27px);opacity:0;translate:0 6px;transition:.2s opacity,.2s translate}
-      .abyss-tool:is(:hover,:focus-visible) .abyss-tip {opacity:1;translate:0 0}
-      .abyss-result {bottom:calc(100% + 24px);z-index:4;max-width:95%;white-space:normal}
-      .abyss-quick:has(.abyss-result) .abyss-tip {display:none}
-      .abyss-input {
+      .ojingjing-tip {bottom:calc(100% + 27px);opacity:0;translate:0 6px;transition:.2s opacity,.2s translate}
+      .ojingjing-tool:is(:hover,:focus-visible) .ojingjing-tip {opacity:1;translate:0 0}
+      .ojingjing-result {bottom:calc(100% + 24px);z-index:4;max-width:95%;white-space:normal}
+      .ojingjing-quick:has(.ojingjing-result) .ojingjing-tip {display:none}
+      .ojingjing-input {
         position:absolute;z-index:1;top:0;left:2%;width:96%;height:1.5px;pointer-events:none;
         opacity:calc(.3 + max(var(--focused,0),var(--hot,0))*.67);transition:opacity .2s;
         background:radial-gradient(ellipse 171px 4px at var(--ax,50%) 50%,var(--foam),transparent),linear-gradient(90deg,transparent,var(--rim),transparent);
         filter:drop-shadow(0 0 5px var(--rim));
       }
-      .abyss-input:before {content:'';position:absolute;inset:-1px 0 auto;height:30px;pointer-events:none;
+      .ojingjing-input:before {content:'';position:absolute;inset:-1px 0 auto;height:30px;pointer-events:none;
         opacity:max(var(--focused,0),var(--hot,0));transition:opacity .32s;
         background:radial-gradient(ellipse 220px 35px at var(--ax,50%) 0%,var(--haze),transparent)}
-      .abyss-input:after {content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 34%,var(--foam) 52%,transparent 68%) 130% 0/260% 100%;opacity:0}
-      .abyss-input[data-state=busy] {opacity:.92}
-      .abyss-input[data-state=busy]:after {opacity:1;animation:abyss-stream 1.65s linear infinite}
-      .abyss-input[data-state=waiting] {opacity:1;--foam:var(--dsw-alias-label-primary)}
-      .abyss-input[data-state=draft]{box-shadow:0 3px 13px var(--haze)}
-      .abyss-input[data-state=draft]:after{opacity:.75;animation:abyss-stream 3.4s ease-in-out infinite}
-      .abyss-status {
+      .ojingjing-input:after {content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 34%,var(--foam) 52%,transparent 68%) 130% 0/260% 100%;opacity:0}
+      .ojingjing-input[data-state=busy] {opacity:.92}
+      .ojingjing-input[data-state=busy]:after {opacity:1;animation:ojingjing-stream 1.65s linear infinite}
+      .ojingjing-input[data-state=waiting] {opacity:1;--foam:var(--dsw-alias-label-primary)}
+      .ojingjing-input[data-state=draft]{box-shadow:0 3px 13px var(--haze)}
+      .ojingjing-input[data-state=draft]:after{opacity:.75;animation:ojingjing-stream 3.4s ease-in-out infinite}
+      .ojingjing-status {
         position:relative;display:inline-flex;align-items:center;gap:1px;min-width:0;max-width:190px;
         border-radius:20px;padding:0 10px 0 2px;height:36px;font:500 12px/18px system-ui;
         color:var(--dsw-alias-label-primary);background:linear-gradient(115deg,var(--haze),transparent);
         box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 1px var(--rim),0 0 12px var(--haze);
-        animation:abyss-bloom .52s cubic-bezier(.2,1.5,.35,1);
+        animation:ojingjing-bloom .52s cubic-bezier(.2,1.5,.35,1);
       }
-      .abyss-label {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:3px}
-      .abyss-buddy {width:48px;height:36px;flex:none}
-      .abyss-chibi {width:48px;height:43px;pointer-events:none;filter:drop-shadow(0 0 3px var(--rim))}
-      .abyss-pet {flex:none;width:46px;height:33px}
-      .abyss-spirit {width:51px;height:31px;pointer-events:none}
-      .abyss-status button {transition:transform .3s cubic-bezier(.18,1.6,.35,1)}
-      .abyss-status button:hover {transform:scale(1.12) translateY(-2px)}
-      .abyss-status button:active {transform:scale(.94)}
-      .abyss-status:is([data-phase=approval],[data-phase=question],[data-phase=review],[data-phase=error]){
+      .ojingjing-label {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:3px}
+      .ojingjing-buddy {width:48px;height:36px;flex:none}
+      .ojingjing-chibi {width:48px;height:43px;pointer-events:none;filter:drop-shadow(0 0 3px var(--rim))}
+      .ojingjing-pet {flex:none;width:46px;height:33px}
+      .ojingjing-spirit {width:51px;height:31px;pointer-events:none}
+      .ojingjing-status button {transition:transform .3s cubic-bezier(.18,1.6,.35,1)}
+      .ojingjing-status button:hover {transform:scale(1.12) translateY(-2px)}
+      .ojingjing-status button:active {transform:scale(.94)}
+      .ojingjing-status:is([data-phase=approval],[data-phase=question],[data-phase=review],[data-phase=error]){
         --foam:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary));font-weight:600}
-      .abyss-status[data-phase=done]{--foam:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
-      .abyss-status[data-phase=running]:after {content:'';position:absolute;bottom:0;left:10%;width:80%;height:1.5px;
-        background:linear-gradient(90deg,transparent 32%,var(--foam),transparent 69%) 130% 0/260% 100%;animation:abyss-stream 1.5s infinite linear}
-      .abyss-status[data-size=wide] {height:41px;border-radius:26px;padding-right:14px}
-      .abyss-status[data-size=wide] .abyss-buddy {width:57px;height:41px}
-      .abyss-status[data-size=wide] .abyss-chibi {width:59px;height:53px;max-width:none}
-      .abyss-status[data-size=wide] .abyss-pet {width:55px;height:37px}
-      .abyss-status[data-size=wide] .abyss-spirit {width:60px;height:37px;max-width:none}
-      .abyss-status:is([data-header=true],[data-size=mini]) {height:30px;gap:0;max-width:142px;padding-right:8px}
-      .abyss-status:is([data-header=true],[data-size=mini]) :is(.abyss-buddy,.abyss-pet){width:36px;height:30px}
-      .abyss-status:is([data-header=true],[data-size=mini]) :is(.abyss-chibi,.abyss-spirit){width:38px;height:auto}
-      .abyss-status[data-size=mini] .abyss-label {display:none}
-      @container (max-width:520px) {.abyss-status[data-header=true] .abyss-label{display:none}}
-      .abyss-status[data-header=true] .abyss-reply {top:6px;bottom:auto;right:100%;z-index:1}
-      .abyss-reply {pointer-events:none;position:absolute;white-space:nowrap}
-      .abyss-reply:not(:empty) {padding:5px 9px;border-radius:10px;color:var(--dsw-alias-label-primary);
+      .ojingjing-status[data-phase=done]{--foam:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
+      .ojingjing-status[data-phase=running]:after {content:'';position:absolute;bottom:0;left:10%;width:80%;height:1.5px;
+        background:linear-gradient(90deg,transparent 32%,var(--foam),transparent 69%) 130% 0/260% 100%;animation:ojingjing-stream 1.5s infinite linear}
+      .ojingjing-status[data-size=wide] {height:41px;border-radius:26px;padding-right:14px}
+      .ojingjing-status[data-size=wide] .ojingjing-buddy {width:57px;height:41px}
+      .ojingjing-status[data-size=wide] .ojingjing-chibi {width:59px;height:53px;max-width:none}
+      .ojingjing-status[data-size=wide] .ojingjing-pet {width:55px;height:37px}
+      .ojingjing-status[data-size=wide] .ojingjing-spirit {width:60px;height:37px;max-width:none}
+      .ojingjing-status:is([data-header=true],[data-size=mini]) {height:30px;gap:0;max-width:142px;padding-right:8px}
+      .ojingjing-status:is([data-header=true],[data-size=mini]) :is(.ojingjing-buddy,.ojingjing-pet){width:36px;height:30px}
+      .ojingjing-status:is([data-header=true],[data-size=mini]) :is(.ojingjing-chibi,.ojingjing-spirit){width:38px;height:auto}
+      .ojingjing-status[data-size=mini] .ojingjing-label {display:none}
+      @container (max-width:520px) {.ojingjing-status[data-header=true] .ojingjing-label{display:none}}
+      .ojingjing-status[data-header=true] .ojingjing-reply {top:6px;bottom:auto;right:100%;z-index:1}
+      .ojingjing-reply {pointer-events:none;position:absolute;white-space:nowrap}
+      .ojingjing-reply:not(:empty) {padding:5px 9px;border-radius:10px;color:var(--dsw-alias-label-primary);
         border:1px solid var(--foam);background:var(--dsw-alias-bg-overlay);font:500 12px/1.4 system-ui}
-      .abyss-pet .abyss-reply {bottom:100%}
-      .abyss-gallery {position:fixed;inset:0;margin:auto;padding:0;width:min(76vw,59vh,600px);max-width:90vw;
+      .ojingjing-pet .ojingjing-reply {bottom:100%}
+      .ojingjing-gallery {position:fixed;inset:0;margin:auto;padding:0;width:min(76vw,59vh,600px);max-width:90vw;
         overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:24px;box-shadow:0 20px 80px var(--dsw-alias-bg-base)}
-      .abyss-gallery::backdrop {background:color-mix(in srgb,var(--dsw-alias-bg-base) 70%,transparent);backdrop-filter:blur(6px)}
-      .abyss-gallery img {display:block;width:200%;max-width:none;height:auto}
-      .abyss-gallery button {position:absolute;top:14px;right:14px;cursor:pointer;color:var(--dsw-alias-label-primary);
+      .ojingjing-gallery::backdrop {background:color-mix(in srgb,var(--dsw-alias-bg-base) 70%,transparent);backdrop-filter:blur(6px)}
+      .ojingjing-gallery img {display:block;width:200%;max-width:none;height:auto}
+      .ojingjing-gallery button {position:absolute;top:14px;right:14px;cursor:pointer;color:var(--dsw-alias-label-primary);
         background:var(--dsw-alias-bg-overlay);border-radius:50%;width:34px;height:34px;border:none;font-size:22px}
-      @keyframes abyss-stream {to{background-position:-35% 0}}
-      @keyframes abyss-bloom {from{opacity:0;transform:translateY(11px) scale(.84)}}
-      @keyframes abyss-reveal {from{opacity:.15}}
+      @keyframes ojingjing-stream {to{background-position:-35% 0}}
+      @keyframes ojingjing-bloom {from{opacity:0;transform:translateY(11px) scale(.84)}}
+      @keyframes ojingjing-reveal {from{opacity:.15}}
       @media(max-width:850px){
-        .abyss-status {height:29px;padding-right:6px;gap:0}
-        .abyss-buddy,.abyss-pet {width:32px;height:28px}
-        .abyss-chibi,.abyss-spirit {width:34px;height:auto}
-        .abyss-tool {width:43px}
+        .ojingjing-status {height:29px;padding-right:6px;gap:0}
+        .ojingjing-buddy,.ojingjing-pet {width:32px;height:28px}
+        .ojingjing-chibi,.ojingjing-spirit {width:34px;height:auto}
+        .ojingjing-tool {width:43px}
       }
       @media(prefers-reduced-motion:reduce) {
-        .abyss-depth,.abyss-depth:before,.abyss-depth i,.abyss-sound path,.abyss-report,.abyss-report .abyss-spirit,
-        .abyss-input:before {animation:none!important;transition:none!important;transform:none!important;scale:1!important}
-        .abyss-sea,.abyss-quick,.abyss-quick:before,.abyss-app,.abyss-icon-box,.abyss-input,.abyss-input:after,.abyss-status,
-        .abyss-status:after,.abyss-status button,.abyss-tip {animation:none!important;transition:none!important;transform:none!important;rotate:none!important}
+        .ojingjing-depth,.ojingjing-depth:before,.ojingjing-depth i,.ojingjing-sound path,.ojingjing-report,.ojingjing-report .ojingjing-spirit,
+        .ojingjing-input:before {animation:none!important;transition:none!important;transform:none!important;scale:1!important}
+        .ojingjing-sea,.ojingjing-quick,.ojingjing-quick:before,.ojingjing-app,.ojingjing-icon-box,.ojingjing-input,.ojingjing-input:after,.ojingjing-status,
+        .ojingjing-status:after,.ojingjing-status button,.ojingjing-tip {animation:none!important;transition:none!important;transform:none!important;rotate:none!important}
       }
 
     `
@@ -1677,28 +1677,28 @@ window.__ModuleLoader__.load({
         designPrompt: 'Propose a UI theme for this project with colors, button finishes and motion.',
         workspace: 'Choose a workspace first', locked: 'Draft unavailable. Try again shortly.', inserted: 'Added to your draft. Nothing sent.',
         summon: 'Play with the whale', hello: 'The whale says hello', portrait: 'View whale maid artwork', smallPortrait: 'View mini whale maid artwork', close: 'Close artwork',
-        companion: 'Whale maid', scene: 'Abyss Pulse, a whale swimming beside the whale maid', idle: 'Ready', running: 'Working', approval: 'Approval', question: 'Reply needed', review: 'Review plan', done: 'Done', stopped: 'Stopped', error: 'Error' },
+        companion: 'Whale maid', scene: 'Deep Ocean Pulse, a whale swimming beside the whale maid', idle: 'Ready', running: 'Working', approval: 'Approval', question: 'Reply needed', review: 'Review plan', done: 'Done', stopped: 'Stopped', error: 'Error' },
     }
 
     return {
       inject: ['slots', 'theme', 'locale', 'uiSession:sessionStatus', 'uiConversation'],
       apply(ctx) {
-        ctx.effect(() => clearPose, 'abyss: release transition')
-        ctx.effect(() => ctx.theme.overrideTokens('@local/dsh-abyss', palette), 'abyss: colors')
-        ctx.effect(() => ctx.locale.register('abyss', messages), 'abyss: messages')
+        ctx.effect(() => clearPose, 'ojingjing: release transition')
+        ctx.effect(() => ctx.theme.overrideTokens('@local/dsh-ojingjing', palette), 'ojingjing: colors')
+        ctx.effect(() => ctx.locale.register('ojingjing', messages), 'ojingjing: messages')
         function add(name, id, component, order = 5) {
-          ctx.slots.inject(name, () => ctx.slots.register({ name, id, order, locale: 'abyss' }, component))
+          ctx.slots.inject(name, () => ctx.slots.register({ name, id, order, locale: 'ojingjing' }, component))
         }
-        add('shell.overlay', 'abyss-surface', SurfaceLight)
-        add('conversation.hero.frame', 'abyss-ocean', Sea)
-        add('conversation.hero.headline', 'abyss-title', HeroTitle)
-        add('sidebar.session.action', 'abyss-new', NewSession)
-        add('sidebar.session.row.leading', 'abyss-beam', RowBeam, -10)
-        add('conversation.hero.workspace.mark', 'abyss-watermark', WorkspaceMark)
-        add('conversation.input.overlay', 'abyss-rim', InputLight)
-        add('conversation.composer.dock', 'abyss-companion', Companion, -1)
-        add('conversation.chat.turnTail', 'abyss-turn-whale', TurnWhale)
-        add('conversation.session.header.utilities', 'abyss-attention', Attention)
+        add('shell.overlay', 'ojingjing-surface', SurfaceLight)
+        add('conversation.hero.frame', 'ojingjing-ocean', Sea)
+        add('conversation.hero.headline', 'ojingjing-title', HeroTitle)
+        add('sidebar.session.action', 'ojingjing-new', NewSession)
+        add('sidebar.session.row.leading', 'ojingjing-beam', RowBeam, -10)
+        add('conversation.hero.workspace.mark', 'ojingjing-watermark', WorkspaceMark)
+        add('conversation.input.overlay', 'ojingjing-rim', InputLight)
+        add('conversation.composer.dock', 'ojingjing-companion', Companion, -1)
+        add('conversation.chat.turnTail', 'ojingjing-turn-whale', TurnWhale)
+        add('conversation.session.header.utilities', 'ojingjing-attention', Attention)
       },
     }
   },
