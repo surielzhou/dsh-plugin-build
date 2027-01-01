@@ -4,6 +4,8 @@
 
 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 新增盲测反馈 #108–115 的定向检查及[指标](METRICS.md#表单专项form-v8)。v6 的驱动指纹纳入报告程序。C 组若出现批量调用，仅接受有明确预检拒绝证据的记录。遮挡任务须恰好一次点击尝试，工具错误与终态审计都要是 `OBSCURED`。若通过批次点击，最终回执只能有一项 `failed` 且 `dispatched:false`。
 
+[原始五批的逐对复算](experiments/decision-benefit/README.md)补充同一重复序号的决策差和耗时、token 比值。下一版的[分层统计](../.scratch/dsh-chrome-architecture/architecture.md#怎样分别判断可用采用和省轮)及[按场景验收](../.scratch/dsh-chrome-architecture/architecture.md#对照和决策轮次)仍是设计，当前 v8 驱动和历史门槛不变。
+
 ## 通用交互专项
 
 `--cases interaction` 单独运行 C/D 各三次，限时 300 秒。仅把 Note 最后一个 blue 改为 violet，展开选项，点击延迟出现的 Preview。核对编辑次数、预览、相邻字段和错误写入。先清空再恢复也失败。两组使用同一任务，不限定调用路径。局部编辑允许逐步删短末词再输入。此批与 `mixed`、`dynamic`、默认 36 项分开报告。另有不调用模型的[跨组件隔离对照](INTERACTION-BENCHMARK.md)。
@@ -103,7 +105,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --
 
 ## 判定与交接
 
-每次新建会话。启动后保留批次编号和 `runs/form-v8-*/index.json`。超时、失败和重取都保留，不自动重试整轮。环境错误、工具版本不符、权限违规或清理失败须停下排查。整批缺记录时回放拒绝比较，检查原始目录。用采集时的 runner 回放，核对驱动指纹、任务、配置、夹具、会话、审计摘要和运行编号，从原始 trace 及审计重算决策与回执。参见[专项指标](METRICS.md#表单专项form-v7)。独立页面判定和运行端权限结果不能从模型回复重建。
+每次新建会话。启动后保留批次编号和 `runs/form-v8-*/index.json`。超时、失败和重取都保留，不自动重试整轮。环境错误、工具版本不符、权限违规或清理失败须停下排查。整批缺记录时回放拒绝比较，检查原始目录。用采集时的 runner 回放，核对驱动指纹、任务、配置、夹具、会话、审计摘要和运行编号，从原始 trace 及审计重算决策与回执。参见[专项指标](METRICS.md#表单专项form-v8)。独立页面判定和运行端权限结果不能从模型回复重建。
 
 回放需要同批次所有运行目录，保留各自的 `metadata.json`、`summary.json`、`prompt.txt`、`form-verdict.json` 和 `raw/`。按实际起止时间核对顺序，每轮页面地址和会话必须唯一。清单应包含该批次全部运行，包括失败对。模型实际收到的用户任务须与分组任务及地址一致，B 组之外不得添加指导。会话结束事件、进程退出码和 `stdout.ndjson` 的最终结果均须成功。回放重新核对 token、耗时、交互和页面计数，拒绝把错误保存、额外提交或缺失的观测记录判为通过。页面原始字段及事件只在采集时判定，离线只能复核保存的计数与错误记录。
 

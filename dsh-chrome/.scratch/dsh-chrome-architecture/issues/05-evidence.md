@@ -1,7 +1,8 @@
 # 页面结果、写入回执和审计如何分别裁决
 
 Type: grilling
-Status: open
+Status: resolved
+Assignee: Codex
 Blocked by: [同一计划怎样预检、执行和停下](04-execution.md)
 
 ## Question

@@ -8,7 +8,7 @@
 
 ## Current
 
-- [计划执行方案](.scratch/dsh-chrome-architecture/issues/04-execution.md#answer)已归档。[结果裁决的九项决定](.scratch/dsh-chrome-architecture/issues/05-evidence.md#answer)已写进规格草案。区分终值、过程、工具回执、授权与审计。写后有疑问时只读核实，不能擅自补写。
+- [结果裁决](.scratch/dsh-chrome-architecture/issues/05-evidence.md#answer)已归档。[兼容与评测的十项决定](.scratch/dsh-chrome-architecture/issues/06-validation.md#answer)已确认，待归档。下一版验收将区分工具可用、模型采用、实际核实和决策变化，现有跑分器未变。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前评测代码为 `1d7f592`。本轮先评审[操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md)。保留九工具，单步与批次共用执行规则，常规计划只执行明确且能唯一核实的动作。尚未改动运行逻辑。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
@@ -33,7 +33,8 @@
 
 ## Done
 
-- [x] 归档计划执行票，记录[业务目标怎样判定](.scratch/dsh-chrome-architecture/architecture.md#业务目标怎样判定)、[超时后谁来判断](.scratch/dsh-chrome-architecture/architecture.md#超时后谁来判断)及[19 组结果对照](evals/experiments/outcome-evidence/README.md)。按每会话一张非调研票的约定，结果裁决票已写 Answer，保持开放待归档。
+- [x] 归档结果裁决票。记录[旧调用的兼容要求](.scratch/dsh-chrome-architecture/architecture.md#45-旧调用如何验收)、[决策对照](.scratch/dsh-chrome-architecture/architecture.md#对照和决策轮次)、[耗时与用量门槛](.scratch/dsh-chrome-architecture/architecture.md#耗时和用量怎样验收)和[五批原件复算](evals/experiments/decision-benefit/README.md)。主组 12/18 对少了决策，其中 6 对没用批次。
+- [x] 归档计划执行票，记录[业务目标怎样判定](.scratch/dsh-chrome-architecture/architecture.md#业务目标怎样判定)、[超时后谁来判断](.scratch/dsh-chrome-architecture/architecture.md#超时后谁来判断)及[19 组结果对照](evals/experiments/outcome-evidence/README.md)。
 - [x] 归档观察票，整理[步骤依赖](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)、预检与[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)。记录[19 组执行对照](evals/experiments/plan-execution/README.md)。
 - [x] 记录两轮观察决策，补充[批内复核与交回模型](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)和[当前 Host 的 13 组对照](evals/experiments/batch-observation/README.md)。归档控件能力票。
 - [x] 撤去实验页的完整源码入口，分别核对局部修改、选区不完整、回滚和内部值偏差。归档[分组记录](evals/experiments/no-source-verification/results.json)及操作端与离线判定的差异。更新[陌生控件的核实方案](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md)。
@@ -152,7 +153,7 @@
 
 ## Next
 
-1. 归档结果裁决票后，评审[如何验证兼容性和真实决策收益](.scratch/dsh-chrome-architecture/issues/06-validation.md)。固定单步和批次的兼容范围、业务结果与恢复的计数方式、授权与审计的验收条件及可比较样本。
+1. 归档[兼容与评测票](.scratch/dsh-chrome-architecture/issues/06-validation.md)后，核对完整规格中工具、授权、观察、执行、结果和评测的接口与反例，确认定稿范围。
 2. 规格确认后，Codex 按[切换顺序](.scratch/dsh-chrome-architecture/architecture.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](.scratch/dsh-chrome-architecture/architecture.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -162,6 +163,8 @@
 5. 在可复位的业务环境比较相同字段与保存结果，记录确认状态的截图、真实模型往返和耗时。
 
 ## Blockers / Decisions needed
+
+- 五批旧数据每场景仅 3 对，没有事先标记的可组合片段。缺少每场景 10 对的新盲测、短任务对照和相同工具定义下的正式升级评测。旧版复算无法证明通用批次稳定节省决策或降低费用。
 
 - 在已有站点授权下模拟许可审计写入失败，单步设值仍执行，批次在写前拒绝。输入已生效但错误记录写入失败时只剩许可。真实存储故障未测。当前接口不能由页面终值推断保存次数，缺少独立依据时必须保留未知。
 - 当前预检对 `replaceText` 使用初值，既会误拒合法计划，也会让可预测的非法后步留下首写。批内 `fill` 中断时，外层步骤回执不能还原每个字段的进度。新快照到再次点击之间，业务前提仍可能改变。
@@ -174,6 +177,12 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 兼容性和真实决策收益（2027-01-01）
+
+- 核对 `86a9490` 与 `1d7f592` 的插件、测试、评测驱动无代码差异。在内存中复用 `test/host-actions.test.mjs` 的注册环境，加载本机 DSH `0.4.0-rc.2` 工具定义。九工具默认与显式开启一致，移除 `chrome_act` 的 batch 枚举、targets、steps 和精确提示差异后与关闭组一致。未验证新版对旧版的运行时兼容，未改用户配置。
+- 用原版 `verifyIndex` 和 `compare` 回放 DSH `0.4.0-rc.1` 的 5 批 form-v8，核对 60 个独立会话、工具与驱动指纹、[10 行场景配对和 9 项合计](evals/experiments/decision-benefit/README.md)。主组操作决策 148 → 125，首轮输入配对中位增加 901 token，完整验收 35/36。各批分开判断。未重跑真实模型、P5、人工审批或线上长任务。
+- 从 `dsh-chrome/` 执行 `node --test test/*.test.mjs` 通过 18/18，`node evals/runner/run.mjs --validate --caseset v32` 校验 33 项清单。Chrome 159.0.8154.113 隔离运行 `node test/form-e2e.mjs` 的 `--plan`、`--dynamic`、`--batch --pairs=3` 均通过。核对九工具、19 个单步动作、18 种批次步骤、3 个示例、地图依赖及文档链接，`git diff --check` 通过。
 
 ### 业务结果、回执与审计（2027-01-01）
 

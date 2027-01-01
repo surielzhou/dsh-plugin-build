@@ -260,6 +260,7 @@ dsh-chrome/
 - [批次重新观察和交回模型的规则](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)已确认，尚未实现。[当前版本对照](evals/experiments/batch-observation/README.md)显示，通用 steps 可能漏掉前项失效与同名目标所属区域变化。需要这些条件时，当前先拆批核实。
 - [步骤依赖与预检](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)和[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)已确认设计。当前 `steps` 不支持 `requires` 或 `locator.openedBy`。[现状对照](evals/experiments/plan-execution/README.md)复现同字段先写后改的误判。中断后先核实页面，只规划仍需执行的动作。
 - [结果裁决与交回模型](.scratch/dsh-chrome-architecture/architecture.md#业务目标怎样判定)已确认设计，尚未实现。[现状对照](evals/experiments/outcome-evidence/README.md)中相同超时和页面显示可对应不同保存次数。写入异常后先核对同一记录，避免重放。已授权站点的单步设值在许可审计记录失败时仍可能执行。
+- [旧调用兼容与专项验收](.scratch/dsh-chrome-architecture/architecture.md#45-旧调用如何验收)仍在设计阶段。[五批逐对复算](evals/experiments/decision-benefit/README.md)中主组有 12/18 对少了决策，其中仅 6 对使用批次。当前 form-v8 仍按原口径运行。
 - [浏览器桥地图](.scratch/dsh-chrome-bridge/map.md) · [评测地图](.scratch/dsh-chrome-evaluation/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)
