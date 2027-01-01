@@ -1,7 +1,8 @@
 # 如何验证兼容性和真实决策收益
 
 Type: grilling
-Status: open
+Status: resolved
+Assignee: Codex
 Blocked by: [页面结果、写入回执和审计如何分别裁决](05-evidence.md)
 
 ## Question
