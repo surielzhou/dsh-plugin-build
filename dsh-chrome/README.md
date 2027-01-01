@@ -256,6 +256,7 @@ dsh-chrome/
 - [操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md) · [决策地图](.scratch/dsh-chrome-architecture/map.md) · [操作术语](GLOSSARY.md)。本轮先评审模块分工与动作规则，现有调用保持不变。
 - [陌生控件的操作能力草案](.scratch/dsh-chrome-architecture/architecture.md#54-陌生控件的操作能力)与[隔离实验](evals/experiments/control-capabilities/README.md)。通用交互仍在评审。当前虚拟编辑器的全文替换仍要求能绑定完整模型。
 - [Codex Chrome 与现有插件的同页实测](evals/experiments/codex-controls/README.md)比较无公开接口的编辑器、全选、粘贴与独立核实。普通字段读回成功不能证明第三方控件内部文档已同步。
+- [没有源码视图时怎样验证](evals/experiments/no-source-verification/README.md)记录 Codex 的局部编辑、回访与全文误判。[批次如何使用验证结果](.scratch/dsh-chrome-architecture/architecture.md#后续步骤能依赖哪些结果)仍在评审。
 - [浏览器桥地图](.scratch/dsh-chrome-bridge/map.md) · [评测地图](.scratch/dsh-chrome-evaluation/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)
