@@ -4,6 +4,8 @@
 
 [不读取组件实例的隔离实验](experiments/control-capabilities/README.md)另行比较原生输入、React、CodeMirror、Monaco 和两个范围不同的自定义输入区。该实验直接验证浏览器的行为，未经过插件，不计入这里的 54 个样本。下一版的[验收草案](../.scratch/dsh-chrome-architecture/architecture.md#92-建议的评测矩阵)要求增加未用于开发的控件、全文误判反例和普通 UI 任务转向求值的比例。
 
+[Codex Chrome 与插件同页实测](experiments/codex-controls/README.md)包括 66 次 Chrome 扩展操作试验、84 次隔离 Host 试验和 42 次纯内存机制试验。运行条件各自记录。用公开和隐藏入口的 Monaco 分开验证，保留复制内容正确但完整文档错误的反例。不能将受控路径的结果和模型自然选用率混算。
+
 ## 局部替换对照
 
 执行 `node evals/runner/interaction-benchmark.mjs --replace --fetch-fixtures`，或沿用下方离线包。固定 `4014582`，在普通文本框、React 受控输入和纯文本自定义元素中替换重复的第二个词。对照为同批 `selectText + paste`，候选为单步 `replaceText`。两个版本都保留另六项检查、三对交替顺序与相同工具调用预算。三类控件各三次，每次应恰有一笔写入，相邻字段不变。只有对照会触发粘贴事件。另用 `--replace-plan` 保持两侧都走批次，候选仅含一步 `replaceText`。这样能区分进入单步导航检查的耗时与局部编辑本身的耗时。脚本调用量固定，只有真实任务能衡量模型重试减少的收益。老版耗时对照用 `--latency` 单独执行。
