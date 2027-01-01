@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-abyss** | [`dsh-abyss/`](dsh-abyss/) | `Testing` | 深海脉冲三栏皮肤与鲸鱼女仆回合反馈 | 0.1.0 已在原生桌面启用并核对停用恢复，待动画和真实等待交互验收 | 2027-01-01 |
+| **dsh-abyss** | [`dsh-abyss/`](dsh-abyss/) | `Testing` | 深海脉冲三栏皮肤与鲸鱼女仆回合反馈 | 0.2.0 潮汐共鸣已启用，已测三栏首页、快捷草稿与双角色，待完整状态与动画验收 | 2027-01-02 |
 | **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 上轮 [58/58](dsh-chrome/evals/reports/baseline-v21.md)，#92–#94 已关闭。#95 通过 [L1 13/13](dsh-chrome/evals/reports/smoke-followup-v21-l1.md)，待 dsh 复测与 Gemini 评审 | 2026-12-29 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 | **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件自改进基底：基于 DSH 机制的证据→候选→评测→独立评审→受控发布闭环 | 六条一手调研与架构建议（提案）完成；新增 [RSI 参考总索引](dsh-rsi/docs/research/10-rsi-reference-index.md)（16 高星工程 / 15 高关注文章 / 18+1 论文）；待用户决定 07–10 票（尚无实现） | 2026-12-30 |

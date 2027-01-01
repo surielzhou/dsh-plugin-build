@@ -11,7 +11,7 @@ const code = read('client.js').toString()
 
 test('bundle identity, entry points and both detail pages', () => {
   assert.equal(manifest.name, '@local/dsh-abyss')
-  assert.equal(manifest.version, '0.1.0')
+  assert.equal(manifest.version, '0.2.0')
   assert.equal(manifest.engines.dsh, '0.4.0-rc.2')
   assert.ok(read(manifest.dsh.bundle.patch).toString().includes("name: '" + manifest.name + "'"))
   for (const key of ['.', './client', './icon']) assert.ok(read(manifest.exports[key]).length)
@@ -39,10 +39,10 @@ test('zero tool, network and profile writes; only host React and slot contributi
   assert.equal(manifest.dependencies, undefined)
   assert.equal(manifest.scripts, undefined)
   assert.match(read('index.js').toString(), /export function apply\(\) \{\}\s*$/)
-  assert.equal(code.match(/add\('(?:conversation|sidebar)\./g).length, 5)
+  assert.equal(code.match(/add\('(?:conversation|sidebar)\./g).length, 8)
 })
 
-// Exercise the two actual pure selectors in isolation. No simulated DSH or React environment.
+// Exercise the actual helpers in isolation. No simulated DSH or React environment.
 function selector(name) {
   const start = code.indexOf('function ' + name + '(')
   assert.ok(start >= 0)
@@ -85,4 +85,59 @@ test('the persistent new-session button owns its styles on non-conversation pane
   assert.match(action, /el\('style', null, actionStyles\)/)
   assert.match(action, /children\)/)
   assert.match(code, /prefers-reduced-motion: reduce/)
+})
+
+test('shortcuts insert only at the end of the selection in an editable, current draft', () => {
+  const insert = selector('insertPrompt')
+  const selected = Object.freeze({ start: 1, end: 8, draftRev: 4 })
+  const edits = []
+  const actions = {
+    captureInsertion: () => selected,
+    insertText(text, span) { edits.push({ text, ...span }); return edits.length === 1 },
+  }
+  assert.equal(insert(null, 'check'), 'workspace')
+  assert.equal(insert({ phase:'sending', actions }, 'check'), 'locked')
+  assert.equal(edits.length, 0)
+  assert.equal(insert({ actions, phase:'plain', hasDraft:true }, 'check'), 'inserted')
+  assert.deepEqual(edits[0], {text:'\ncheck', start:8, end:8, draftRev:4})
+  assert.equal(insert({ actions, phase:'plain', hasDraft:false }, 'check'), 'locked')
+  assert.equal(edits[1].text, 'check')
+  assert.doesNotMatch(code, /\.(submit|send|setDraft|sendMessage|replaceDraft)\(/)
+})
+
+test('five shortcuts have paired localized drafts and symmetric magnetic falloff', () => {
+  const tasks = runInNewContext(code.match(/const tasks=(\[.*\])/)[1])
+  const messages = runInNewContext('(' + code.split('const messages = ')[1].split('\n    return {')[0] + ')')
+  assert.equal(new Set(tasks).size, 5)
+  for (const locale of ['zh','en']) for (const task of tasks) {
+    assert.ok(messages[locale][task])
+    assert.ok(messages[locale][task + 'Prompt'])
+  }
+  const scale = selector('taskScale')
+  assert.equal(scale(0), 1)
+  assert.equal(scale(-1), scale(1))
+  assert.ok(scale(1) < 1 && scale(1) > scale(2) && scale(3) < .001)
+})
+
+test('continuous typing extends a single writing pose and interrupts a splash', () => {
+  const begin = selector('beginNotes')
+  const tide = {time:4, pen:-30, splash:3}
+  begin(tide)
+  assert.equal(tide.splash, -30)
+  tide.time = 5
+  begin(tide)
+  assert.equal(tide.notes, 4)
+  assert.equal(tide.pen, 5)
+  tide.time = 7
+  begin(tide)
+  assert.equal(tide.notes, 7)
+})
+
+test('motion layers are bounded, disposable and do not intercept native interactions', () => {
+  assert.match(code, /\.abyss-sea,\.abyss-flight,\.abyss-hotspots\s*\{[^}]+pointer-events:none/)
+  assert.match(code, /clearPose, 'abyss: release transition'/)
+  assert.match(code, /observer\.disconnect\(\)/)
+  assert.match(code, /media\.removeEventListener\('change',refresh\)/)
+  assert.match(code, /Math.sqrt\(6000000\//)
+  assert.match(code, /tide.rings.length >= 4/)
 })

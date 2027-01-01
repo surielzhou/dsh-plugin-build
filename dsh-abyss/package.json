@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-abyss",
-  "version": "0.1.0",
-  "description": "Abyss Pulse · 深海脉冲",
+  "version": "0.2.0",
+  "description": "Abyss Pulse · Tidal Resonance / 深海脉冲 · 潮汐共鸣",
   "private": true,
   "type": "module",
   "engines": { "dsh": "0.4.0-rc.2" },
@@ -18,7 +18,7 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-chat"]
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-chat", "@deepseek-ai/dsh-client-ui-workspace"]
     }
   }
 }

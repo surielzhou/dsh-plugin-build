@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const artwork = 'plugins/@local/dsh-abyss/assets/maid-a55aea35b179.webp'
 
     // The same two cutouts and articulated poses as the approved Abyss Pulse 2.0 scene.
-    function makeRenderer(canvas, original, mode, dark) {
+    function makeRenderer(canvas, original, mode, dark, tide) {
       const {sin,cos,pow,exp,abs,sqrt,min,max,PI,floor,round}=Math,tau=PI*2;
       const clamp=(n,a=0,b=1)=>min(b,max(a,n)),mix=(a,b,t)=>a+(b-a)*t;
       let seed=74515;
@@ -53,7 +53,8 @@ window.__ModuleLoader__.load({
           ctx.restore()
         })
       }
-      if (mode !== 'home') {
+      const compact = mode === 'spirit'
+      if (mode !== 'home' && !compact) {
         const badge = canvas.getContext('2d')
         const smallMask = new Path2D('M1064 328 C1043 311 1006 323 1009 279 C1018 212 1131 190 1126 262 C1123 199 1023 224 1016 279 C1011 315 1045 309 1069 325 Q1069 300 1127 311 L1131 324 Q1182 308 1191 343 Q1248 355 1245 397 Q1267 415 1260 439 L1268 463 Q1301 445 1293 490 Q1320 515 1345 523 Q1320 551 1270 542 Q1359 603 1337 652 Q1339 708 1360 663 Q1371 697 1325 705 L1272 714 L1289 751 L910 751 Q820 736 833 666 Q846 700 860 685 Q830 647 882 607 L937 559 Q888 565 857 537 Q899 523 917 478 Q910 458 932 448 Q923 431 939 411 L953 395 Q964 367 1007 353 Q1002 331 1035 323 Q1048 314 1062 327Z')
         const held = mode === 'stopped' || mode === 'error'
@@ -64,20 +65,21 @@ window.__ModuleLoader__.load({
         const sleepy=new Path2D('M1072 569Q1101 553 1139 566Q1154 617 1115 621Q1070 628 1072 569Z');
         return function smallPortrait(t){
           const done=mode==='done',age=t;
+          const greeting=course(t-tide.greet,1.2);
           const pop=course(age,.93),hello=done?sin(12*age)*exp(-age*.94):sin(t*4)*(mode==='running'?.95:.3);
-          const nod=held?.16:done?-.065:-.09*pop+.042*sin(t*3.1);
-          const bounce=held?22:done?-41*pop:-8*sin(t*3)-19*pop;
+          const nod=(held?.16:done?-.065:-.09*pop+.042*sin(t*3.1))-.14*greeting;
+          const bounce=(held?22:done?-41*pop:-8*sin(t*3)-19*pop)-29*greeting;
           badge.setTransform(.311,0,0,.311,-251,-78);badge.clearRect(800,240,640,600);
           badge.save();withPivot(badge,1100,655,nod,0,bounce);
           badge.save();badge.clip(smallMask);ink(badge,qHand,'#294985');cutout(badge,qRest);badge.restore();
-          eyes(badge,t,true,held||done?1:0,done?1:0,0,held?1:0);
+          eyes(badge,t,true,held&&age<1.2||done&&age<1.15?1:0,done&&age<1.3?1:0,0,held?1:0);
           if(held){
             ink(badge,sleepy,'#ffdfce');
             badge.beginPath();badge.ellipse(1108,591,11,8,0,0,tau);badge.fillStyle='#ad5763';badge.fill()
           }
-          badge.save();withPivot(badge,997,670,waiting()?.44+.5*sin(t*6):held?-.44:.33*hello+.12*pop);
+          badge.save();withPivot(badge,997,670,waiting()?.44+.5*sin(t*6):held?-.44:.33*hello+.12*pop+greeting*.6*sin(t*11));
           cutout(badge,qHand);badge.restore();badge.restore();
-          if(done){
+          if(done && age<1.6){
             badge.save();badge.translate(-9,22-22*pop);cutout(badge,cheer);badge.restore()
           }else if(waiting()){
             badge.save();badge.translate(-6,19-12*sin(t*5));cutout(badge,cheer);badge.restore()
@@ -89,7 +91,7 @@ window.__ModuleLoader__.load({
       }
       const c = canvas.getContext('2d'), bg = new OffscreenCanvas(1,1), cave = bg.getContext('2d')
       let w=0,h=0,dpr=1,frame,impulse=0,writing=0,penAt=-30,notesSince=0
-      const quality=4, pointer={x:0,y:0}
+      const quality=compact?3:2, pointer={x:0,y:0}
       const dots=range(355,()=>[rand(),rand(),rand(),rand()*tau]);
       function glow(g,x,y,rx,ry,color){
         g.save();g.translate(x,y);g.scale(rx,ry);
@@ -182,11 +184,11 @@ window.__ModuleLoader__.load({
         const top=spline(profile,x,1),bottom=spline(profile,x,2);
         return {x,mid:(top+bottom)/2,r:(bottom-top)/2,z:spline(profile,x,3),f:x/681}
       });
-      const surface=range(11000,()=>{
+      const surface=range(compact?1200:11000,()=>{
         const u=rand(),x=round(681*(u<.74?u*.92:mix(.68,1,(u-.74)/.26))),angle=(rand()-.5)*PI;
         return [x,sin(angle),cos(angle),rand(),rand()]
       });
-      const leading=range(230,()=>[rand(),rand(),rand(),rand()]);
+      const leading=range(compact?18:230,()=>[rand(),rand(),rand(),rand()]);
       let yaw=.14,roll=.06,fin=0,sweep=0;
       function animateSpine(t){
         yaw=.154+.065*sin(.62*t)+.084*pointer.x;
@@ -230,7 +232,7 @@ window.__ModuleLoader__.load({
       const farFin=[[0,223,72,261,75],[.27,220,122,256,120],[.66,229,150,253,146],[1,254,171,254,171]];
       function finMesh(data,pin,z1,z2,kind){
         const points=range(60,i=>[1,2,3,4].map(j=>spline(data,i/59,j)));
-        const flecks=range(kind==='flipper'?1380:560,()=>[floor(rand()*60),rand(),rand()]);
+        const flecks=range(compact?48:kind==='flipper'?1380:560,()=>[floor(rand()*60),rand(),rand()]);
         return ()=>{
           const body=spine[pin],tail=kind==='tail',near=kind==='flipper';
           const angle=tail?.16*sweep-.09+pointer.y*.065:near?fin*.125:kind==='back'?-.12*fin:0;
@@ -376,9 +378,19 @@ window.__ModuleLoader__.load({
         }
         c.restore()
       }
+      // Miniature and traveling whales use the same spine, fins and light map.
+      if (compact) return function spirit(t,x,y,span,angle) {
+        c.save()
+        c.translate(x,y)
+        c.scale(-span/840,span/840)
+        c.rotate(angle)
+        c.translate(-412,-7)
+        whale(t)
+        c.restore()
+      }
       const figure=new OffscreenCanvas(1,1),g=figure.getContext('2d');
       const edge=new OffscreenCanvas(1,1),edgeCtx=edge.getContext('2d');
-      figure.width=edge.width=576;figure.height=edge.height=768;
+      figure.width=edge.width=768;figure.height=edge.height=1024;
       const silhouette = new Path2D('M360 86 C343 67 317 93 313 65 C309 23 387 0 392 48 C384 6 310 32 316 66 C320 90 343 63 361 83 Q368 66 391 73 Q406 69 418 87 Q436 85 443 104 Q455 108 456 135 Q474 133 472 150 L467 157 Q490 177 507 185 Q492 201 468 195 L454 190 Q452 205 483 235 L474 235 L479 250 L502 262 L514 269 L515 280 Q579 298 548 325 Q536 330 535 340 Q590 373 576 339 Q586 365 551 365 Q585 413 538 426 Q514 439 540 428 Q535 439 515 441 Q514 471 538 451 Q534 485 504 470 L492 462 Q511 516 513 543 L549 645 Q575 636 583 606 Q530 587 547 525 C553 539 596 541 601 580 C631 550 651 574 677 563 Q653 618 604 614 Q598 672 568 699 L590 766 L581 778 Q621 821 592 826 Q582 836 563 845 L559 851 Q532 861 522 860 L506 867 Q467 878 431 882 L400 883 Q397 925 391 940 Q401 962 395 987 Q389 1004 368 1001 Q345 998 359 957 L362 938 L358 883 L305 882 Q302 899 300 922 Q357 981 344 996 Q323 1013 303 993 L291 962 Q283 948 290 927 L287 882 Q241 880 208 864 Q187 861 175 843 Q147 842 124 817 L97 798 Q90 791 109 765 L107 759 Q106 742 159 644 L198 561 L184 529 Q186 506 207 492 L195 473 L220 452 Q198 453 202 429 Q214 454 227 421 L217 389 L226 363 Q183 372 194 411 Q169 399 191 358 L181 363 L200 346 Q164 345 183 309 Q175 348 229 312 L253 295 L236 296 L237 281 L225 242 Q226 224 235 220 L236 207 L245 203 L235 172 L239 166 L254 204 L260 210 L264 229 L262 257 L270 263 Q271 247 289 235 Q302 219 306 202 Q286 205 271 194 Q296 182 311 156 L307 151 Q306 133 317 125 Q318 108 337 102 Q339 90 360 84 Z M511 289 Q545 298 545 320 L534 330 Q527 308 511 289 Z')
       // All pivots are in the supplied 1536 × 1024 artwork. Keep the hem and shoes grounded.
       const hairpin=new Path2D('M361 87 C341 66 319 94 313 66 C309 22 388 0 392 48 C384 7 311 33 316 66 C320 89 343 62 363 84Z');
@@ -453,7 +465,7 @@ window.__ModuleLoader__.load({
         g.fillStyle='#e2ffff';g.beginPath();g.arc(238,168,3+hot*2,0,tau);g.fill();
         const tip=g.getTransform().transformPoint({x:238,y:168});
         g.restore();
-        frame.pen=[tip.x/.75,tip.y/.75];
+        frame.pen=[tip.x,tip.y];
       }
       // A single luminous pass, clipped to the current pose, keeps the rim, sparkles and caustics in register.
       const flecks=range(2450,()=>[rand(),rand(),rand(),rand()*tau]);
@@ -492,8 +504,8 @@ window.__ModuleLoader__.load({
         glow(g,497,704+72*sin(t),139,164,'#2486ffa6');
         glow(g,383,890,275,61,'#37ebff70');
         g.restore();
-        edgeCtx.clearRect(0,0,576,768);edgeCtx.drawImage(figure,0,0);
-        edgeCtx.globalCompositeOperation='source-in';edgeCtx.fillStyle='#67efff';edgeCtx.fillRect(0,0,576,768);
+        edgeCtx.clearRect(0,0,768,1024);edgeCtx.drawImage(figure,0,0);
+        edgeCtx.globalCompositeOperation='source-in';edgeCtx.fillStyle='#67efff';edgeCtx.fillRect(0,0,768,1024);
         edgeCtx.globalCompositeOperation='destination-out';edgeCtx.drawImage(figure,2.4,2.3);
         edgeCtx.globalCompositeOperation='source-over';
         g.save();g.globalCompositeOperation='source-atop';g.globalAlpha=.91;
@@ -502,7 +514,7 @@ window.__ModuleLoader__.load({
       const neck=new Path2D('M372 198L406 198L410 232L384 239L369 218Z');
       const waveTail=new Path2D('M545 525Q534 588 583 606M601 580C631 550 651 574 677 563');
       function figurePose(t,joy,brief){
-        g.setTransform(.75,0,0,.75,0,0);g.clearRect(0,0,768,1024);
+        g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,768,1024);
         g.lineJoin='round';g.lineCap='round';
         const flow=sin(t*1.19+.2),n=smooth(writing);
         g.save();withPivot(g,552,675,.14*flow+.06*sin(t*2.3)-joy*.29);
@@ -542,7 +554,7 @@ window.__ModuleLoader__.load({
       }
       function maiden(t,joy,wx,wy,scale){
         const {height,ax,ay}=frame,k=height/1000;
-        const brief=course((t+3)%10,1.25);
+        const brief=max(course(t-tide.notice,1.25),tide.hover?.52:0);
         const burst=max(course(t-penAt+.27,1.23),joy,brief);
         figurePose(t,joy,brief);
         const left=ax-381*k,top=ay-10*k;
@@ -596,151 +608,495 @@ window.__ModuleLoader__.load({
         c.restore()
       }
 
-      // The composer stays centered by DSH and owns input, dragging and focus.
-      return function draw(t,width,heightPx,ratio,ceiling){
+      let previous = 0
+      return function draw(t,width,heightPx,ratio,ceiling) {
         if (w!==width || h!==heightPx || dpr!==ratio) {
           w=width; h=heightPx; dpr=ratio
           canvas.width=round(w*dpr); canvas.height=round(h*dpr)
           c.setTransform(dpr,0,0,dpr,0,0)
           landscape()
         }
-        const top = min(32,h*.04)
-        const floorY = min(ceiling-18, h*.39, top+364)
-        const height = min(floorY-top,w*.63)
-        const ax = w*.5 + height*.26, ay = floorY-height
-        const span = min(w*.34,height*.85)
-        frame = {height, ax, ay, floorY}
-        const dt=t%10, joy=course(dt,1.92)
-        impulse=exp(-2.4*dt)*sin(dt*5.5)
-        notesSince=t-dt+3
-        penAt=notesSince
-        writing=smooth((dt-3)*2)*smooth((6.8-dt)*2)
-        pointer.x=-.45+.45*sin(.83*t)
-        pointer.y=.28*cos(.69*t)
+        const seconds=clamp(t-previous,0,.06)
+        previous=t
+        const age=t-tide.splash, joy=course(age,1.92)
+        impulse=exp(-2.4*age)*sin(age*5.5)
+        notesSince=tide.notes
+        penAt=tide.pen
+        const writingNow=t-penAt<1.74 && age>1.42
+        writing=clamp(writing+seconds*(writingNow?2.12:-2.7))
+        const follow=1-exp(-seconds*9)
+        pointer.x+=((tide.x??0)-pointer.x)*follow
+        pointer.y+=((tide.y??0)-pointer.y)*follow
         water(t)
         if (!dark) {
-          c.fillStyle='rgba(219,246,255,.84)'
+          c.fillStyle='rgba(219,246,255,.8)'
           c.fillRect(0,0,w,h)
         }
-        if (height<68) return false
-        const wx=ax-.70*height+span*.047*sin(t+.3)
-        const wy=ay+height*(.47+.046*cos(t*1.33)-joy*.14)
-        const scale=span/840
-        pool(t,max(joy,writing*.45))
-        glow(c,wx,wy,scale*606,scale*261,'#021a3c9e');
-        glow(c,wx,wy,scale*419,scale*190,'#00deff4e');
-        c.save();c.translate(wx,wy);
-        c.scale(-scale,scale);c.rotate(.046*sin(t*1.12)+.15*joy*sin(dt*3.9));c.translate(-412,-7)
-        whale(t);c.restore();
-        if (!original.naturalWidth) return false
-        maiden(t,joy,wx,wy,scale)
-        return true
+        const top=min(32,h*.04), floorY=min(ceiling-20,h*.41,top+426)
+        const height=min(floorY-top,w*.62)
+        const ax=w*.5+height*.235, ay=floorY-height, span=min(w*.35,height*.79)
+        frame={height,ax,ay,floorY}
+        if (height>=68) {
+          const wx=ax-.678*height+span*(.044*sin(t*.88)+.064*pointer.x+.04*joy)
+          const wy=ay+height*(.45+.038*cos(t*1.33)-joy*.15-.05*writing+.063*pointer.y)
+          const angle=.046*sin(t*1.12)+.105*pointer.y+.15*joy*sin(age*3.9)
+          const scale=span/840
+          pool(t,max(joy,writing*.45))
+          glow(c,wx,wy,scale*606,scale*261,'#021a3c9e')
+          glow(c,wx,wy,scale*419,scale*190,'#00deff4e')
+          c.save();c.translate(wx,wy)
+          c.scale(-scale,scale);c.rotate(angle);c.translate(-412,-7)
+          whale(t);c.restore()
+          if (original.naturalWidth) maiden(t,joy,wx,wy,scale)
+          tide.pose={figure,ax,ay,height,wx,wy,span,angle,t,left:tide.box.left,top:tide.box.top}
+        } else tide.pose=null
+        c.save()
+        c.globalCompositeOperation='screen'
+        for(let i=tide.trail.length-1;i>=0;i--){
+          const [x,y,born,dx,dy]=tide.trail[i], a=(t-born)/.82
+          if(a>=1){tide.trail.splice(i,1);continue}
+          c.globalAlpha=(1-a)**2
+          const px=x+dx*a,py=y+dy*a
+          glow(c,px,py,8,8,'#59dcff82')
+          c.fillStyle='#c5faff';c.fillRect(px,py,1.9,1.9)
+        }
+        for(let i=tide.rings.length-1;i>=0;i--){
+          const [x,y,born]=tide.rings[i], a=t-born
+          if(a>=1){tide.rings.splice(i,1);continue}
+          c.globalAlpha=(1-a)**2*.9
+          c.strokeStyle='#8af9ff';c.beginPath()
+          c.ellipse(x,y,136*sqrt(a),98*sqrt(a),0,0,tau);c.stroke()
+          glow(c,x,y,70,53,'#3ed7fe8f')
+        }
+        c.restore()
+        return height>=68 && !!original.naturalWidth
       }
     }
+
     let lightMap
+    const Tide = React.createContext(null)
+    const { useLayoutEffect, useState } = React
+    const reduceQuery = '(prefers-reduced-motion: reduce)'
+    const reduced = () => matchMedia(reduceQuery).matches
+    const clamp01 = x => Math.min(1, Math.max(0,x))
 
-    const Headline = React.createContext(null)
-
-    function HeroTitle({ children }) {
-      const anchor = React.useContext(Headline)
-      return el('span', { ref: anchor }, children)
+    function beginNotes(tide) {
+      if (tide.time - tide.pen >= 1.74) tide.notes = tide.time
+      tide.pen = tide.time
+      tide.splash = -30
     }
 
-    // Draw only while our own surface is visible. A motion preference change
-    // cancels the outstanding frame, including when a session stays mounted.
-    function Artwork({ mode, dark, description }) {
-      const [illustrated, setIllustrated] = React.useState(false)
-      const surface = useRef(null)
-      const anchor = React.useContext(Headline)
-      const home = mode === 'home'
-      useEffect(() => {
-        const canvas = surface.current
-        const motion = matchMedia('(prefers-reduced-motion: reduce)')
-        const image = new Image()
-        let visible = true, disposed = false, draw, raf, last = -Infinity, start, painted
-        const interval = 1000 / (home ? 24 : 12)
+    function splash(tide, x, y) {
+      if (reduced()) return
+      tide.splash = tide.time
+      tide.pen = -30
+      if (tide.rings.length >= 4) tide.rings.shift()
+      tide.rings.push([x,y,tide.time])
+      if (tide.trail.length > 60) tide.trail.splice(0, tide.trail.length - 60)
+      for (let i=0;i<21;i++) {
+        tide.trail.push([x,y,tide.time,Math.cos(i*3)*83*Math.random(),Math.sin(i*3)*69*Math.random()])
+      }
+    }
 
-        function render(elapsed) {
-          const time = motion.matches ? 1.62 : elapsed
-          if (home) {
-            const box = canvas.getBoundingClientRect()
-            const title = anchor?.current?.getBoundingClientRect()
-            const limit = title?.top > box.top ? title.top - box.top : box.height / 2 - 156
-            const ratio = Math.min(devicePixelRatio, 1.25, 1700 / Math.max(1, box.width))
-            const show = box.width > 0 && box.height > 0 && draw(time, box.width, box.height, ratio, limit)
-            if (painted !== show) {
-              painted = show
-              setIllustrated(show)
+    function HeroTitle({children}) {
+      const tide = React.useContext(Tide)
+      return el('span', {ref: tide?.title}, children)
+    }
+
+    // Read only revision counters. The skin never retains text, filenames or clipboard contents.
+    function InputLight(p) {
+      const tide = React.useContext(Tide)
+      const line = useRef(null)
+      const revision = p.useInput(s => s.draftRev)
+      const links = p.useInput(s => s.occurrences.length + s.attachmentIds.length)
+      const phase = p.useInput(s => s.phase)
+      const hasDraft = p.useInput(s => !!s.draft.length)
+      const running = p.useSession(s => s.running)
+      const pending = usePending(p)
+      const previous = useRef({ id:p.sessionId, revision, links })
+      useLayoutEffect(() => {
+        if (!tide) return
+        const entry = { actions:p.inputActions, phase, hasDraft, line:line.current }
+        tide.entry = entry
+        return () => { if (tide.entry === entry) tide.entry = null }
+      }, [tide,p.inputActions,phase,hasDraft])
+      useLayoutEffect(() => {
+        const old = previous.current
+        previous.current = {id:p.sessionId, revision, links}
+        if (!tide || old.id !== p.sessionId || phase !== 'plain') return
+        if (old.revision !== revision || old.links !== links) {
+          if (hasDraft || links) beginNotes(tide)
+          if (links > old.links) tide.notice = tide.time
+        }
+      }, [tide,p.sessionId,revision,links,phase,hasDraft])
+      return el('span', { ref:line, className:'abyss-input', 'aria-hidden':true,
+        'data-state':pending ? 'waiting' : running || phase === 'sending' ? 'busy' : hasDraft ? 'draft' : 'idle' })
+    }
+
+    // Preserve any selected range. The public insertion API checks the draft revision.
+    function insertPrompt(entry, prompt) {
+      if (!entry) return 'workspace'
+      if (entry.phase !== 'plain') return 'locked'
+      const span = entry.actions.captureInsertion()
+      const ok = entry.actions.insertText((entry.hasDraft?'\n':'')+prompt, {...span, start:span.end})
+      return ok ? 'inserted' : 'locked'
+    }
+
+    // A short-lived pose bridges a keyed Session switch. No session data crosses that boundary.
+    let leaving, releasePose
+    function clearPose() {
+      clearTimeout(releasePose)
+      leaving = undefined
+    }
+
+    function Flight() {
+      const tide=React.useContext(Tide)
+      const layer=useRef(null)
+      const [finished,setFinished]=useState(false)
+      useEffect(() => {
+        const pose=leaving
+        if (!pose || reduced() || document.hidden || !layer.current) {
+          setFinished(true)
+          return
+        }
+        clearPose()
+        const canvas=layer.current, box=canvas.getBoundingClientRect()
+        if (!box.width || !box.height) {setFinished(true);return}
+        const ratio=Math.min(devicePixelRatio,1.5)
+        canvas.width=Math.round(box.width*ratio);canvas.height=Math.round(box.height*ratio)
+        const ctx=canvas.getContext('2d')
+        ctx.scale(ratio,ratio)
+        const whale=makeRenderer(canvas,null,'spirit',true,tide)
+        const x=pose.left-box.left,y=pose.top-box.top
+        const start=performance.now()
+        let raf
+        const fly=now=>{
+          const u=clamp01((now-start)/910)
+          if(u>=1 || document.hidden || reduced()){setFinished(true);return}
+          const seat=tide.badge?.getBoundingClientRect()
+          const tx=seat ? seat.left-box.left+56 : box.width*.42
+          const ty=seat ? seat.top-box.top+seat.height*.5 : box.height-27
+          const s=u*u*(3-2*u), arc=Math.sin(Math.PI*s)
+          ctx.clearRect(0,0,box.width,box.height)
+          const k=pose.height/1000, left=x+pose.ax-381*k, top=y+pose.ay-10*k
+          const depth=clamp01(1-1.36*u)
+          if(depth>0) {
+            ctx.save()
+            ctx.translate(left,top);ctx.scale(k,k)
+            ctx.globalAlpha=1-u
+            const source=1024*depth
+            ctx.drawImage(pose.figure,0,0,768,source,0,0,768,source)
+            ctx.globalCompositeOperation='destination-in'
+            const fade=ctx.createLinearGradient(0,source-95,0,source)
+            fade.addColorStop(0,'white');fade.addColorStop(1,'transparent')
+            ctx.fillStyle=fade;ctx.fillRect(0,0,768,source)
+            ctx.restore()
+          }
+          ctx.save()
+          ctx.globalAlpha=arc
+          ctx.shadowColor='#48ecff';ctx.shadowBlur=8
+          for(let i=0;i<88;i++) {
+            const f=clamp01((u-i%11*.018)*1.26)
+            const px=x+pose.ax+Math.sin(i*77)*pose.height*.24
+            const py=top+pose.height*(.28+.7*(i%13)/13)
+            const r=1+(i%4)*.48
+            ctx.fillStyle=i%3?'#76edff':'#f2ffff'
+            ctx.fillRect(px+(tx-34-px)*f+Math.sin(f*9+i)*28,py+(ty-py)*f-arc*40,r,r)
+          }
+          ctx.restore()
+          ctx.globalAlpha=clamp01((1-u)*5)
+          whale(pose.t+u, (x+pose.wx)*(1-s)+tx*s-arc*60, (y+pose.wy)*(1-s)+ty*s-arc*30,
+            pose.span*(1-s)+48*s,pose.angle*(1-s)+arc*.48)
+          ctx.globalAlpha=1
+          raf=requestAnimationFrame(fly)
+        }
+        raf=requestAnimationFrame(fly)
+        return ()=>cancelAnimationFrame(raf)
+      },[tide])
+      return finished ? null : el('canvas',{ref:layer,className:'abyss-flight','aria-hidden':true})
+    }
+
+    function Artwork({ mode, dark, description, onLayout, state }) {
+      const home=mode==='home', small=mode==='spirit'
+      const context=React.useContext(Tide)
+      const tide=state || context
+      const surface=useRef(null)
+      const [illustrated,setIllustrated]=useState(false)
+      useLayoutEffect(()=>{
+        if(!home)return
+        clearPose()
+        return ()=>{
+          if(!tide.pose || reduced() || document.hidden)return
+          clearPose()
+          leaving=tide.pose
+          releasePose=setTimeout(clearPose,1400)
+          tide.pose=null
+        }
+      },[home,tide])
+      useEffect(()=>{
+        const canvas=surface.current
+        const media=matchMedia(reduceQuery)
+        const original=new Image()
+        let visible=true,disposed=false,draw,raf,last=-Infinity,elapsed=0,previous,geometry,painted
+        const interval=1000/(home?30:small?20:24)
+        const render=()=>{
+          const time=media.matches?1.62:elapsed
+          if(home) {
+            const box=canvas.getBoundingClientRect()
+            if(!box.width || !box.height)return
+            if (time < tide.time) {
+              tide.notice=tide.pen=tide.splash=-30
+              tide.hover=false
+              tide.trail.length=tide.rings.length=0
             }
+            tide.time=time
+            tide.box=box
+            const title=tide.title.current?.getBoundingClientRect()
+            const limit=title?.top>box.top ? title.top-box.top : box.height/2-156
+            const ratio=Math.min(devicePixelRatio,2,Math.sqrt(6000000/(box.width*box.height)))
+            const show=draw(time,box.width,box.height,ratio,limit)
+            if(painted!==show){painted=show;setIllustrated(show)}
+            const size=[box.width,box.height,Math.round(limit),show].join('/')
+            if(geometry!==size){
+              geometry=size
+              onLayout({limit, width:box.width, pose:show ? tide.pose : null})
+            }
+          } else if(small) {
+            const c=canvas.getContext('2d')
+            c.clearRect(0,0,canvas.width,canvas.height)
+            const busy=state.mode==='running'
+            const jump=clamp01(1-(time-state.greet)/1.1)
+            const t=time*(busy?1.88:1)
+            draw(t,84+5*Math.sin(t*1.4),53+7*Math.cos(t*1.7)-13*jump,142,.1*Math.sin(t*1.52)+jump*.33)
           } else {
+            state.time=time
             draw(time)
           }
         }
-
-        function animate(now) {
-          if (disposed || !visible || document.hidden || motion.matches) return
-          if (now - last >= interval) {
-            start ??= now
-            render((now - start) / 1000)
-            last = now - ((now - last) % interval)
+        function animate(now){
+          if(disposed||!visible||document.hidden||media.matches)return
+          if(now-last>=interval){
+            if(previous!==undefined)elapsed+=Math.min(.12,(now-previous)/1000)
+            previous=now
+            render()
+            last=now-((now-last)%interval)
           }
-          raf = requestAnimationFrame(animate)
+          raf=requestAnimationFrame(animate)
         }
-
-        function refresh() {
+        function refresh(){
           cancelAnimationFrame(raf)
-          if (!draw || disposed || !visible || document.hidden) return
-          if (motion.matches) render(0)
-          else {
-            last = performance.now() - interval
-            raf = requestAnimationFrame(animate)
+          previous=undefined
+          if(!draw||disposed||!visible||document.hidden)return
+          if(media.matches)render()
+          else{
+            last=performance.now()-interval
+            raf=requestAnimationFrame(animate)
           }
         }
-
-        // Paint the poster on decode even if the window is occluded. Only
-        // subsequent animation needs a visible document and a running clock.
-        image.onload = image.onerror = () => {
-          if (disposed || (!home && !image.naturalWidth)) return
-          draw = makeRenderer(canvas, image, mode, dark)
-          render(0)
+        function start(){
+          if(disposed||(!home&&!small&&!original.naturalWidth))return
+          draw=makeRenderer(canvas,original,mode,dark,tide)
+          render()
           refresh()
         }
-        image.src = require.asset(artwork)
-        const resize = new ResizeObserver(refresh)
+        if(small)start()
+        else {
+          original.onload=original.onerror=start
+          original.src=require.asset(artwork)
+        }
+        const resize=new ResizeObserver(refresh)
         resize.observe(canvas)
-        const observer = new IntersectionObserver(([entry]) => {
-          visible = entry.isIntersecting
-          refresh()
-        })
+        if(home&&tide.title.current)resize.observe(tide.title.current)
+        const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;refresh()})
         observer.observe(canvas)
-        document.addEventListener('visibilitychange', refresh)
-        motion.addEventListener('change', refresh)
-        return () => {
-          disposed = true
+        document.addEventListener('visibilitychange',refresh)
+        media.addEventListener('change',refresh)
+        return ()=>{
+          disposed=true
           cancelAnimationFrame(raf)
-          image.onload = image.onerror = null
-          observer.disconnect()
+          original.onload=original.onerror=null
           resize.disconnect()
-          document.removeEventListener('visibilitychange', refresh)
-          motion.removeEventListener('change', refresh)
+          observer.disconnect()
+          document.removeEventListener('visibilitychange',refresh)
+          media.removeEventListener('change',refresh)
         }
-      }, [mode, home, dark, anchor])
-
-      return el('canvas', {
-        ref: surface, width: 184, height: 166,
-        role: illustrated ? 'img' : undefined,
-        'aria-hidden': !illustrated, 'aria-label': illustrated ? description : undefined,
-        style: home
-          ? { position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: -1 }
-          : { width: 32, height: 29, flex: '0 0 auto', pointerEvents: 'none' },
-      })
+      },[mode,dark,home,small,onLayout,tide,state])
+      return el('canvas',{ref:surface, width:small?168:184,height:small?102:166,
+        className:home?'abyss-sea':small?'abyss-spirit':'abyss-chibi',
+        role:illustrated?'img':undefined,'aria-hidden':!illustrated,'aria-label':illustrated?description:undefined})
     }
 
-    function Sea({ hero, children, useTheme, t }) {
-      const anchor = useRef(null)
-      const dark = useTheme(s => s.active.colorScheme === 'dark')
-      return el(Headline.Provider, { value: anchor }, el('style', null, statusStyles),
-        hero ? el(Artwork, { mode: 'home', dark, description: t('scene') }) : null, children)
+    const glyphProps = { viewBox:'0 0 48 48', 'aria-hidden':true, strokeLinecap:'round', strokeLinejoin:'round' }
+    const taskIcons = [
+      el('svg', glyphProps,
+        el('circle', {"cx":"24","cy":"24","r":"20.5","fill":"#008aff","stroke":"#e9ffff","strokeWidth":"1.8"}),
+        el('circle', {"cx":"24","cy":"24","r":"17","fill":"none","stroke":"#cbffff","strokeWidth":"2.7","strokeDasharray":".9 1.77"}),
+        el('path', {"d":"M24 3 19 24 29 24Z","fill":"#ff4c45","transform":"rotate(36 24 24)"}),
+        el('path', {"d":"M24 3 24 24 29 24Z","fill":"#cc1832","transform":"rotate(36 24 24)"}),
+        el('path', {"d":"M24 45 19 24 29 24Z","fill":"#fff","transform":"rotate(36 24 24)"}),
+        el('path', {"d":"M24 45 24 24 29 24Z","fill":"#c3e9ff","transform":"rotate(36 24 24)"})),
+      el('svg', glyphProps,
+        el('path', {"d":"m15 15-10 9 10 9m18-18 10 9-10 9","stroke":"#fafaff","strokeWidth":"5","fill":"none"}),
+        el('path', {"d":"m28 9-8 30","stroke":"#a8faff","strokeWidth":"4.6","fill":"none"})),
+      el('svg', glyphProps,
+        el('rect', {"x":"4","y":"6","width":"40","height":"36","rx":"7","stroke":"#b9cdf666","strokeWidth":"1.2","fill":"none"}),
+        el('path', {"d":"m12 16 9 8-9 8m13 0h11","stroke":"#83ffcc","strokeWidth":"3.7","fill":"none"})),
+      el('svg', glyphProps,
+        el('path', {"d":"M5 15Q5 9 10 9H19L24 14H38Q43 14 43 20V34H5Z","fill":"#ff8301"}),
+        el('rect', {"x":"8","y":"14","width":"32","height":"19","rx":"3","fill":"#fff4aa","transform":"rotate(-10 24 24)"}),
+        el('rect', {"x":"7","y":"17","width":"34","height":"19","rx":"3","fill":"#fff"}),
+        el('path', {"d":"M4 23Q4 20 8 20H40Q44 20 44 23L42 35Q42 39 38 39H10Q6 39 6 35Z","fill":"#ffca44","stroke":"#fff296","strokeWidth":"1.3"})),
+      el('svg', glyphProps,
+        el('path', {"d":"M22 5C24 19 26 21 40 23C26 25 24 28 22 42C20 28 18 25 4 23C18 21 20 19 22 5","fill":"#fff"}),
+        el('path', {"d":"M36 4Q36 11 43 11Q36 11 36 18Q36 11 29 11Q36 11 36 4","fill":"#fff8cd"}))
+    ]
+    const tasks=['browse','reviewCode','test','organize','design']
+
+    function taskScale(distance) {
+      return Math.exp(-distance*distance*.91)
+    }
+
+    function QuickDock({t, tide, layout}) {
+      const icons=useRef([]), tray=useRef(null)
+      const [result, setResult]=useState(null)
+      const timer=useRef()
+      useEffect(()=>()=>clearTimeout(timer.current),[])
+      function aim(position) {
+        const strength=Math.max(.36,clamp01((layout.width-285)/135))
+        const weights=tasks.map((_,i)=>position===null||reduced()?0:strength*taskScale(position-i))
+        let shift=-8*weights.reduce((a,b)=>a+b,0)
+        if(tray.current)tray.current.style.setProperty('--spread',1-2*shift/tray.current.offsetWidth)
+        icons.current.forEach((node,i)=>{
+          if(!node)return
+          const m=weights[i]
+          node.style.transform='translate('+(shift+m*8)+'px,'+(-m*8)+'px) scale('+(1+m*.43)+')'
+          shift+=m*16
+        })
+      }
+      function select(i,event) {
+        const status=insertPrompt(tide.entry,t(tasks[i]+'Prompt'))
+        if(status==='inserted') {
+          beginNotes(tide)
+          if(!reduced())event.currentTarget.animate(
+            [{scale:'1'},{scale:'.86',offset:.26},{scale:'1.09',offset:.67},{scale:'1'}],{duration:400})
+        }
+        clearTimeout(timer.current)
+        setResult(status)
+        timer.current=setTimeout(()=>setResult(null),2200)
+      }
+      if(layout.limit<88||layout.width<255)return null
+      const bottom=Math.max(8,Math.min(24,layout.limit-80))
+      return el('div',{ref:tray,className:'abyss-quick',style:{bottom,'--task-width':Math.min(60, (layout.width-34)/5)+'px'},role:'group','aria-label':t('tasks'),
+        onPointerMove:e=>{
+          if(e.pointerType==='touch')return
+          const box=e.currentTarget.getBoundingClientRect()
+          const gap=icons.current[0]?.offsetWidth||52
+          aim(2+(e.clientX-box.left-box.width/2)/gap)
+        },
+        onPointerLeave:()=>aim(null),onBlur:()=>aim(null)},
+        tasks.map((task,i)=>el('button',{type:'button',key:task,className:'abyss-tool',
+          'aria-label':t(task), title:t(task)+' · '+t('hint'), onFocus:()=>aim(i),
+          onMouseDown:e=>e.preventDefault(),onClick:e=>select(i,e)},
+          el('span',{className:'abyss-icon-box',ref:node=>{icons.current[i]=node}},
+            el('span',{className:'abyss-app abyss-'+task},taskIcons[i])),
+          el('span',{className:'abyss-tip','aria-hidden':true},t(task)))),
+        result&&el('span',{role:'status',className:'abyss-result'},t(result)))
+    }
+
+    function Gallery({small,t,close}) {
+      const dialog=useRef(null)
+      useLayoutEffect(()=>{
+        const node=dialog.current
+        node.showModal()
+        return ()=>{ if(node.open)node.close() }
+      },[])
+      return el('dialog',{ref:dialog,className:'abyss-gallery','aria-label':t('companion'),
+        onClose:close,onClick:close},
+        el('img',{src:require.asset(artwork),alt:t('companion'),style:{marginLeft:small?'-100%':0}}),
+        el('button',{type:'button','aria-label':t('close')},'×'))
+    }
+
+    function Scene({tide,t,dark}) {
+      const [layout,setLayout]=useState(null)
+      const [open,setOpen]=useState(false)
+      const pose=layout?.pose
+      const notice=()=>{tide.notice=tide.time;tide.hover=true}
+      const leave=()=>{tide.hover=false}
+      return el(React.Fragment,null,
+        el(Artwork,{mode:'home',dark,description:t('scene'),onLayout:setLayout}),
+        el('div',{className:'abyss-hotspots'},
+          pose&&el('button',{type:'button',className:'abyss-hit','aria-label':t('summon'),title:t('summon'),
+            style:{left:pose.ax-1.1*pose.height,top:pose.ay+.21*pose.height,width:pose.span*1.05,height:pose.height*.47},
+            onClick:e=>{const p=tide.pose;if(!e.detail&&p)splash(tide,p.wx,p.wy)}}),
+          pose&&el('button',{type:'button',className:'abyss-hit','aria-label':t('portrait'),title:t('portrait'),
+            style:{left:pose.ax-pose.height*.28,top:pose.ay,width:pose.height*.57,height:pose.height},
+            'aria-haspopup':'dialog',onPointerEnter:notice,onPointerLeave:leave,onFocus:notice,onBlur:leave,
+            onClick:()=>{leave();setOpen(true)}}),
+          layout&&el(QuickDock,{t,tide,layout})),
+        open&&el(Gallery,{t,small:false,close:()=>setOpen(false)}))
+    }
+
+    function moveOnSkin(e) {
+      if(reduced())return
+      const node=e.currentTarget, rect=node.getBoundingClientRect()
+      node.style.setProperty('--ax',e.clientX-rect.left+'px')
+      node.style.setProperty('--ay',e.clientY-rect.top+'px')
+    }
+
+    function Sea({hero,children,useTheme,t}) {
+      const tide=React.useMemo(()=>({
+        title:React.createRef(),time:0,notice:-30,pen:-30,splash:-30,notes:0,trail:[],rings:[],
+      }),[])
+      const dark=useTheme(s=>s.active.colorScheme==='dark')
+      function aim(e){
+        if(reduced())return
+        const line=tide.entry?.line
+        if(line){
+          const r=line.getBoundingClientRect()
+          line.style.setProperty('--ax',e.clientX-r.left+'px')
+          line.style.setProperty('--hot',e.clientY>r.top-14&&e.clientY<r.top+190&&e.clientX>=r.left&&e.clientX<=r.right?'1':'0')
+        }
+        const box=tide.box
+        if(!hero||!box)return
+        const x=e.clientX-box.left,y=e.clientY-box.top
+        tide.x=clamp01(x/box.width)*2-1
+        tide.y=clamp01(y/box.height)*2-1
+        if(y<(tide.pose?.ay+tide.pose?.height+12)&&tide.trail.length<66)
+          tide.trail.push([x,y,tide.time,Math.random()*28-14,-15-Math.random()*30])
+      }
+      function touch(e){
+        if(!hero||!tide.box||!tide.pose||e.button!==0)return
+        const x=e.clientX-tide.box.left, y=e.clientY-tide.box.top
+        if(y<tide.pose.ay+tide.pose.height+14) splash(tide,x,y)
+      }
+      function release(){
+        tide.x=0;tide.y=0
+        tide.entry?.line?.style.setProperty('--hot','0')
+      }
+      // Capture inside this HOC only. Forward the same children in the same seat in both phases.
+      return el(Tide.Provider,{value:tide}, el('div',{style:{display:'contents'},
+        onPointerMoveCapture:aim,onPointerDownCapture:touch,onPointerLeave:release,
+        onFocusCapture:()=>tide.entry?.line?.style.setProperty('--focused','1'),
+        onBlurCapture:()=>tide.entry?.line?.style.setProperty('--focused','0')},
+        el('style',null,sceneStyles),
+        hero ? el(Scene,{tide,dark,t}) : el(Flight), children))
+    }
+
+    function Badge({mode,t,attention=false}) {
+      const tide=React.useContext(Tide)
+      const state=React.useMemo(()=>({mode,time:0,greet:-30}),[mode])
+      const [show,setShow]=useState(false)
+      const label=t(mode), companion=t('companion')+' · '+label
+      const ref=React.useCallback(node=>{if(tide&&!attention)tide.badge=node},[tide,attention])
+      return el('span',{ref,className:'abyss-status','data-phase':mode,'data-alert':attention,
+        'aria-label':companion,role:'group'},
+        el('button',{type:'button','aria-label':t('smallPortrait'),title:t('smallPortrait'),
+          className:'abyss-buddy','aria-haspopup':'dialog',onPointerEnter:()=>{state.greet=state.time},
+          onClick:()=>setShow(true)},el(Artwork,{mode,state})),
+        el('button',{type:'button',className:'abyss-pet','aria-label':t('summon'),title:t('summon'),
+          onClick:()=>{state.greet=state.time}},el(Artwork,{mode:'spirit',state})),
+        el('span',{className:'abyss-label',role:'status'},label),
+        show&&el(Gallery,{t,small:true,close:()=>setShow(false)}))
     }
 
     function latestReason({ timeline }) {
@@ -759,21 +1115,6 @@ window.__ModuleLoader__.load({
       if (reason === 'aborted' || reason === 'interrupted') return 'stopped'
       if (reason === 'error') return 'error'
       return 'idle'
-    }
-
-    function Spirit() {
-      return el('svg', { className: 'abyss-spirit', viewBox: '0 0 36 24', width: 26, height: 18, 'aria-hidden': true },
-        el('path', { fill: 'currentColor', d: 'M2 13C2 6 10 3 17 7Q26 13 29 7Q24 6 24 1Q29 1 30 5Q32 2 36 3Q35 7 31 8C27 23 2 23 2 13' }),
-        el('path', { fill: 'var(--dsw-alias-label-primary)', opacity: .72, d: 'M2 14Q12 19 25 13Q8 26 2 14' }),
-        el('circle', { cx: 8, cy: 11, r: 1.3, fill: 'var(--dsw-alias-bg-base)' }),
-        el('circle', { cx: 5, cy: 4, r: 1.4, fill: 'currentColor' }))
-    }
-
-    function Badge({ mode, t }) {
-      const label = t(mode)
-      const companion = t('companion') + ' · ' + label
-      return el('span', { className: 'abyss-status', 'data-phase': mode, title: companion, role: 'status', 'aria-label': companion },
-        el(Artwork, { mode }), el(Spirit), el('span', { className: 'abyss-label' }, label))
     }
 
     function usePending(p) {
@@ -795,71 +1136,204 @@ window.__ModuleLoader__.load({
       const pending = usePending(p)
       if (!pending) return null
       const mode = phaseFor(pending)
-      return mode === 'idle' ? null : el(Badge, { mode, t: p.t })
+      return mode === 'idle' ? null : el(Badge, { mode, t: p.t, attention: true })
+    }
+
+    function NewSession({wide,children}) {
+      const wave=useRef(null)
+      function ripple(e) {
+        if(reduced()||!wave.current)return
+        if(e.detail)moveOnSkin(e)
+        else {
+          e.currentTarget.style.setProperty('--ax','50%')
+          e.currentTarget.style.setProperty('--ay','50%')
+        }
+        wave.current.animate([{transform:'translate(-50%,-50%) scale(.05)',opacity:.85},
+          {transform:'translate(-50%,-50%) scale(1)',opacity:0}],{duration:680,easing:'ease-out'})
+      }
+      return el('div',{className:'abyss-action','data-wide':wide,onPointerMove:moveOnSkin,onClickCapture:ripple},
+        el('style', null, actionStyles),
+        el('span',{className:'abyss-lens','aria-hidden':true}, el('i',{ref:wave})),children)
+    }
+
+    function RowBeam({sessionId,useSessions}) {
+      const active=useSessions(list=>(list.byId[sessionId]?.retainedBy?.mainView??0)>0)
+      return active?el('span',{'aria-hidden':true,className:'abyss-beam'}):null
+    }
+
+    function WorkspaceMark() {
+      return el('span',{className:'abyss-mark','aria-hidden':true},
+        el('svg',{viewBox:'0 0 21 15',width:19,height:15,fill:'none',stroke:'currentColor',strokeWidth:1.45,
+          strokeLinecap:'round'},[4,8,12].map(y=>el('path',{key:y,d:'M1 '+y+'q3 -3 6 0t6 0 6 0'}))))
     }
 
     const actionStyles = `
+      .abyss-action,.abyss-beam,.abyss-mark,.abyss-quick,.abyss-status,.abyss-hit,.abyss-input {
+        --foam:var(--dsw-alias-state-business-primary);
+        --rim:color-mix(in srgb,var(--foam) 36%,transparent);
+        --haze:color-mix(in srgb,var(--foam) 13%,transparent);
+      }
       .abyss-action {
-        --abyss-glint: var(--dsw-alias-state-business-primary);
-        --abyss-edge: color-mix(in srgb, var(--abyss-glint) 32%, transparent);
-        --dsw-alias-button-elevated-fill: var(--dsw-specific-sidebar-glass-fill);
-        --dsw-alias-button-floating-hover: var(--dsw-specific-sidebar-glass-hover);
-        position: relative; display: flex; flex: 1 1 auto; min-width: 0;
-        border-radius: var(--dsw-radius-md);
-        background: linear-gradient(114deg, var(--abyss-edge), transparent 86%);
-        box-shadow: inset 0 0 0 1px var(--abyss-edge), inset 0 1px 0 var(--dsw-alias-border-l1);
-        transition: box-shadow .22s;
+        --dsw-alias-button-elevated-fill:var(--dsw-specific-sidebar-glass-fill);
+        --dsw-alias-button-floating-hover:var(--dsw-specific-sidebar-glass-hover);
+        position:relative; display:flex; flex:1 1 auto; min-width:0;
+        border-radius:var(--dsw-radius-md);
+        background:linear-gradient(114deg,var(--rim),var(--haze) 75%);
+        box-shadow:inset 0 0 0 1px var(--rim),0 4px 16px var(--haze);
+        transition:box-shadow .24s, scale .3s cubic-bezier(.15,1.7,.32,1);
       }
-      .abyss-action[data-wide=false] { flex: 0 0 auto }
-      .abyss-action:hover, .abyss-action:focus-within {
-        box-shadow: inset 0 0 0 1px var(--abyss-glint), 0 0 15px var(--abyss-edge);
+      .abyss-action[data-wide=false] {flex:0 0 auto}
+      .abyss-action:is(:hover,:focus-within) {box-shadow:0 0 17px var(--rim),inset 0 0 0 1px var(--foam)}
+      .abyss-action:active {scale:.962}
+      .abyss-lens {
+        pointer-events:none; position:absolute; inset:0; border-radius:inherit; overflow:hidden;
+        z-index:1; box-shadow:inset 0 1px 0 var(--rim),inset 0 -6px 17px var(--haze);
+        background:linear-gradient(167deg,var(--haze),transparent 58%);
       }
-      .abyss-action::after {
-        content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-        background: linear-gradient(112deg, transparent 41%, var(--abyss-edge) 49%, transparent 57%) 100% 50% / 280% 100% no-repeat;
+      .abyss-lens::before {
+        content:''; position:absolute; left:-16%; width:132%; height:230%; top:66%;
+        border:1px solid var(--rim); border-radius:47% 54% 30% 50%; background:var(--haze);
+        animation:abyss-drift 7s ease-in-out infinite alternate;
       }
-      .abyss-action:hover::after, .abyss-action:focus-within::after { animation: abyss-tide .78s ease-out }
-      .abyss-action:active::after { background: var(--abyss-edge) }
-      @keyframes abyss-tide { to { background-position: 0% 50% } }
-      @media(prefers-reduced-motion: reduce) {
-        .abyss-action, .abyss-action::after { animation: none !important; transition: none }
+      .abyss-lens::after {
+        content:'';position:absolute;inset:0;opacity:0;
+        background:radial-gradient(ellipse 84px 45px at var(--ax,50%) var(--ay,50%),var(--rim),transparent),
+          linear-gradient(112deg,transparent 41%,var(--rim) 49%,transparent 57%) 100% 50%/280% 100% no-repeat;
+        transition:opacity .22s;
       }
-    `
+      .abyss-action:is(:hover,:focus-within) .abyss-lens::after {animation:abyss-tide .8s ease-out;opacity:1}
+      .abyss-lens i {position:absolute;left:var(--ax,50%);top:var(--ay,50%);opacity:0;
+        width:180%;aspect-ratio:1;border-radius:50%;border:2px solid var(--foam);background:var(--rim)}
+      .abyss-beam {display:inline-block;pointer-events:none;width:3px;height:18px;border-radius:3px;
+        background:var(--foam);box-shadow:0 0 8px var(--foam);animation:abyss-lift .36s cubic-bezier(.16,1.7,.3,1)}
+      .abyss-mark {display:inline-flex;min-width:0;flex-shrink:100;overflow:hidden;align-items:center;gap:3px;color:var(--foam);margin-inline-end:5px}
+      .abyss-mark path {animation:abyss-waves 2.7s ease-in-out infinite}
+      .abyss-mark path:nth-child(2) {animation-delay:-.45s}
+      .abyss-mark path:nth-child(3) {animation-delay:-.9s}
+      .abyss-mark:hover {filter:drop-shadow(0 0 5px var(--foam))}
+      @keyframes abyss-drift {from{transform:translate(-4%,-1%) rotate(3deg)}to{transform:translate(4%,-10%) rotate(-4deg)}}
+      @keyframes abyss-waves {50%{opacity:.38;transform:translateY(1.5px)}}
+      @keyframes abyss-tide {to {background-position:0 50%,0 50%}}
+      @keyframes abyss-lift {from {opacity:0;scale:.6;translate:0 5px}}
+      @media(prefers-reduced-motion:reduce){
+        .abyss-action,.abyss-lens::before,.abyss-lens::after,.abyss-beam,.abyss-mark path {
+          animation:none!important;transition:none!important;scale:1!important}
+      }
 
-    const statusStyles = `
+    `
+    const sceneStyles = `
+      .abyss-action,.abyss-beam,.abyss-mark,.abyss-quick,.abyss-status,.abyss-hit,.abyss-input {
+        --foam:var(--dsw-alias-state-business-primary);
+        --rim:color-mix(in srgb,var(--foam) 36%,transparent);
+        --haze:color-mix(in srgb,var(--foam) 13%,transparent);
+      }
+      .abyss-sea,.abyss-flight,.abyss-hotspots {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+      .abyss-sea {z-index:-1;animation:abyss-reveal .6s ease-out}
+      .abyss-flight {z-index:12}
+      .abyss-hotspots {z-index:2;overflow:clip}
+      .abyss-hit,.abyss-tool,.abyss-buddy,.abyss-pet {
+        appearance:none;pointer-events:auto;cursor:pointer;position:relative;
+        display:inline-flex;align-items:center;justify-content:center;
+        border:0;padding:0;margin:0;overflow:visible;outline-offset:3px;
+        color:inherit;background:transparent;border-radius:14px;line-height:1;
+      }
+      .abyss-hit {position:absolute;border-radius:45%;color:var(--foam)}
+      .abyss-hit:focus-visible,.abyss-tool:focus-visible,.abyss-status button:focus-visible {outline:2px solid var(--foam)}
+      .abyss-quick {
+        position:absolute;left:50%;translate:-50% 0;padding:8px 11px;
+        display:flex;align-items:center;justify-content:center;pointer-events:auto;isolation:isolate;
+        border-radius:24px;animation:abyss-bloom .5s cubic-bezier(.18,1.48,.42,1) both;
+      }
+      .abyss-quick:before {
+        content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
+        transform:scaleX(var(--spread,1));transition:transform .36s cubic-bezier(.18,1.55,.34,1);
+        background:radial-gradient(ellipse 70% 80% at 38% -12%,var(--rim),transparent),
+          linear-gradient(153deg,var(--rim),transparent 65%),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent);
+        box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 2px var(--rim),0 9px 34px var(--haze);
+        backdrop-filter:blur(16px);
+      }
+      .abyss-tool {width:var(--task-width);height:52px;flex:none;}
+      .abyss-icon-box {position:relative;display:flex;align-items:center;justify-content:center;
+        width:100%;height:100%;transform-origin:50% 90%;
+        transition:transform .36s cubic-bezier(.18,1.55,.34,1)}
+      .abyss-app {display:grid;place-items:center;position:relative;overflow:hidden;
+        width:min(42px,78%);aspect-ratio:1;border-radius:28%;
+        box-shadow:inset 0 2px 3px #fff9,inset 0 -2px 7px #090b4c50,0 2px #142445,0 4px 1px #92baff52,0 7px 9px #00051c9e;
+        transition:rotate .4s cubic-bezier(.15,1.7,.3,1),filter .28s,translate .2s}
+      .abyss-app svg {width:100%;height:100%}
+      .abyss-app:before {content:'';position:absolute;inset:2px 7% 60%;border-radius:11px 11px 42% 42%;background:linear-gradient(#ffffff65,#ffffff05)}
+      .abyss-app:after {content:'';position:absolute;inset:0;border-radius:inherit;background:linear-gradient(145deg,#ffffff30,transparent 43%,#170a5c14);border:1px solid #f5feff63}
+      .abyss-browse {background:linear-gradient(135deg,#64edff,#1171dd)}
+      .abyss-reviewCode {background:linear-gradient(150deg,#78deff,#3269df 43%,#343794)}
+      .abyss-test {background:linear-gradient(148deg,#434c70,#121b33 70%)}
+      .abyss-organize {background:linear-gradient(163deg,#88dbff,#3378df 75%)}
+      .abyss-design {background:linear-gradient(142deg,#ffb373,#ec5aa9 39%,#9559ee 73%,#49bbff)}
+      .abyss-tool:is(:hover,:focus-visible){z-index:2}
+      .abyss-tool:is(:hover,:focus-visible) .abyss-app {rotate:-5deg;filter:brightness(1.13) drop-shadow(0 0 10px #77edff55)}
+      .abyss-tool:nth-child(even):is(:hover,:focus-visible) .abyss-app {rotate:5deg}
+      .abyss-tool:active .abyss-app {translate:0 3px}
+      .abyss-tip,.abyss-result {pointer-events:none;position:absolute;white-space:nowrap;padding:7px 10px;
+        border-radius:11px;border:1px solid var(--rim);background:var(--dsw-alias-bg-overlay);
+        color:var(--dsw-alias-label-primary);font:500 12px/1.4 system-ui}
+      .abyss-tip {bottom:calc(100% + 27px);opacity:0;translate:0 6px;transition:.2s opacity,.2s translate}
+      .abyss-tool:is(:hover,:focus-visible) .abyss-tip {opacity:1;translate:0 0}
+      .abyss-result {bottom:calc(100% + 24px);z-index:4;max-width:95%;white-space:normal}
+      .abyss-quick:has(.abyss-result) .abyss-tip {display:none}
+      .abyss-input {
+        position:absolute;z-index:1;top:0;left:2%;width:96%;height:1.5px;pointer-events:none;
+        opacity:calc(.3 + max(var(--focused,0),var(--hot,0))*.67);transition:opacity .2s;
+        background:radial-gradient(ellipse 171px 4px at var(--ax,50%) 50%,var(--foam),transparent),linear-gradient(90deg,transparent,var(--rim),transparent);
+        filter:drop-shadow(0 0 5px var(--rim));
+      }
+      .abyss-input:after {content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 34%,var(--foam) 52%,transparent 68%) 130% 0/260% 100%;opacity:0}
+      .abyss-input[data-state=busy] {opacity:.92}
+      .abyss-input[data-state=busy]:after {opacity:1;animation:abyss-stream 1.65s linear infinite}
+      .abyss-input[data-state=waiting] {opacity:1;--foam:var(--dsw-alias-label-primary)}
+      .abyss-input[data-state=draft]{box-shadow:0 3px 13px var(--haze)}
       .abyss-status {
-        --abyss-glint: var(--dsw-alias-state-business-primary);
-        --abyss-edge: color-mix(in srgb, var(--abyss-glint) 32%, transparent);
-        display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 148px;
-        border-radius: 16px; padding-inline: 2px 8px; height: 26px;
-        color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px;
-        background: color-mix(in srgb, var(--abyss-glint) 9%, transparent);
-        box-shadow: inset 0 0 0 1px var(--abyss-edge);
+        position:relative;display:inline-flex;align-items:center;gap:1px;min-width:0;max-width:190px;
+        border-radius:20px;padding:0 10px 0 2px;height:36px;font:500 12px/18px system-ui;
+        color:var(--dsw-alias-label-primary);background:linear-gradient(115deg,var(--haze),transparent);
+        box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 1px var(--rim),0 0 12px var(--haze);
+        animation:abyss-bloom .52s cubic-bezier(.2,1.5,.35,1);
       }
-      .abyss-label { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
-      .abyss-status:is([data-phase=approval],[data-phase=question],[data-phase=review],[data-phase=error]) {
-        color: var(--dsw-alias-label-primary); font-weight: 600;
+      .abyss-label {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-left:3px}
+      .abyss-buddy {width:48px;height:36px;flex:none}
+      .abyss-chibi {width:48px;height:43px;pointer-events:none;filter:drop-shadow(0 0 3px var(--rim))}
+      .abyss-pet {flex:none;width:46px;height:33px}
+      .abyss-spirit {width:51px;height:31px;pointer-events:none}
+      .abyss-status button {transition:transform .3s cubic-bezier(.18,1.6,.35,1)}
+      .abyss-status button:hover {transform:scale(1.12) translateY(-2px)}
+      .abyss-status button:active {transform:scale(.94)}
+      .abyss-status:is([data-phase=approval],[data-phase=question],[data-phase=review],[data-phase=error]){
+        --foam:var(--dsw-alias-state-warn-primary,var(--dsw-alias-state-business-primary));font-weight:600}
+      .abyss-status[data-phase=done]{--foam:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
+      .abyss-status[data-phase=running]:after {content:'';position:absolute;bottom:0;left:10%;width:80%;height:1.5px;
+        background:linear-gradient(90deg,transparent 32%,var(--foam),transparent 69%) 130% 0/260% 100%;animation:abyss-stream 1.5s infinite linear}
+      .abyss-status[data-alert=true] {height:27px;max-width:126px}
+      .abyss-status[data-alert=true] .abyss-pet {display:none}
+      .abyss-status[data-alert=true] .abyss-chibi {width:34px;height:31px}
+      .abyss-gallery {position:fixed;inset:0;margin:auto;padding:0;width:min(76vw,59vh,600px);max-width:90vw;
+        overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:24px;box-shadow:0 20px 80px var(--dsw-alias-bg-base)}
+      .abyss-gallery::backdrop {background:color-mix(in srgb,var(--dsw-alias-bg-base) 70%,transparent);backdrop-filter:blur(6px)}
+      .abyss-gallery img {display:block;width:200%;max-width:none;height:auto}
+      .abyss-gallery button {position:absolute;top:14px;right:14px;cursor:pointer;color:var(--dsw-alias-label-primary);
+        background:var(--dsw-alias-bg-overlay);border-radius:50%;width:34px;height:34px;border:none;font-size:22px}
+      @keyframes abyss-stream {to{background-position:-35% 0}}
+      @keyframes abyss-bloom {from{opacity:0;transform:translateY(11px) scale(.84)}}
+      @keyframes abyss-reveal {from{opacity:.15}}
+      @media(max-width:850px){
+        .abyss-status {height:29px;padding-right:6px;gap:0}
+        .abyss-buddy,.abyss-pet {width:32px;height:28px}
+        .abyss-chibi,.abyss-spirit {width:34px;height:auto}
+        .abyss-tool {width:43px}
       }
-      .abyss-spirit { color: var(--abyss-glint); animation: abyss-swim 3s ease-in-out infinite alternate }
-      .abyss-status[data-phase=running] .abyss-spirit { animation-duration: .69s }
-      .abyss-status:is([data-phase=stopped],[data-phase=error]) .abyss-spirit { animation: none; opacity: .6 }
-      @keyframes abyss-swim {
-        from { transform: translate(1px,2px) rotate(6deg) }
-        to { transform: translate(-2px,-2px) rotate(-8deg) }
+      @media(prefers-reduced-motion:reduce) {
+        .abyss-sea,.abyss-quick,.abyss-quick:before,.abyss-app,.abyss-icon-box,.abyss-input,.abyss-input:after,.abyss-status,
+        .abyss-status:after,.abyss-status button,.abyss-tip {animation:none!important;transition:none!important;transform:none!important;rotate:none!important}
       }
-      @media(max-width: 710px) {
-        .abyss-spirit { display: none }
-        .abyss-status { gap: 0; padding-inline: 0 5px }
-      }
-      @media(prefers-reduced-motion: reduce) {
-        .abyss-spirit { animation: none !important }
-      }
-    `
 
-    function NewSession({ wide, children }) {
-      return el('div', { className: 'abyss-action', 'data-wide': wide },
-        el('style', null, actionStyles), children)
-    }
+    `
 
     const pair = (light, dark) => ({ light, dark })
     const palette = {
@@ -889,13 +1363,32 @@ window.__ModuleLoader__.load({
     }
 
     const messages = {
-      zh: { companion: '鲸鱼女仆', scene: '深海脉冲，鲸灵游在鲸鱼女仆身旁', idle: '待命', running: '运行中', approval: '待审批', question: '等你回答', review: '待审计划', done: '已完成', stopped: '已中断', error: '出错了' },
-      en: { companion: 'Whale maid', scene: 'Abyss Pulse, a whale swimming beside the whale maid', idle: 'Ready', running: 'Working', approval: 'Approval', question: 'Reply needed', review: 'Review plan', done: 'Done', stopped: 'Stopped', error: 'Error' },
+      zh: {
+        tasks: '快捷任务', hint: '插入草稿，确认后发送', browse: '浏览网页', reviewCode: '检查代码', test: '运行测试', organize: '整理项目', design: '设计主题',
+        browsePrompt: '请浏览以下网页，提炼关键内容并标明来源。网址为 ',
+        reviewCodePrompt: '请审查当前项目的代码改动，按严重程度列出问题和复现方法。',
+        testPrompt: '请查找项目的测试说明，运行相关测试并汇总结果。',
+        organizePrompt: '请梳理当前项目的目录、模块和入口，给出整理建议。',
+        designPrompt: '请为当前项目设计一套界面主题，给出配色、按钮材质和动效建议。',
+        workspace: '请先选择工作区', locked: '当前无法编辑，请稍后重试', inserted: '已插入草稿，未发送',
+        summon: '逗一逗鲸灵', portrait: '查看鲸鱼女仆立绘', smallPortrait: '查看 Q 版鲸鱼女仆立绘', close: '关闭立绘',
+        companion: '鲸鱼女仆', scene: '深海脉冲，鲸灵游在鲸鱼女仆身旁', idle: '待命', running: '运行中', approval: '待审批', question: '等你回答', review: '待审计划', done: '已完成', stopped: '已中断', error: '出错了' },
+      en: {
+        tasks: 'Quick tasks', hint: 'Insert into your draft for review', browse: 'Browse a page', reviewCode: 'Review code', test: 'Run tests', organize: 'Organize project', design: 'Design a theme',
+        browsePrompt: 'Please summarize this page and cite the sources. URL ',
+        reviewCodePrompt: 'Review the current code changes. List issues by severity and give reproduction steps.',
+        testPrompt: 'Find the project test instructions, run the relevant tests and summarize the results.',
+        organizePrompt: 'Map the project directories, modules and entry points. Suggest ways to organize them.',
+        designPrompt: 'Propose a UI theme for this project with colors, button finishes and motion.',
+        workspace: 'Choose a workspace first', locked: 'Draft unavailable. Try again shortly.', inserted: 'Added to your draft. Nothing sent.',
+        summon: 'Play with the whale', portrait: 'View whale maid artwork', smallPortrait: 'View mini whale maid artwork', close: 'Close artwork',
+        companion: 'Whale maid', scene: 'Abyss Pulse, a whale swimming beside the whale maid', idle: 'Ready', running: 'Working', approval: 'Approval', question: 'Reply needed', review: 'Review plan', done: 'Done', stopped: 'Stopped', error: 'Error' },
     }
 
     return {
       inject: ['slots', 'theme', 'locale', 'uiSession:sessionStatus', 'uiConversation'],
       apply(ctx) {
+        ctx.effect(() => clearPose, 'abyss: release transition')
         ctx.effect(() => ctx.theme.overrideTokens('@local/dsh-abyss', palette), 'abyss: colors')
         ctx.effect(() => ctx.locale.register('abyss', messages), 'abyss: messages')
         function add(name, id, component, order = 5) {
@@ -904,6 +1397,9 @@ window.__ModuleLoader__.load({
         add('conversation.hero.frame', 'abyss-ocean', Sea)
         add('conversation.hero.headline', 'abyss-title', HeroTitle)
         add('sidebar.session.action', 'abyss-new', NewSession)
+        add('sidebar.session.row.leading', 'abyss-beam', RowBeam, -10)
+        add('conversation.hero.workspace.mark', 'abyss-watermark', WorkspaceMark)
+        add('conversation.input.overlay', 'abyss-rim', InputLight)
         add('conversation.composer.dock', 'abyss-companion', Dock, -1)
         add('conversation.session.header.utilities', 'abyss-attention', Attention)
       },
