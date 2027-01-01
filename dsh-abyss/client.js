@@ -57,35 +57,46 @@ window.__ModuleLoader__.load({
       if (mode !== 'home' && !compact) {
         const badge = canvas.getContext('2d')
         const smallMask = new Path2D('M1064 328 C1043 311 1006 323 1009 279 C1018 212 1131 190 1126 262 C1123 199 1023 224 1016 279 C1011 315 1045 309 1069 325 Q1069 300 1127 311 L1131 324 Q1182 308 1191 343 Q1248 355 1245 397 Q1267 415 1260 439 L1268 463 Q1301 445 1293 490 Q1320 515 1345 523 Q1320 551 1270 542 Q1359 603 1337 652 Q1339 708 1360 663 Q1371 697 1325 705 L1272 714 L1289 751 L910 751 Q820 736 833 666 Q846 700 860 685 Q830 647 882 607 L937 559 Q888 565 857 537 Q899 523 917 478 Q910 458 932 448 Q923 431 939 411 L953 395 Q964 367 1007 353 Q1002 331 1035 323 Q1048 314 1062 327Z')
-        const held = mode === 'stopped' || mode === 'error'
-        const waiting = () => ['question', 'approval', 'review'].includes(mode)
         const qHand=new Path2D('M966 702 Q943 681 940 646 L931 641 Q898 638 921 626 Q890 608 921 608 Q899 573 935 598 Q922 559 950 585 L961 600 Q972 568 976 609 L990 626 Q1021 639 1010 672 Q1004 704 966 702Z');
         const qRest=new Path2D('M0 0H1536V1024H0Z');qRest.addPath(qHand);
         const cheer=new Path2D('M1272 353L1295 299L1317 313L1282 357ZM1291 364L1335 347L1347 363L1299 374Z');
         const sleepy=new Path2D('M1072 569Q1101 553 1139 566Q1154 617 1115 621Q1070 628 1072 569Z');
-        return function smallPortrait(t){
-          const done=mode==='done',age=t;
-          const greeting=course(t-tide.greet,1.2);
-          const pop=course(age,.93),hello=done?sin(12*age)*exp(-age*.94):sin(t*4)*(mode==='running'?.95:.3);
-          const nod=(held?.16:done?-.065:-.09*pop+.042*sin(t*3.1))-.14*greeting;
-          const bounce=(held?22:done?-41*pop:-8*sin(t*3)-19*pop)-29*greeting;
+        return function smallPortrait(t, now){
+          const {mode}=tide
+          const held=mode==='stopped'||mode==='error', busy=mode==='running'
+          const waiting=['question','approval','review'].includes(mode)
+          const age=now-tide.cheer, done=mode==='done'&&age<1.65
+          const greeting=course(now-tide.greet,1.25)
+          const writing=(!waiting&&!busy&&!held&&!done)?smooth((tide.pen+1.55-now)*2.7)*smooth((now-tide.notes)*4):0
+          const pop=done?course(age,1.04):0, breath=sin(t*(busy?4.7:2.35))
+          const hello=done?sin(12*age)*exp(-age*.78):sin(t*3.6)*(busy?.65:.22)
+          const nod=(held?.16:done?-.065:busy?-.09:.053*breath)-.18*greeting+.16*writing
+          const bounce=(held?18:done?-40*pop:-11*breath)-26*greeting+writing*(27+5*sin(t*14))
           badge.setTransform(.311,0,0,.311,-251,-78);badge.clearRect(800,240,640,600);
           badge.save();withPivot(badge,1100,655,nod,0,bounce);
           badge.save();badge.clip(smallMask);ink(badge,qHand,'#294985');cutout(badge,qRest);badge.restore();
-          eyes(badge,t,true,held&&age<1.2||done&&age<1.15?1:0,done&&age<1.3?1:0,0,held?1:0);
-          if(held){
+          eyes(badge,t,true,done&&age<1.15?1:0,done?1:greeting,busy?.75*sin(t*3.2):-.55*writing,held?1:writing);
+          if(held||writing>.4){
             ink(badge,sleepy,'#ffdfce');
             badge.beginPath();badge.ellipse(1108,591,11,8,0,0,tau);badge.fillStyle='#ad5763';badge.fill()
           }
-          badge.save();withPivot(badge,997,670,waiting()?.44+.5*sin(t*6):held?-.44:.33*hello+.12*pop+greeting*.6*sin(t*11));
+          badge.save();withPivot(badge,997,670,waiting?.44+.5*sin(t*6):held?-.44:.38*hello+.12*pop+greeting*.68*sin(t*11)-writing*(.53+.23*sin(t*15)));
           cutout(badge,qHand);badge.restore();badge.restore();
-          if(done && age<1.6){
+          if(writing>.05){
+            // A little pencil follows the writing hand, separate from the face and hair masks.
+            badge.save();badge.globalAlpha=writing;badge.translate(974+26*sin(t*8),711+8*sin(t*16))
+            badge.lineCap='round';badge.strokeStyle='#113865';badge.lineWidth=35
+            badge.beginPath();badge.moveTo(0,0);badge.lineTo(-72,-118);badge.stroke()
+            badge.lineWidth=20;badge.strokeStyle='#91efff';badge.stroke()
+            badge.fillStyle='#ffd78a';badge.fillRect(-8,4,20,19);badge.restore()
+          }else if(done||greeting>.45){
             badge.save();badge.translate(-9,22-22*pop);cutout(badge,cheer);badge.restore()
-          }else if(waiting()){
+          }else if(waiting){
             badge.save();badge.translate(-6,19-12*sin(t*5));cutout(badge,cheer);badge.restore()
           }else if(held){
             badge.fillStyle='#ffe3a0';badge.font='bold 128px system-ui';
-            badge.fillText('z',1248,405);badge.font='bold 82px system-ui';badge.fillText('z',1322,333)
+            badge.fillText(mode==='error'?'!':'z',1248,405)
+            if(mode==='stopped'){badge.font='bold 82px system-ui';badge.fillText('z',1322,333)}
           }
         }
       }
@@ -679,6 +690,23 @@ window.__ModuleLoader__.load({
     const reduceQuery = '(prefers-reduced-motion: reduce)'
     const reduced = () => matchMedia(reduceQuery).matches
     const clamp01 = x => Math.min(1, Math.max(0,x))
+    const secondsNow = () => performance.now()/1000
+
+    // One clock for the portrait, mini whale and report. Only celebrate a transition we observed.
+    function makeCrew() {
+      return {mode:'idle',greet:-30,cheer:-30,pen:-30,notes:-30,surface:-30,compact:false}
+    }
+
+    function updateCrew(crew,session,turn,mode,compact,now) {
+      if (session!==crew.session) Object.assign(crew, makeCrew(), {session,turn,celebrated:undefined})
+      if (mode==='done' && turn!==undefined && turn!==crew.celebrated) {
+        if (crew.turn===turn && ['running','review','approval','question'].includes(crew.mode)) crew.cheer=now
+        crew.celebrated=turn
+      }
+      if (mode!=='done') crew.cheer=-30
+      if (!compact && crew.compact) crew.surface=now
+      Object.assign(crew,{mode,turn,compact})
+    }
 
     function beginNotes(tide) {
       if (tide.time - tide.pen >= 1.74) tide.notes = tide.time
@@ -725,7 +753,12 @@ window.__ModuleLoader__.load({
         previous.current = {id:p.sessionId, revision, links}
         if (!tide || old.id !== p.sessionId || phase !== 'plain') return
         if (old.revision !== revision || old.links !== links) {
-          if (hasDraft || links) beginNotes(tide)
+          if (hasDraft || links) {
+            beginNotes(tide)
+            const crew=tide.crew, now=secondsNow()
+            if (now-crew.pen>=1.55) crew.notes=now
+            crew.pen=now
+          } else tide.crew.pen=-30
           if (links > old.links) tide.notice = tide.time
         }
       }, [tide,p.sessionId,revision,links,phase,hasDraft])
@@ -769,13 +802,15 @@ window.__ModuleLoader__.load({
         const whale=makeRenderer(canvas,null,'spirit',true,tide)
         const x=pose.left-box.left,y=pose.top-box.top
         const start=performance.now()
+        const destination=tide.pet
+        const arrival=destination?.animate([{opacity:0},{opacity:0,offset:.74},{opacity:1}],{duration:910})
         let raf
         const fly=now=>{
           const u=clamp01((now-start)/910)
-          if(u>=1 || document.hidden || reduced()){setFinished(true);return}
-          const seat=tide.badge?.getBoundingClientRect()
-          const tx=seat ? seat.left-box.left+56 : box.width*.42
-          const ty=seat ? seat.top-box.top+seat.height*.5 : box.height-27
+          if(u>=1 || document.hidden || reduced()){arrival?.cancel();setFinished(true);return}
+          const seat=tide.pet?.getBoundingClientRect()
+          const tx=seat?.width ? seat.left-box.left+seat.width*.5 : box.width*.42
+          const ty=seat?.height ? seat.top-box.top+seat.height*.5 : box.height-27
           const s=u*u*(3-2*u), arc=Math.sin(Math.PI*s)
           ctx.clearRect(0,0,box.width,box.height)
           const k=pose.height/1000, left=x+pose.ax-381*k, top=y+pose.ay-10*k
@@ -811,12 +846,12 @@ window.__ModuleLoader__.load({
           raf=requestAnimationFrame(fly)
         }
         raf=requestAnimationFrame(fly)
-        return ()=>cancelAnimationFrame(raf)
+        return ()=>{cancelAnimationFrame(raf);arrival?.cancel()}
       },[tide])
       return finished ? null : el('canvas',{ref:layer,className:'abyss-flight','aria-hidden':true})
     }
 
-    function Artwork({ mode, dark, description, onLayout, state }) {
+    function Artwork({ mode, dark, description, onLayout, state, large=false, phase }) {
       const home=mode==='home', small=mode==='spirit'
       const context=React.useContext(Tide)
       const tide=state || context
@@ -838,9 +873,10 @@ window.__ModuleLoader__.load({
         const media=matchMedia(reduceQuery)
         const original=new Image()
         let visible=true,disposed=false,draw,raf,last=-Infinity,elapsed=0,previous,geometry,painted
-        const interval=1000/(home?30:small?20:24)
+        const interval=1000/(home?30:small?(large?24:20):24)
         const render=()=>{
           const time=media.matches?1.62:elapsed
+          const now=media.matches?1e10:secondsNow()
           if(home) {
             const box=canvas.getBoundingClientRect()
             if(!box.width || !box.height)return
@@ -864,13 +900,19 @@ window.__ModuleLoader__.load({
           } else if(small) {
             const c=canvas.getContext('2d')
             c.clearRect(0,0,canvas.width,canvas.height)
-            const busy=state.mode==='running'
-            const jump=clamp01(1-(time-state.greet)/1.1)
-            const t=time*(busy?1.88:1)
-            draw(t,84+5*Math.sin(t*1.4),53+7*Math.cos(t*1.7)-13*jump,142,.1*Math.sin(t*1.52)+jump*.33)
+            const t=time*(state.mode==='running'?1.88:1)
+            const age=now-Math.max(state.greet,state.cheer,state.surface)
+            const jump=Math.sin(Math.PI*clamp01(age/1.6))**2
+            const dive=state.compact?1:0
+            if(large) {
+              draw(t,257+9*Math.sin(t*.78),119+6*Math.cos(t*.95)+29*dive-28*jump,420,
+                .075+.036*Math.sin(t*1.6)+jump*.18-dive*.24)
+            } else {
+              draw(t,84+5*Math.sin(t*1.4),53+6*Math.cos(t*1.7)+11*dive-15*jump,142,.1*Math.sin(t*1.52)+jump*.35-dive*.29)
+            }
+            if(age>=0&&age<1.12) drawWake(c,age,large)
           } else {
-            state.time=time
-            draw(time)
+            draw(time,now)
           }
         }
         function animate(now){
@@ -920,10 +962,29 @@ window.__ModuleLoader__.load({
           document.removeEventListener('visibilitychange',refresh)
           media.removeEventListener('change',refresh)
         }
-      },[mode,dark,home,small,onLayout,tide,state])
-      return el('canvas',{ref:surface, width:small?168:184,height:small?102:166,
+      },[mode,dark,home,small,onLayout,tide,state,large,phase])
+      return el('canvas',{ref:surface, width:large?500:small?168:184,height:large?232:small?102:166,
         className:home?'abyss-sea':small?'abyss-spirit':'abyss-chibi',
         role:illustrated?'img':undefined,'aria-hidden':!illustrated,'aria-label':illustrated?description:undefined})
+    }
+
+    function drawWake(c,age,large) {
+      const u=age/1.12
+      c.save()
+      c.translate(large?257:84,large?179:77)
+      if(!large)c.scale(.4,.4)
+      c.globalAlpha=(1-u)**1.45
+      c.lineWidth=3
+      c.strokeStyle='#73eaff'
+      c.fillStyle='#dbfbff'
+      c.beginPath()
+      c.ellipse(0,0,208*Math.sqrt(u),32*Math.sqrt(u),0,0,Math.PI*2)
+      c.stroke()
+      for(let i=0;i<16;i++){
+        const x=Math.sin(47*i)*(68+159*u), y=-(58+i%6*21)*Math.sin(Math.PI*u)
+        c.beginPath();c.arc(x,y,1.8+i%3,0,Math.PI*2);c.fill()
+      }
+      c.restore()
     }
 
     const glyphProps = { viewBox:'0 0 48 48', 'aria-hidden':true, strokeLinecap:'round', strokeLinejoin:'round' }
@@ -1016,7 +1077,7 @@ window.__ModuleLoader__.load({
         el('button',{type:'button','aria-label':t('close')},'×'))
     }
 
-    function WhaleButton({t,state,tide,pose}) {
+    function WhaleButton({t,state,tide,pose,large=false,petRef}) {
       const [reply,setReply]=useState(false)
       useEffect(()=>{
         if(!reply)return
@@ -1025,15 +1086,30 @@ window.__ModuleLoader__.load({
       },[reply])
       function greet(event){
         if(reduced())return setReply(true)
-        if(state)state.greet=state.time
+        if(state)state.greet=secondsNow()
         // Pointer presses already ripple at the contact point. Keyboard clicks use the whale's center.
         else if(!event.detail && tide.pose)splash(tide,tide.pose.wx,tide.pose.wy)
       }
-      return el('button',{type:'button',className:pose?'abyss-hit':'abyss-pet',
-        'aria-label':t('summon'),title:t('summon'),onClick:greet,
+      return el('button',{ref:petRef,type:'button',className:pose?'abyss-hit':large?'abyss-report':'abyss-pet',
+        'aria-label':large?t('report')+' · '+t('play'):t('summon'),title:t('summon'),onClick:greet,
         style:pose && {left:pose.ax-1.1*pose.height,top:pose.ay+.21*pose.height,width:pose.span*1.05,height:pose.height*.47}},
-        state&&el(Artwork,{mode:'spirit',state}),
+        large&&el('svg',{className:'abyss-sound',viewBox:'0 0 500 100',preserveAspectRatio:'none','aria-hidden':true},
+          [0,1,2,3,4,5,6].map(i=>el('path',{key:i,style:{animationDelay:(-.65*i)+'s'},
+            d:'M-20 '+(78+i*4)+' Q110 '+(45-i*5)+' 220 '+(72+i*2)+' T540 '+(46+i*5)}))),
+        large&&el('span',{className:'abyss-caption'},el('strong',null,t('report')),el('span',null,t('play'),' ↗')),
+        state&&el(Artwork,{mode:'spirit',state,large}),
         el('span',{role:'status',className:'abyss-reply'},reply?t('hello'):''))
+    }
+
+    function isLastSuccess(snapshot,turn) {
+      return turn!==undefined && snapshot.timeline.turnOrder.at(-1)===turn &&
+        snapshot.timeline.turns.get(turn)?.end?.data.reason.kind==='completed'
+    }
+
+    function TurnWhale(p) {
+      const tide=React.useContext(Tide)
+      const latest=p.useChat(s=>isLastSuccess(s,p.turn.turn))
+      return latest && tide ? el(WhaleButton,{key:p.seq,t:p.t,state:tide.crew,large:true}) : null
     }
 
     function Scene({tide,t,dark}) {
@@ -1063,7 +1139,7 @@ window.__ModuleLoader__.load({
 
     function Sea({hero,children,useTheme,t}) {
       const tide=React.useMemo(()=>({
-        title:React.createRef(),time:0,notice:-30,pen:-30,splash:-30,notes:0,trail:[],rings:[],
+        title:React.createRef(),time:0,notice:-30,pen:-30,splash:-30,notes:0,trail:[],rings:[],crew:makeCrew(),
       }),[])
       const dark=useTheme(s=>s.active.colorScheme==='dark')
       function aim(e){
@@ -1097,23 +1173,9 @@ window.__ModuleLoader__.load({
         onFocusCapture:()=>tide.entry?.line?.style.setProperty('--focused','1'),
         onBlurCapture:()=>tide.entry?.line?.style.setProperty('--focused','0')},
         el('style',null,sceneStyles),
-        hero ? el(Scene,{tide,dark,t}) : el(Flight), children))
-    }
-
-    function Badge({mode,t,attention=false}) {
-      const tide=React.useContext(Tide)
-      const state=React.useMemo(()=>({mode,time:0,greet:-30}),[mode])
-      const [show,setShow]=useState(false)
-      const label=t(mode), companion=t('companion')+' · '+label
-      const ref=React.useCallback(node=>{if(tide&&!attention)tide.badge=node},[tide,attention])
-      return el('span',{ref,className:'abyss-status','data-phase':mode,'data-alert':attention,
-        'aria-label':companion,role:'group'},
-        el('button',{type:'button','aria-label':t('smallPortrait'),title:t('smallPortrait'),
-          className:'abyss-buddy','aria-haspopup':'dialog',onPointerEnter:()=>{state.greet=state.time},
-          onClick:()=>setShow(true)},el(Artwork,{mode,state})),
-        !attention&&el(WhaleButton,{t,state}),
-        el('span',{className:'abyss-label',role:'status'},label),
-        show&&el(Gallery,{t,small:true,close:()=>setShow(false)}))
+        hero ? el(Scene,{tide,dark,t}) : el(React.Fragment,null,
+          el('div',{className:'abyss-depth','aria-hidden':true,ref:node=>{tide.depth=node}},el('i'),el('i'),el('i')),
+          el(Flight)), children))
     }
 
     function latestReason({ timeline }) {
@@ -1138,22 +1200,82 @@ window.__ModuleLoader__.load({
       return p.useSessionStatus(status => status.get(p.sessionId)?.pendingInteraction?.kind)
     }
 
-    function Dock(p) {
+    // The header sits outside hero.frame. Share visibility only for this mounted Session.
+    const visibleDocks=new Map(), listeners=new Set()
+    function subscribeDocks(listener) {
+      listeners.add(listener)
+      return ()=>listeners.delete(listener)
+    }
+
+    function publishDock(node,id,visible) {
+      if(visibleDocks.has(node)===visible)return
+      if(visible)visibleDocks.set(node,id)
+      else visibleDocks.delete(node)
+      for(const notify of listeners)notify()
+    }
+
+    function useDockSeat(ref,id,tide) {
+      useLayoutEffect(()=>{
+        const node=ref.current
+        if(!node)return
+        let inView=true
+        function sync() {
+          const visible=inView && node.offsetWidth>0 && node.offsetHeight>0 &&
+            node.checkVisibility?.({visibilityProperty:true})!==false
+          publishDock(node,id,visible)
+          const width=tide?.entry?.line?.offsetWidth
+          node.dataset.size=width && width<480?'mini':width && width<640?'small':'wide'
+        }
+        const resize=new ResizeObserver(sync)
+        const view=new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;sync()})
+        resize.observe(node)
+        if(tide?.entry?.line)resize.observe(tide.entry.line)
+        view.observe(node)
+        sync()
+        return ()=>{resize.disconnect();view.disconnect();publishDock(node,id,false)}
+      },[id,ref,tide])
+    }
+
+    const noCompaction={subscribe:()=>()=>{},getSnapshot:()=>[]}
+    function Companion(p) {
+      const {t,sessionId,header}=p
+      const tide=React.useContext(Tide)
+      const state=React.useMemo(()=>tide?.crew??makeCrew(),[tide,sessionId])
+      const [show,setShow]=useState(false)
+      const ref=useRef(null)
+      useDockSeat(ref,sessionId,tide)
+
       const pending = usePending(p)
       const running = p.useSession(s => s.running)
       const input = p.useInput(s => s.phase)
       const reason = p.useChat(latestReason)
+      const turn=p.useChat(s=>s.timeline.turnOrder.at(-1))
+      const compaction=p.useChat(s=>turn===undefined?noCompaction:s.nodes.turnDataSource(turn,'compaction'))
+      const compact=React.useSyncExternalStore(compaction.subscribe,
+        ()=>compaction.getSnapshot().some(item=>item.kind==='compaction-progress'&&item.status==='running'))
       const promptError = p.useSession(s => Boolean(s.promptError))
       const mode = phaseFor(pending, running, input, reason, promptError)
-      return el(Badge, { mode, t: p.t })
+      useLayoutEffect(()=>{
+        updateCrew(state,sessionId,turn,mode,compact,secondsNow())
+        if(tide?.depth)tide.depth.dataset.phase=mode
+      },[state,sessionId,turn,mode,compact,tide])
+      const petRef=React.useCallback(node=>{if(tide)tide.pet=node},[tide])
+      const greet=()=>{if(!reduced())state.greet=secondsNow()}
+      const label=t(compact&&mode==='running'?'compact':mode)
+      return el('span',{ref:header?undefined:ref,className:'abyss-status','data-phase':mode,'data-header':!!header,
+        'aria-label':t('companion')+' · '+label,role:'group'},
+        el('button',{type:'button','aria-label':t('smallPortrait'),title:t('smallPortrait'),
+          className:'abyss-buddy','aria-haspopup':'dialog',onPointerEnter:greet,onFocus:greet,
+          onClick:()=>setShow(true)},el(Artwork,{mode:'portrait',phase:mode,state})),
+        el(WhaleButton,{t,state,petRef}),
+        el('span',{className:'abyss-label',role:'status'},label),
+        show&&el(Gallery,{t,small:true,close:()=>setShow(false)}))
     }
 
-    // Approval / question cards can temporarily replace the whole composer dock.
     function Attention(p) {
-      const pending = usePending(p)
-      if (!pending) return null
-      const mode = phaseFor(pending)
-      return mode === 'idle' ? null : el(Badge, { mode, t: p.t, attention: true })
+      const dock=React.useSyncExternalStore(subscribeDocks,()=>Array.from(visibleDocks.values()).includes(p.sessionId))
+      const blank=p.useSession(s=>s.blank&&!s.running)
+      return blank||dock?null:el(Companion,{...p,header:true})
     }
 
     function NewSession({wide,children}) {
@@ -1173,6 +1295,71 @@ window.__ModuleLoader__.load({
         el('span',{className:'abyss-lens','aria-hidden':true}, el('i',{ref:wave})),children)
     }
 
+    // The shell supplies one input-transparent layer across all columns. Never measure,
+    // classify by class name, or change a host control. Use the pointer's own viewport point.
+    function actionOnPath(path) {
+      for(const node of path){
+        if(node.localName==='button' || ['button','tab','menuitem','option','switch','treeitem','menuitemradio','menuitemcheckbox'].includes(node.role))
+          return node.disabled||node.ariaDisabled==='true'?null:node
+      }
+      return null
+    }
+
+    function SurfaceLight() {
+      const lights=useRef(null)
+      const [hidden,setHidden]=useState(document.hidden)
+      useEffect(()=>{
+        const layer=lights.current
+        const media=matchMedia(reduceQuery)
+        let last, next=0
+        function flash(e) {
+          if(document.hidden||media.matches||!e.isPrimary)return
+          const hover=e.type==='pointerover'
+          if(hover?e.pointerType==='touch'||e.buttons:e.button!==0)return
+          const control=actionOnPath(e.composedPath())
+          if(!control){last=undefined;return}
+          if(hover && last?.deref()===control)return
+          last=new WeakRef(control)
+          const mark=layer.children[hover?0:1+(next++%3)]
+          for(const a of mark.getAnimations())a.cancel()
+          mark.style.left=e.clientX+'px'
+          mark.style.top=e.clientY+'px'
+          mark.animate(hover?[
+            {opacity:0,transform:'translate(-62%,-50%) scale(.2,.65)'},
+            {opacity:.87,offset:.28},
+            {opacity:0,transform:'translate(-40%,-50%) scale(1.06,1)'}
+          ]:[
+            {opacity:.96,transform:'translate(-50%,-50%) scale(.12)'},
+            {opacity:.72,offset:.25},
+            {opacity:0,transform:'translate(-50%,-50%) scale(1)'}
+          ],{duration:hover?510:620,easing:'cubic-bezier(.16,.75,.28,1)'})
+        }
+        function clear() {
+          last=undefined
+          for(const a of layer.getAnimations({subtree:true}))a.cancel()
+        }
+        function visibility(){setHidden(document.hidden);clear()}
+        const options={capture:true,passive:true}
+        window.addEventListener('pointerover',flash,options)
+        window.addEventListener('pointerdown',flash,options)
+        window.addEventListener('blur',clear)
+        document.addEventListener('visibilitychange',visibility)
+        media.addEventListener('change',clear)
+        return ()=>{
+          window.removeEventListener('pointerover',flash,true)
+          window.removeEventListener('pointerdown',flash,true)
+          window.removeEventListener('blur',clear)
+          document.removeEventListener('visibilitychange',visibility)
+          media.removeEventListener('change',clear)
+          clear()
+        }
+      },[])
+      return el(React.Fragment,null,
+        el('style',null,hidden?surfaceStyles+pausedStyles:surfaceStyles),
+        el('div',{ref:lights,className:'abyss-spray','aria-hidden':true,style:{pointerEvents:'none'}},
+          el('i'),el('b'),el('b'),el('b')))
+    }
+
     function RowBeam({sessionId,useSessions}) {
       const active=useSessions(list=>(list.byId[sessionId]?.retainedBy?.mainView??0)>0)
       return active?el('span',{'aria-hidden':true,className:'abyss-beam'}):null
@@ -1184,6 +1371,28 @@ window.__ModuleLoader__.load({
           strokeLinecap:'round'},[4,8,12].map(y=>el('path',{key:y,d:'M1 '+y+'q3 -3 6 0t6 0 6 0'}))))
     }
 
+    const surfaceStyles = `
+      .abyss-spray {
+        --foam:var(--dsw-alias-state-business-primary);
+        --rim:color-mix(in srgb,var(--foam) 36%,transparent);
+        --haze:color-mix(in srgb,var(--foam) 13%,transparent);
+      }
+      .abyss-spray {position:fixed;inset:0;z-index:1;overflow:clip;pointer-events:none!important;contain:strict}
+      .abyss-spray>* {position:absolute;pointer-events:none;opacity:0;color:var(--foam);box-sizing:border-box}
+      .abyss-spray i {width:80px;height:28px;border-radius:50%;
+        background:radial-gradient(ellipse at 50% 52%,var(--rim),transparent 68%)}
+      .abyss-spray i::before {content:'';position:absolute;inset:68% 6% auto;height:1.5px;
+        background:linear-gradient(90deg,transparent,currentColor,transparent);filter:drop-shadow(0 0 4px currentColor)}
+      .abyss-spray b {width:76px;height:76px;border-radius:50%;border:1.5px solid currentColor;
+        box-shadow:0 0 9px var(--rim),inset 0 0 13px var(--rim);background:radial-gradient(transparent 36%,var(--haze))}
+      .abyss-spray b::before {content:'';position:absolute;inset:9px;border-radius:50%;border:1px solid var(--rim)}
+      .abyss-spray b::after {content:'';position:absolute;left:49%;top:49%;width:3px;height:3px;border-radius:50%;
+        box-shadow:34px 24px,11px -40px,-32px 32px,45px -15px,-25px -32px,-40px 2px,3px 47px,28px -41px}
+    `
+    const pausedStyles = `
+      .abyss-depth,.abyss-depth::before,.abyss-depth i,.abyss-sound path,.abyss-status::after,
+      .abyss-mark path,.abyss-input:after,.abyss-lens:before,.abyss-beam:after {animation-play-state:paused!important}
+    `
     const actionStyles = `
       .abyss-action,.abyss-beam,.abyss-mark,.abyss-quick,.abyss-status,.abyss-hit,.abyss-input {
         --foam:var(--dsw-alias-state-business-primary);
@@ -1223,6 +1432,11 @@ window.__ModuleLoader__.load({
         width:180%;aspect-ratio:1;border-radius:50%;border:2px solid var(--foam);background:var(--rim)}
       .abyss-beam {display:inline-block;pointer-events:none;width:3px;height:18px;border-radius:3px;
         background:var(--foam);box-shadow:0 0 8px var(--foam);animation:abyss-lift .36s cubic-bezier(.16,1.7,.3,1)}
+      .abyss-beam {position:relative;height:21px;background:linear-gradient(var(--rim),var(--foam) 40%,var(--foam) 68%,var(--rim))}
+      .abyss-beam:after {content:'';position:absolute;left:-1px;top:0;width:5px;height:5px;border-radius:50%;
+        box-shadow:0 0 5px var(--foam),0 0 9px var(--foam);background:var(--dsw-alias-label-primary);
+        animation:abyss-ray 2.7s ease-in-out infinite}
+      @keyframes abyss-ray {0%,100%{opacity:.16}45%{opacity:1}80%,100%{transform:translateY(16px);opacity:0}}
       .abyss-mark {display:inline-flex;min-width:0;flex-shrink:100;overflow:hidden;align-items:center;gap:3px;color:var(--foam);margin-inline-end:5px}
       .abyss-mark path {animation:abyss-waves 2.7s ease-in-out infinite}
       .abyss-mark path:nth-child(2) {animation-delay:-.45s}
@@ -1233,17 +1447,56 @@ window.__ModuleLoader__.load({
       @keyframes abyss-tide {to {background-position:0 50%,0 50%}}
       @keyframes abyss-lift {from {opacity:0;scale:.6;translate:0 5px}}
       @media(prefers-reduced-motion:reduce){
-        .abyss-action,.abyss-lens::before,.abyss-lens::after,.abyss-beam,.abyss-mark path {
+        .abyss-action,.abyss-lens::before,.abyss-lens::after,.abyss-beam,.abyss-beam:after,.abyss-mark path {
           animation:none!important;transition:none!important;scale:1!important}
       }
 
     `
     const sceneStyles = `
-      .abyss-action,.abyss-beam,.abyss-mark,.abyss-quick,.abyss-status,.abyss-hit,.abyss-input {
+      .abyss-report,.abyss-depth,.abyss-action,.abyss-beam,.abyss-mark,.abyss-quick,.abyss-status,.abyss-hit,.abyss-input {
         --foam:var(--dsw-alias-state-business-primary);
         --rim:color-mix(in srgb,var(--foam) 36%,transparent);
         --haze:color-mix(in srgb,var(--foam) 13%,transparent);
       }
+      .abyss-depth {position:absolute;inset:0;overflow:clip;pointer-events:none!important;contain:strict;
+        background:radial-gradient(ellipse 74% 32% at 43% -14%,var(--rim),transparent),
+          radial-gradient(ellipse 32% 64% at -20% 78%,var(--haze),transparent),
+          radial-gradient(ellipse 33% 55% at 118% 36%,var(--haze),transparent)}
+      .abyss-depth:before {content:'';position:absolute;inset:-30px -10% auto;height:min(32%,270px);
+        background:linear-gradient(106deg,transparent 22%,var(--haze) 26%,transparent 29%,var(--haze) 34%,
+          transparent 35%,transparent 48%,var(--haze) 51%,transparent 56%,var(--haze) 59%,transparent 65%);
+        mask-image:linear-gradient(black,transparent);animation:abyss-light 14s ease-in-out alternate infinite}
+      .abyss-depth i {position:absolute;inset:0;opacity:0;animation:abyss-up 14s linear infinite;
+        background:radial-gradient(circle at 3% 30%,var(--foam) 1px,transparent 1.8px),
+          radial-gradient(circle at 9% 60%,var(--foam) 1px,transparent 2px),
+          radial-gradient(circle at 96% 74%,var(--foam) 1px,transparent 1.7px),
+          radial-gradient(circle at 91% 50%,var(--foam) 1.2px,transparent 2px)}
+      .abyss-depth i:nth-child(2) {animation-delay:-4.6s;inset:-15% 2%}
+      .abyss-depth i:nth-child(3) {animation-delay:-9.3s;inset:0 -1.5%}
+      .abyss-depth[data-phase=running]:before {animation-duration:4s}
+      @keyframes abyss-up {0%{transform:translateY(28%)}33%,62%{opacity:.46}100%{transform:translate(1%,-36%)}}
+      @keyframes abyss-light {from{opacity:.48;transform:translateX(-3%) skew(-4deg)}to{opacity:.97;transform:translateX(4%) skew(6deg)}}
+      .abyss-report {position:relative;display:flex;isolation:isolate;align-items:center;justify-content:space-between;
+        overflow:hidden;cursor:pointer;appearance:none;text-align:left;width:100%;height:105px;gap:4px;box-sizing:border-box;
+        padding:0 clamp(8px,4%,32px);border-radius:18px;border:1px solid var(--rim);outline-offset:3px;
+        color:var(--dsw-alias-label-primary);font:inherit;
+        background:radial-gradient(ellipse 37% 124% at 76% 0%,var(--rim),transparent 93%),
+          linear-gradient(115deg,var(--dsw-alias-bg-layer-2),var(--haze)),var(--dsw-alias-bg-layer-1);
+        box-shadow:inset 0 1px var(--haze);transition:box-shadow .32s,border-color .32s,scale .24s}
+      .abyss-report:is(:hover,:focus-visible){box-shadow:0 4px 22px var(--haze),inset 0 1px var(--rim);border-color:var(--foam)}
+      .abyss-report:focus-visible{outline:2px solid var(--foam)}
+      .abyss-report:active {scale:.988}
+      .abyss-report .abyss-spirit {width:min(53%,238px);height:auto;max-height:106px;object-fit:contain;
+        filter:drop-shadow(0 0 11px var(--rim));transition:transform .42s cubic-bezier(.14,1.5,.36,1)}
+      .abyss-report:is(:hover,:focus-visible) .abyss-spirit {transform:translate(-4px,-2px) rotate(-4deg) scale(1.055)}
+      .abyss-sound {position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;fill:none;
+        stroke:var(--foam);stroke-width:.65;mask-image:linear-gradient(90deg,transparent,var(--foam) 56%)}
+      .abyss-sound path {animation:abyss-swell 4.5s infinite alternate ease-in-out;opacity:.35}
+      @keyframes abyss-swell {0%{transform:translateY(9px);opacity:.22}to{transform:translateY(-17px);opacity:.6}}
+      .abyss-caption {display:grid;gap:6px;line-height:1.35;min-width:0}
+      .abyss-caption strong {font-weight:600;font-size:15px}
+      .abyss-caption span {color:var(--foam);font-size:12px}
+      .abyss-report .abyss-reply {right:10%;bottom:8px}
       .abyss-sea,.abyss-flight,.abyss-hotspots {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
       .abyss-sea {z-index:-1;animation:abyss-reveal .6s ease-out}
       .abyss-flight {z-index:12}
@@ -1302,11 +1555,15 @@ window.__ModuleLoader__.load({
         background:radial-gradient(ellipse 171px 4px at var(--ax,50%) 50%,var(--foam),transparent),linear-gradient(90deg,transparent,var(--rim),transparent);
         filter:drop-shadow(0 0 5px var(--rim));
       }
+      .abyss-input:before {content:'';position:absolute;inset:-1px 0 auto;height:30px;pointer-events:none;
+        opacity:max(var(--focused,0),var(--hot,0));transition:opacity .32s;
+        background:radial-gradient(ellipse 220px 35px at var(--ax,50%) 0%,var(--haze),transparent)}
       .abyss-input:after {content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 34%,var(--foam) 52%,transparent 68%) 130% 0/260% 100%;opacity:0}
       .abyss-input[data-state=busy] {opacity:.92}
       .abyss-input[data-state=busy]:after {opacity:1;animation:abyss-stream 1.65s linear infinite}
       .abyss-input[data-state=waiting] {opacity:1;--foam:var(--dsw-alias-label-primary)}
       .abyss-input[data-state=draft]{box-shadow:0 3px 13px var(--haze)}
+      .abyss-input[data-state=draft]:after{opacity:.75;animation:abyss-stream 3.4s ease-in-out infinite}
       .abyss-status {
         position:relative;display:inline-flex;align-items:center;gap:1px;min-width:0;max-width:190px;
         border-radius:20px;padding:0 10px 0 2px;height:36px;font:500 12px/18px system-ui;
@@ -1327,12 +1584,21 @@ window.__ModuleLoader__.load({
       .abyss-status[data-phase=done]{--foam:var(--dsw-alias-state-success-primary,var(--dsw-alias-state-business-primary))}
       .abyss-status[data-phase=running]:after {content:'';position:absolute;bottom:0;left:10%;width:80%;height:1.5px;
         background:linear-gradient(90deg,transparent 32%,var(--foam),transparent 69%) 130% 0/260% 100%;animation:abyss-stream 1.5s infinite linear}
-      .abyss-status[data-alert=true] {height:27px;max-width:126px}
+      .abyss-status[data-size=wide] {height:41px;border-radius:26px;padding-right:14px}
+      .abyss-status[data-size=wide] .abyss-buddy {width:57px;height:41px}
+      .abyss-status[data-size=wide] .abyss-chibi {width:59px;height:53px;max-width:none}
+      .abyss-status[data-size=wide] .abyss-pet {width:55px;height:37px}
+      .abyss-status[data-size=wide] .abyss-spirit {width:60px;height:37px;max-width:none}
+      .abyss-status:is([data-header=true],[data-size=mini]) {height:30px;gap:0;max-width:142px;padding-right:8px}
+      .abyss-status:is([data-header=true],[data-size=mini]) :is(.abyss-buddy,.abyss-pet){width:36px;height:30px}
+      .abyss-status:is([data-header=true],[data-size=mini]) :is(.abyss-chibi,.abyss-spirit){width:38px;height:auto}
+      .abyss-status[data-size=mini] .abyss-label {display:none}
+      @container (max-width:520px) {.abyss-status[data-header=true] .abyss-label{display:none}}
+      .abyss-status[data-header=true] .abyss-reply {top:6px;bottom:auto;right:100%;z-index:1}
       .abyss-reply {pointer-events:none;position:absolute;white-space:nowrap}
       .abyss-reply:not(:empty) {padding:5px 9px;border-radius:10px;color:var(--dsw-alias-label-primary);
         border:1px solid var(--foam);background:var(--dsw-alias-bg-overlay);font:500 12px/1.4 system-ui}
       .abyss-pet .abyss-reply {bottom:100%}
-      .abyss-status[data-alert=true] .abyss-chibi {width:34px;height:31px}
       .abyss-gallery {position:fixed;inset:0;margin:auto;padding:0;width:min(76vw,59vh,600px);max-width:90vw;
         overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:24px;box-shadow:0 20px 80px var(--dsw-alias-bg-base)}
       .abyss-gallery::backdrop {background:color-mix(in srgb,var(--dsw-alias-bg-base) 70%,transparent);backdrop-filter:blur(6px)}
@@ -1349,6 +1615,8 @@ window.__ModuleLoader__.load({
         .abyss-tool {width:43px}
       }
       @media(prefers-reduced-motion:reduce) {
+        .abyss-depth,.abyss-depth:before,.abyss-depth i,.abyss-sound path,.abyss-report,.abyss-report .abyss-spirit,
+        .abyss-input:before {animation:none!important;transition:none!important;transform:none!important;scale:1!important}
         .abyss-sea,.abyss-quick,.abyss-quick:before,.abyss-app,.abyss-icon-box,.abyss-input,.abyss-input:after,.abyss-status,
         .abyss-status:after,.abyss-status button,.abyss-tip {animation:none!important;transition:none!important;transform:none!important;rotate:none!important}
       }
@@ -1370,6 +1638,11 @@ window.__ModuleLoader__.load({
       '--dsw-alias-interactive-bg-hover': pair('#1389bc16', '#54caff1d'),
       '--dsw-alias-interactive-bg-active': pair('#1389bc28', '#54caff2e'),
       '--dsw-alias-state-business-primary': pair('#066b99', '#66e6ff'),
+      '--dsw-alias-button-info-fill': pair('#09679a', '#08699c'),
+      '--dsw-alias-button-info-hover': pair('#065783', '#06769e'),
+      '--dsw-alias-button-floating-hover': pair('#cfebfa', '#193e5c'),
+      '--dsw-alias-button-ghost-active-hover': pair('#bde8fc', '#1e4866'),
+      '--dsw-alias-interactive-bg-hover-accent': pair('#126da72c', '#64dfff40'),
       '--dsw-alias-button-primary-fill': pair('#075a99', '#76e7fb'),
       '--dsw-alias-button-primary-hover': pair('#044779', '#a1f3ff'),
       '--dsw-specific-input-major': pair('#fcfeff', '#0d223b'),
@@ -1384,6 +1657,7 @@ window.__ModuleLoader__.load({
 
     const messages = {
       zh: {
+        report:'本轮已完成', play:'与鲸灵互动', compact:'压缩中',
         tasks: '快捷任务', hint: '插入草稿，确认后发送', browse: '浏览网页', reviewCode: '检查代码', test: '运行测试', organize: '整理项目', design: '设计主题',
         browsePrompt: '请浏览以下网页，提炼关键内容并标明来源。网址为 ',
         reviewCodePrompt: '请审查当前项目的代码改动，按严重程度列出问题和复现方法。',
@@ -1394,6 +1668,7 @@ window.__ModuleLoader__.load({
         summon: '逗一逗鲸灵', hello: '鲸灵向你问好', portrait: '查看鲸鱼女仆立绘', smallPortrait: '查看 Q 版鲸鱼女仆立绘', close: '关闭立绘',
         companion: '鲸鱼女仆', scene: '深海脉冲，鲸灵游在鲸鱼女仆身旁', idle: '待命', running: '运行中', approval: '待审批', question: '等你回答', review: '待审计划', done: '已完成', stopped: '已中断', error: '出错了' },
       en: {
+        report:'Turn complete', play:'Play with the whale', compact:'Compacting',
         tasks: 'Quick tasks', hint: 'Insert into your draft for review', browse: 'Browse a page', reviewCode: 'Review code', test: 'Run tests', organize: 'Organize project', design: 'Design a theme',
         browsePrompt: 'Please summarize this page and cite the sources. URL ',
         reviewCodePrompt: 'Review the current code changes. List issues by severity and give reproduction steps.',
@@ -1414,13 +1689,15 @@ window.__ModuleLoader__.load({
         function add(name, id, component, order = 5) {
           ctx.slots.inject(name, () => ctx.slots.register({ name, id, order, locale: 'abyss' }, component))
         }
+        add('shell.overlay', 'abyss-surface', SurfaceLight)
         add('conversation.hero.frame', 'abyss-ocean', Sea)
         add('conversation.hero.headline', 'abyss-title', HeroTitle)
         add('sidebar.session.action', 'abyss-new', NewSession)
         add('sidebar.session.row.leading', 'abyss-beam', RowBeam, -10)
         add('conversation.hero.workspace.mark', 'abyss-watermark', WorkspaceMark)
         add('conversation.input.overlay', 'abyss-rim', InputLight)
-        add('conversation.composer.dock', 'abyss-companion', Dock, -1)
+        add('conversation.composer.dock', 'abyss-companion', Companion, -1)
+        add('conversation.chat.turnTail', 'abyss-turn-whale', TurnWhale)
         add('conversation.session.header.utilities', 'abyss-attention', Attention)
       },
     }

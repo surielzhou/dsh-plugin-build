@@ -11,7 +11,7 @@ const code = read('client.js').toString()
 
 test('bundle identity, entry points and both detail pages', () => {
   assert.equal(manifest.name, '@local/dsh-abyss')
-  assert.equal(manifest.version, '0.2.0')
+  assert.equal(manifest.version, '0.3.0')
   assert.equal(manifest.engines.dsh, '0.4.0-rc.2')
   assert.ok(read(manifest.dsh.bundle.patch).toString().includes("name: '" + manifest.name + "'"))
   for (const key of ['.', './client', './icon']) assert.ok(read(manifest.exports[key]).length)
@@ -39,7 +39,9 @@ test('zero tool, network and profile writes; only host React and slot contributi
   assert.equal(manifest.dependencies, undefined)
   assert.equal(manifest.scripts, undefined)
   assert.match(read('index.js').toString(), /export function apply\(\) \{\}\s*$/)
-  assert.equal(code.match(/add\('(?:conversation|sidebar)\./g).length, 8)
+  const slots = [...code.matchAll(/add\('((?:conversation|sidebar|shell)\.[^']+)'/g)].map(m=>m[1])
+  assert.equal(new Set(slots).size,10)
+  assert.ok(slots.includes('conversation.chat.turnTail') && slots.includes('shell.overlay'))
 })
 
 // Exercise the actual helpers in isolation. No simulated DSH or React environment.
@@ -142,9 +144,9 @@ test('motion layers are bounded, disposable and do not intercept native interact
   assert.match(code, /tide.rings.length >= 4/)
 })
 
-test('both whale controls share a visible localized reply without motion', () => {
+test('all three whale controls share a visible localized reply without motion', () => {
   const button = code.slice(code.indexOf('function WhaleButton('), code.indexOf('function Scene('))
-  assert.equal(code.match(/el\(WhaleButton,/g).length, 2)
+  assert.equal(code.match(/el\(WhaleButton,/g).length, 3)
   const handler = button.match(/function greet\(event\)\{[\s\S]*?\n      \}/)[0]
   for (const detail of [0, 1]) {
     let reply = false
@@ -152,8 +154,8 @@ test('both whale controls share a visible localized reply without motion', () =>
     greet({detail})
     assert.equal(reply, true)
   }
-  const state = {time:2, greet:-30}
-  runInNewContext('(' + handler + ')', { reduced: () => false, state })({ detail:1 })
+  const state = {greet:-30}
+  runInNewContext('(' + handler + ')', { reduced: () => false, secondsNow:()=>2, state })({ detail:1 })
   assert.equal(state.greet, 2)
   let point
   const tide = {pose:{wx:5, wy:9}}
@@ -164,4 +166,87 @@ test('both whale controls share a visible localized reply without motion', () =>
   assert.match(button, /role:'status'.*reply\?t\('hello'\)/)
   assert.match(button, /return \(\)=>clearTimeout\(id\)/)
   assert.equal(code.match(/hello: '[^']+'/g).length, 2)
+})
+
+test('the only eligible report is the newest successful turn', () => {
+  const show = selector('isLastSuccess')
+  const timeline = { turnOrder: [], turns: new Map() }
+  for(let i=1;i<=102;i++) {
+    timeline.turnOrder.push(i)
+    timeline.turns.set(i,{end:{data:{reason:{kind:'completed'}}}})
+  }
+  assert.deepEqual(timeline.turnOrder.filter(i=>show({timeline},i)),[102])
+  timeline.turnOrder.push(103)
+  assert.equal(show({timeline},102),false)
+  for(const kind of ['aborted','error','interrupted',undefined]){
+    timeline.turns.set(103,{end:{data:{reason:{kind}}}})
+    assert.equal(show({timeline},103),false)
+  }
+})
+
+test('a live finish cheers once, historical mounts and switches never cheer',()=>{
+  const makeCrew=selector('makeCrew')
+  const update=runInNewContext('('+code.match(/function updateCrew\([\s\S]*?\n    \}/)[0]+')',{makeCrew})
+  const actor=makeCrew()
+  update(actor,'a',101,'done',false,1)
+  assert.ok(actor.cheer<0)
+  update(actor,'a',102,'running',true,2)
+  update(actor,'a',102,'running',false,3)
+  assert.equal(actor.surface,3)
+  update(actor,'a',102,'approval',false,4)
+  update(actor,'a',102,'done',false,5)
+  assert.equal(actor.cheer,5)
+  update(actor,'a',102,'done',false,6)
+  assert.equal(actor.cheer,5)
+  update(actor,'a',102,'running',false,7)
+  update(actor,'a',102,'done',false,8)
+  assert.ok(actor.cheer<0)
+  update(actor,'a',103,'running',false,9)
+  update(actor,'b',103,'done',false,10)
+  assert.ok(actor.cheer<0)
+})
+
+test('header fallback follows the visible dock, including cleanup and sessions side by side',()=>{
+  const {publishDock,subscribeDocks,visibleDocks}=runInNewContext(code.slice(
+    code.indexOf('const visibleDocks='),code.indexOf('function useDockSeat(')
+  ) + '\n;({publishDock,subscribeDocks,visibleDocks})')
+  let changes=0
+  const stop=subscribeDocks(()=>changes++)
+  publishDock(1,'a',true)
+  publishDock(1,'a',true)
+  publishDock(2,'b',true)
+  publishDock(1,'a',false)
+  assert.deepEqual([...visibleDocks.values()],['b'])
+  assert.equal(changes,3)
+  stop()
+  publishDock(2,'b',false)
+  assert.equal(changes,3)
+  assert.equal(visibleDocks.size,0)
+})
+
+test('semantic button effects ignore editing, blank space and disabled controls',()=>{
+  const action=selector('actionOnPath')
+  for(const item of [{localName:'button'},{role:'tab'},{role:'treeitem'},{role:'menuitem'}]){
+    assert.equal(action([{localName:'path'},item]),item)
+    assert.equal(action([{...item,disabled:true}]),null)
+    assert.equal(action([{...item,ariaDisabled:'true'}]),null)
+  }
+  assert.equal(action([{role:'textbox'},{localName:'div'}]),null)
+  const surface=code.slice(code.indexOf('function SurfaceLight('),code.indexOf('function RowBeam('))
+  assert.doesNotMatch(surface,/preventDefault|stopPropagation|\.closest\(|innerText|\.value\b|getBoundingClientRect/)
+  assert.match(surface,/capture:true,passive:true/)
+  assert.match(surface,/document.hidden\|\|media.matches/)
+  for(const e of ['pointerover','pointerdown','blur','visibilitychange','change']){
+    assert.ok(surface.includes("removeEventListener('"+e+"'"))
+  }
+})
+
+test('send and hover fills meet 4.5:1 with the installed white on-color glyph',()=>{
+  const colors = [...code.matchAll(/'--dsw-alias-button-info-(?:fill|hover)': pair\('(#[0-9a-f]+)', '(#[0-9a-f]+)'\)/g)]
+  assert.equal(colors.length,2)
+  for(const [,light,dark] of colors)for(const hex of [light,dark]){
+    const [r,g,b]=hex.match(/\w\w/g).map(pair=>parseInt(pair,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+    const ratio=1.05/(r*.2126+g*.7152+b*.0722+.05)
+    assert.ok(ratio>=4.5,hex+' contrast '+ratio)
+  }
 })

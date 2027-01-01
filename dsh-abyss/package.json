@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-abyss",
-  "version": "0.2.0",
-  "description": "Abyss Pulse · Tidal Resonance / 深海脉冲 · 潮汐共鸣",
+  "version": "0.3.0",
+  "description": "Abyss Pulse · Ocean Companions / 深海脉冲 · 深海共生",
   "private": true,
   "type": "module",
   "engines": { "dsh": "0.4.0-rc.2" },
