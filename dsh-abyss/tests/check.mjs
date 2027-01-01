@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+
+const read = path => readFileSync(new URL('../' + path, import.meta.url))
+const json = path => JSON.parse(read(path))
+const manifest = json('package.json')
+const code = read('client.js').toString()
+
+test('bundle identity, entry points and both detail pages', () => {
+  assert.equal(manifest.name, '@local/dsh-abyss')
+  assert.equal(manifest.version, '0.1.0')
+  assert.equal(manifest.engines.dsh, '0.4.0-rc.2')
+  assert.ok(read(manifest.dsh.bundle.patch).toString().includes("name: '" + manifest.name + "'"))
+  for (const key of ['.', './client', './icon']) assert.ok(read(manifest.exports[key]).length)
+  assert.match(code, /id: '@local\/dsh-abyss'/)
+  for (const lang of ['zh', 'en']) {
+    const {title, description, detail} = json('locale/' + lang + '.json').meta
+    assert.ok(title && description)
+    assert.match(read(detail).toString(), /!\[.+?\]\(preview\.svg\)/)
+    assert.ok(read('docs/preview.svg').length)
+  }
+})
+
+test('DSH asset export resolves to the approved 1536 × 1024 WebP with its exact revision', () => {
+  const name = code.match(/plugins\/@local\/dsh-abyss\/assets\/(maid-\w+\.webp)/)[1]
+  const bytes = read(manifest.exports['./assets/*'].replace('*', name))
+  assert.equal(bytes.toString('ascii', 8, 12), 'WEBP')
+  assert.equal(bytes.readUInt16LE(26) & 0x3fff, 1536)
+  assert.equal(bytes.readUInt16LE(28) & 0x3fff, 1024)
+  assert.equal(name, 'maid-' + createHash('sha1').update(bytes).digest('hex').slice(0,12) + '.webp')
+})
+
+test('zero tool, network and profile writes; only host React and slot contributions', () => {
+  assert.deepEqual([...code.matchAll(/require\('([^']+)'\)/g)].map(m => m[1]), ['react'])
+  assert.doesNotMatch(code, /fetch\(|WebSocket|XMLHttpRequest|localStorage|sessionStorage|document\.(body|querySelector|createElement)|setTheme\(/)
+  assert.equal(manifest.dependencies, undefined)
+  assert.equal(manifest.scripts, undefined)
+  assert.match(read('index.js').toString(), /export function apply\(\) \{\}\s*$/)
+  assert.equal(code.match(/add\('(?:conversation|sidebar)\./g).length, 5)
+})
+
+// Exercise the two actual pure selectors in isolation. No simulated DSH or React environment.
+function selector(name) {
+  const start = code.indexOf('function ' + name + '(')
+  assert.ok(start >= 0)
+  const end = code.indexOf('\n    }', start)
+  return runInNewContext('(' + code.slice(start, end + 6) + ')')
+}
+const phaseFor = selector('phaseFor')
+const latestReason = selector('latestReason')
+
+test('pending interaction wins over running, sending and any old result', () => {
+  for (const [kind, expected] of [['approval','approval'], ['question','question'], ['plan-review','review']]) {
+    assert.equal(phaseFor(kind, true, 'sending', 'completed'), expected)
+  }
+  for (const phase of ['submitting','adjudicating','sending']) {
+    assert.equal(phaseFor(null, false, phase, 'completed'), 'running')
+  }
+  assert.equal(phaseFor(null, true, 'plain', 'completed'), 'running')
+})
+
+test('only the last recorded completed turn is success, including after session switch', () => {
+  const timeline = { turnOrder: [], turns: new Map() }
+  const state = () => phaseFor(undefined, false, 'plain', latestReason({timeline}))
+  assert.equal(state(), 'idle')
+  for (const [reason, expected] of [['completed','done'], ['aborted','stopped'], ['interrupted','stopped'], ['error','error'], ['unknown','idle']]) {
+    timeline.turnOrder.push(reason)
+    assert.equal(state(), 'idle')
+    timeline.turns.set(reason, { end: { data: { reason: { kind: reason } } } })
+    assert.equal(state(), expected)
+  }
+})

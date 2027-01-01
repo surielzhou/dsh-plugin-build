@@ -1,0 +1,2 @@
+# Locally supplied character artwork is bundled for Desktop only.
+/lib/assets/*.webp
