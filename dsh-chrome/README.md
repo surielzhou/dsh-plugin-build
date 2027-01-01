@@ -51,7 +51,7 @@
 
 单个输入框优先用 `type`。确认多个普通输入框属于同一表单后可用 `fill`，只传 `fields[].ref`，不传顶层 `ref`。原生下拉使用 `select`，带明确关联的 ARIA 组合框或列表使用 `choose`。无法确认控件类型或归属时先核对。仅在明确要求确认、且是无表单和候选项的独立文本或搜索输入框时使用 `pressEnter`。若操作部分完成或状态不明，先读取结果，避免重放。
 
-以下为 PR #42 的候选接口。先在本 Session 已认领的页中调用 `chrome_snapshot({"interactiveOnly":true})`。`[checked=false]`、`[checked]`、`[checked=mixed]` 和 `[checked=?]` 分别表示未选、已选、部分勾选和未知。缺少属性不能当成否定。页面有主区时，聚焦模式会折叠导航等区域，传 `within` 和容器 ref 可展开指定范围。
+先在本 Session 已认领的页中调用 `chrome_snapshot({"interactiveOnly":true})`。`[checked=false]`、`[checked]`、`[checked=mixed]` 和 `[checked=?]` 分别表示未选、已选、部分勾选和未知。缺少属性不能当成否定。页面有主区时，聚焦模式会折叠导航等区域，传 `within` 和容器 ref 可展开指定范围。
 
 | 目的 | `chrome_act` 参数示例 |
 | --- | --- |
@@ -168,7 +168,7 @@
 
 ## 安装 / 使用（macOS，本机）
 
-需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v21](evals/reports/baseline-v21.md)（`ce854ea`，58/58）。三次分页均续读至末页，无 `INVALID_TOOL_OUTPUT`。表单提示和新清单待真实 Agent 复测。
+需要 Chrome ≥ 125。DSH 版本范围为 `^0.3.0-rc.5 || ^0.4.0-rc.1`。[dsh 在 0.4.0-rc.1 上的复测](https://github.com/surielzhou/dsh-plugin-build/pull/42#issuecomment-8169591107) 通过插件加载、真实 Chrome 小红书 smoke 和 [baseline-v21](evals/reports/baseline-v21.md)（`ce854ea`，58/58）。三次分页均续读至末页，无 `INVALID_TOOL_OUTPUT`。当前分支的表单结果见[同版本复算](evals/experiments/form-v8/README.md)。
 
 1. **注册 native host**：
    ```bash
@@ -246,17 +246,18 @@ dsh-chrome/
 ├── docs/specs/                 # 可开工规格
 ├── docs/research/              # 6 份前期调研
 ├── docs/DETAIL.md              # 插件详情页内容
-└── .scratch/dsh-chrome-bridge/ # Wayfinder 地图与 9 张 decision tickets
+└── .scratch/                  # 浏览器桥、评测、操作架构的 Wayfinder 地图与决策记录
 ```
 
 ## 文档索引
 
 - [STATUS.md](STATUS.md) — 现在做到哪、下一步、阻塞、验证记录
 - [最终验收清单](docs/FINAL-ACCEPTANCE.md) — S1–S6 结果与已知限制
-- [Wayfinder 地图](.scratch/dsh-chrome-bridge/map.md)
+- [操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md) · [决策地图](.scratch/dsh-chrome-architecture/map.md) · [操作术语](GLOSSARY.md)。本轮先评审模块分工与动作规则，现有调用保持不变。
+- [浏览器桥地图](.scratch/dsh-chrome-bridge/map.md) · [评测地图](.scratch/dsh-chrome-evaluation/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)
-- [批量执行计划](docs/research/batch-execution-plan.md)和[专项评测](evals/FORM-BENCHMARK.md)。专项从实际会话核对任务文本、用量、终态与交替顺序。双勾选和混合操作已通过隔离 Chrome 验证，见[外部盲测复核](docs/research/chrome-interaction-review.md)。真实模型收益待测。
+- [批量执行计划](docs/research/batch-execution-plan.md)和[专项评测](evals/FORM-BENCHMARK.md)。专项从实际会话核对任务文本、用量、终态与交替顺序。双勾选和混合操作已通过隔离 Chrome 验证，见[外部盲测复核](docs/research/chrome-interaction-review.md)。[form-v8 真实 Agent 复算](evals/experiments/form-v8/README.md)中双勾选达到两轮门槛，通用 steps 在六场景全量 D 组未被采用。
 - [调研文档](docs/research/)
   - [codex-chrome.md](docs/research/codex-chrome.md)
   - [chrome-oss-landscape.md](docs/research/chrome-oss-landscape.md)

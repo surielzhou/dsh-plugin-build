@@ -1,23 +1,20 @@
 # dsh-chrome — Status
 
-- Last updated: 2026-12-31
+- Last updated: 2027-01-01
 - Stage: `Usable`
 - One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1–M3 与 S1–S6 最终验收通过，已可本机使用。
 - Iteration owner: Codex 负责分支修复，dsh 复测并给出结果，Gemini 独立评审。
-- Wayfinder maps: v1 [.scratch/dsh-chrome-bridge/map.md](.scratch/dsh-chrome-bridge/map.md) · 下一阶段 [.scratch/dsh-chrome-evaluation/map.md](.scratch/dsh-chrome-evaluation/map.md)
+- Wayfinder maps: [浏览器桥](.scratch/dsh-chrome-bridge/map.md) · [评测](.scratch/dsh-chrome-evaluation/map.md) · [操作架构](.scratch/dsh-chrome-architecture/map.md)
 
 ## Current
 
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 实现 #117–#125。聚焦大页首屏、同源跳转、局部替换、选区与批次选择。清单 v32、[form-v8](evals/FORM-BENCHMARK.md) 与旧批次分别核验。
-- `4014582` 的 candidate-v32 通过 63/63，烟测仍复现 #117。六场景通过 36/36，keyboard、async 开启批次仍多走决策轮次。混合操作 6/6。详见[验证记录](#verification)。
-- [外部盲评八项](evals/BLIND-BENCHMARK.md)已登记。#108–#113 及 #115 插件部分已在本分支实现，待同版本复测。#114 的跨工具授权和 #115 的审批卡由 DSH 负责。
-- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main（`8deb562`），合入后的插件目录与 `345eebd` 一致。
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 指向 main。[dsh 第三轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203) 在 `73fe786` 通过基线 63/63、表单 36/36，#105、#106 已关闭。全量双勾选 2/4/2 轮，未过每次两轮门槛。
-- `feat/dsh-chrome-form-benchmark` 已补动作后观察超时恢复、分组提示和 [#107](https://github.com/surielzhou/dsh-plugin-build/issues/107) 失败审计。待 dsh 复测 [#97](https://github.com/surielzhou/dsh-plugin-build/issues/97)、[#100](https://github.com/surielzhou/dsh-plugin-build/issues/100)、#107 及 Gemini 独立评审。
-- [批次候选](docs/research/batch-execution-plan.md)默认开放 `steps` 与双勾选 `targets`。已完成[盲测复核](docs/research/chrome-interaction-review.md)和隔离验证，[本轮交互专项](evals/FORM-BENCHMARK.md#通用交互专项)另查局部替换与延迟控件。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前评测代码为 `1d7f592`。本轮先评审[操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md)。保留九工具，单步与批次共用执行规则，常规计划只执行明确且能唯一核实的动作。尚未改动运行逻辑。
+- [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
 ## 历史进展
 
+- [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 已合入 main（`8deb562`），合入后的插件目录与 `345eebd` 一致。[PR #98 第三轮](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8206468203) 在 `73fe786` 通过基线 63/63、表单 36/36，#105、#106 已关闭。双勾选 2/4/2 轮，未过每次两轮门槛。
+- `4014582` 的 candidate-v32 通过 63/63，烟测仍复现 #117。六场景通过 36/36，keyboard、async 开启批次时多走决策轮次。混合操作 6/6。详见[验证记录](#verification)。
 - **Review wave 5 修复 + baseline-v5（2026-12-27，branch `fix/dsh-chrome-review-wave-5`，commit `c87efec`）**：14 条 open 全部处理（#37/#32/#38/#28/#18 runtime；#33/#34/#35/#20/#39/#23/#10 eval；#36/#40 docs）。新增行为回归：queue epoch 失效、wait.for 未授权断读、cleanup_leak 同批停止、terminal 判定、usage 缺失不计 0、report comparability/脱敏。11/11 `test/*.test.mjs` 通过；`--validate --caseset v3` 通过。**baseline-v5 53/53 pass、0 gaps、hard gates 0**：positive totalTokens 2,928,218、mean 162,678.78、geomean 149,701.79、case-equal E2E p50 7,703.5ms、p95 21,324ms、calls/success 5.83。caseset v3 sha `cfb41410…`；报告 [baseline-v5.md](evals/reports/baseline-v5.md)。
 - **Review wave 5 triage（2026-12-27，新分支 `fix/dsh-chrome-review-wave-5` 从 `main@4b282fa` 创建）**：reviewer 又提交 9 条新 issue **#32–#40** 并 reopen **#10/#18/#20/#23/#28**（当前 14 open）；全量阅读并写入 [evals/REVIEW-WAVE-5.md](evals/REVIEW-WAVE-5.md)。P0：**#37** chrome_download 目标 URL 未过 blocklist/授权；**#32** 断连后排队 chrome_act 仍在重连执行；**#33** 非零退出/缺 final 仍 pass；**#34** 缺 usage 被按 0 计；**#35** 断言实际内容泄露到可入库 reports；**#20** 模型/caseset 不同仍算 paired ratio。中/低：**#38/#28/#18** wait/scroll 跨 origin refs 与审计、**#39/#23** trace origin 提取/失效和 XHS 断言、**#10** cleanup_leak 同批继续、**#36/#40** 文档。随后已在同一分支完成修复并重建 baseline-v5（见下）；baseline-v4 保留历史。
 - **#28/#29/#27 后续推进（2026-12-27）**：#28 动态跨 origin 判断提取为 `lib/sites.js:postActionOriginDecision()`（授权集合 / site grant / allowAll / blocked），加 5 类单元断言；#29 新增 `lib/queue.js:runTabActionSlot()`，把 action、ref 无效化、metadata refresh 放进同一个 per-tab slot；`test/tab-queue.test.mjs` 用延迟 fake 证明两个完整 slot 不交错、第一调用 refresh 时第二 action 不会开始。`evals/MANUAL-ACCEPTANCE.md` 记录 #27 必须补的人工四选项/高风险审批矩阵（自动矩阵仍未做人工验收，明确标 unverified，不把 0 次自动交互当体验结论）。
@@ -35,6 +32,7 @@
 
 ## Done
 
+- [x] 复核五批 form-v8 原始记录，归档[同版结果](evals/experiments/form-v8/README.md)。完成[两项 Codex 对照调研](.scratch/dsh-chrome-architecture/map.md#decisions-so-far)，整理[术语](GLOSSARY.md)、现有动作、模块分工、失败与验收草案。未进行架构切换。
 - [x] #117、#118 保留大页标题与小分区，扩展自动观察的同源恢复。#119–#121 校正授权审计、A/B 运行定义、合法收缩路径与[指标说明](evals/METRICS.md)。
 - [x] #122–#125 增加 `replaceText` 和同批选区保护，拒绝选区后追加。优化单字段恢复与关联选项指引。新增独立动态场景、[组件对照](evals/INTERACTION-BENCHMARK.md)与场景级恢复计数。
 
@@ -147,8 +145,8 @@
 
 ## Next
 
-1. dsh 按[评测入口](evals/README.md)在同一干净候选核对实际插件、`REQUEST_CONTEXT`、组内工具指纹和归一化设置。先跑 smoke-v32，再跑 baseline-v33 与 [form-v8](evals/FORM-BENCHMARK.md) C/D 预跑、默认 36 次及 mixed、interaction、dynamic 各 6 次。Gemini 复核 #117–#125。
-2. dsh 对照[八项验收范围](evals/BLIND-BENCHMARK.md)在可复位环境逐单复测。DSH 核对诊断任务的越权防护及真实审批卡。Gemini 独立评审 #108–#115 及 #97、#100、#107。核实只读回退不会重复派发、分组提示不替代执行校验、审计能区分拒绝与写入失败，核对慢样本、每次双勾选轮数、目标替换及部分执行后的回执。
+1. 先评审[一次观察能支持哪些后续动作](.scratch/dsh-chrome-architecture/issues/03-observation.md)。分别核对用户明示、当前页面证据、仅有名称和多个匹配的场景。再依次确认计划执行、结果和审计、兼容与评测。
+2. 规格确认后，Codex 按[切换顺序](.scratch/dsh-chrome-architecture/architecture.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](.scratch/dsh-chrome-architecture/architecture.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -158,13 +156,19 @@
 
 ## Blockers / Decisions needed
 
-- [票 10](.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md) 仍开放。旧版双勾选通过不代表新版本也通过。单列键盘、异步选项、单字段拒绝、局部编辑与依赖目标的错误、轮次和耗时。
-- #114 和 #115 缺真实 DSH 授权与展示证据。局部交互只覆盖可核实的普通文本，无法绑定完整模型的虚拟文档不做破坏性替换。新清单和工具定义需要单独建立基线，缺当前候选真实 Agent 结果。每批校验加载版本和运行器，已启动的基线不能中途换提交。人工授权、生产任务和真实计费未核实。
-
+- [同页控件的批次范围](.scratch/dsh-chrome-evaluation/issues/10-batch-execution.md)仍开放。#108 移除 `aria-expanded` 后结果核实、#119 框架参数拒绝的审计缺口、#127 同字段先写再替换的预检、#128 五个高风险工具的审计分类仍需处理。#124 动态定位在独立专项 D 组 0/3，需区分是否已有角色证据。
+- #114 的跨工具任务范围与 #115 的审批卡仍需真实 DSH 验证。缺少生产长任务同口径对照及实际计费证据。局部编辑只处理能核实内容的目标，无法绑定完整文档时禁止破坏性替换。
 - [#53](https://github.com/surielzhou/dsh-plugin-build/issues/53#issuecomment-8119365609) 的版本兼容阻塞已解除。#55 已关闭。两次工具调用之间断连时，离线回放到下一条带新连接编号的调用结果才能确认失效。历史记录若缺少重新认领时的失效标记，仅凭错误码无法还原当时的页面。
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 操作架构草案与同版复算（2027-01-01）
+
+- [`1d7f592` 的复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)使用 DSH `0.4.0-rc.1`。smoke-v32 33/33、baseline-v33 63/63。以 `evals/runner/form-report.mjs` 的 `verifyIndex` 和 `compare` 复算[五批 60 个会话](evals/experiments/form-v8/README.md)，保留失败和慢样本。C/D 工具原始指纹不同，去除指定批次差异后可比设置一致。混合、编辑后预览、直接预览各 6/6。全量一例页面通过、审计未通过。
+- 查阅本机 DSH `0.4.0-rc.2` 安装文档及 `@deepseek-ai/dsh-tools/src/` 下的 `schema.ts`、`pipeline.ts`、`events.ts`。框架可能在插件执行前拒绝参数。[Codex Chrome 对照](.scratch/dsh-chrome-architecture/issues/02-codex-actions.md)用新建临时标签在本地合成页验证四个样本，均通过页面判定。混合表单在第三步定位失败后只补最后一步。未操作用户已有页面。
+- 对照 `index.js`、`textActions`、`planSchema` 核对九工具、19 个单步、18 种步骤。三个 JSON 示例通过 `validatePlan` 或 `validateTargets`。核对地图依赖、文档链接、开放评审范围及 `git diff --check`。`node --test test/act-helpers.test.mjs test/check-targets.test.mjs test/form-benchmark.test.mjs test/form-oracle.test.mjs test/decisions.test.mjs test/tab-queue.test.mjs` 通过 6/6。
+- 本轮仅文档与调研。未改插件、评测驱动或安装配置，未在 rc.2 重跑 DSH、验证人工审批或安排合入。四个 Codex 样本只用于检查可观察行为，不作为模型自然选用、内部实现或速度的证据。
 
 ### #98 大页、动作恢复与局部替换 #117–#125（2026-12-31）
 
