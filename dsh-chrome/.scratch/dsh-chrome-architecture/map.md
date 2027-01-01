@@ -16,7 +16,8 @@
 - [Codex 官方能核实哪些浏览器能力与权限边界](issues/01-codex-surfaces.md) · 区分浏览器通道、页面归属、站点和具体动作权限。
 - [Codex 在本机如何表达、组合和核验浏览器动作](issues/02-codex-actions.md) · Chrome 上四个合成样本核实操作组合、增量读回和部分完成后的单步恢复。
 - [陌生控件能执行哪些动作，怎样核实结果](issues/07-control-capabilities.md#answer) · 采用通用交互，按任务核实局部、全文或业务结果，证据只能支持相应范围的后续动作。
-- [一次观察能支持哪些后续动作](issues/03-observation.md#answer) · 五条观察规则已确认。按依赖补读，核实作用域与联合状态，遇到决策交回进度和允许的新证据。票待归档。
+- [一次观察能支持哪些后续动作](issues/03-observation.md#answer) · 按依赖补读，核实作用域与联合状态，遇到决策交回进度和允许的新证据。
+- [同一计划怎样预检、执行和停下](issues/04-execution.md#answer) · 按序推导操作依赖，显式声明业务前提和展开范围。整批预检、每步复核，中断后仅重编剩余目标。七项已确认，票待归档。
 
 ## Not yet specified
 

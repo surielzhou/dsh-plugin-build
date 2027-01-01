@@ -1,7 +1,8 @@
 # 一次观察能支持哪些后续动作
 
 Type: grilling
-Status: open
+Status: resolved
+Assignee: Codex
 Blocked by: [Codex 官方能核实哪些浏览器能力与权限边界](01-codex-surfaces.md)、[Codex 在本机如何表达、组合和核验浏览器动作](02-codex-actions.md)、[陌生控件能执行哪些动作，怎样核实结果](07-control-capabilities.md)
 
 ## Question
@@ -27,4 +28,4 @@ Blocked by: [Codex 官方能核实哪些浏览器能力与权限边界](01-codex
 | 任务只提 Preview，或来自相似页面 | 仅计划到展开。返回实际角色、名称、面板关系和可用新引用，模型据此决定 |
 | 局部树只见一项，或背景存在同名项 | 在预先声明的完整范围内补查。禁止先看候选再缩小范围消除歧义。仍有歧义时交回 |
 
-对照[动态专项](../../../evals/experiments/form-v8/README.md)与[已知路径](../architecture.md#82-局部替换展开预览)。验收时区分模型有理由等待、插件无法核实和明知可组合却没有采用。当前接口只有角色和名称，如何表达区域和步骤依赖留给[计划执行评审](04-execution.md)。本票保留上述已定结论，按工作区每会话一张非调研票的约定等待归档。
+对照[动态专项](../../../evals/experiments/form-v8/README.md)与[已知路径](../architecture.md#82-局部替换展开预览)。验收时区分模型有理由等待、插件无法核实和明知可组合却没有采用。当前接口只有角色和名称。区域与步骤依赖的设计见[计划执行评审](04-execution.md#answer)。

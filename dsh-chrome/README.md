@@ -258,6 +258,7 @@ dsh-chrome/
 - [Codex Chrome 与现有插件的同页实测](evals/experiments/codex-controls/README.md)比较无公开接口的编辑器、全选、粘贴与独立核实。普通字段读回成功不能证明第三方控件内部文档已同步。
 - [没有源码视图时怎样验证](evals/experiments/no-source-verification/README.md)记录 Codex 的局部编辑、回访与全文误判。
 - [批次重新观察和交回模型的规则](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)已确认，尚未实现。[当前版本对照](evals/experiments/batch-observation/README.md)显示，通用 steps 可能漏掉前项失效与同名目标所属区域变化。需要这些条件时，当前先拆批核实。
+- [步骤依赖与预检](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)和[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)已确认设计。当前 `steps` 不支持 `requires` 或 `locator.openedBy`。[现状对照](evals/experiments/plan-execution/README.md)复现同字段先写后改的误判。中断后先核实页面，只规划仍需执行的动作。
 - [浏览器桥地图](.scratch/dsh-chrome-bridge/map.md) · [评测地图](.scratch/dsh-chrome-evaluation/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)

@@ -8,7 +8,7 @@
 
 ## Current
 
-- [陌生控件的操作与核实原则](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md#answer)和[五条观察规则](.scratch/dsh-chrome-architecture/issues/03-observation.md#answer)已确认。下一项是计划如何表达授权范围内的目标、步骤依赖和停止条件。当前通用 steps 尚不提供这些新增保证。
+- [五条观察规则](.scratch/dsh-chrome-architecture/issues/03-observation.md#answer)已归档。[计划执行的七项决定](.scratch/dsh-chrome-architecture/issues/04-execution.md#answer)已写进规格草案。批次按序执行，显式声明业务前提，按步骤复核，中断后仅重编剩余目标。新增参数尚不可用。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前评测代码为 `1d7f592`。本轮先评审[操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md)。保留九工具，单步与批次共用执行规则，常规计划只执行明确且能唯一核实的动作。尚未改动运行逻辑。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
@@ -33,7 +33,8 @@
 
 ## Done
 
-- [x] 记录两轮观察决策，补充[批内复核与交回模型](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)和[当前 Host 的 13 组对照](evals/experiments/batch-observation/README.md)。本轮归档控件能力票。观察票已写 Answer，按每会话一张非调研票的约定保持开放待归档。
+- [x] 归档观察票，整理[步骤依赖](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)、预检与[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)。记录[19 组执行对照](evals/experiments/plan-execution/README.md)。按每会话一张非调研票的约定，执行票已写 Answer，保持开放待归档。
+- [x] 记录两轮观察决策，补充[批内复核与交回模型](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)和[当前 Host 的 13 组对照](evals/experiments/batch-observation/README.md)。归档控件能力票。
 - [x] 撤去实验页的完整源码入口，分别核对局部修改、选区不完整、回滚和内部值偏差。归档[分组记录](evals/experiments/no-source-verification/results.json)及操作端与离线判定的差异。更新[陌生控件的核实方案](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md)。
 - [x] 使用 Codex Chrome 扩展实际操作与上轮同版本的输入控件，增加隐藏接口、完整源码视图与配对反例。归档[分组结果](evals/experiments/codex-controls/results.json)，补充[全选、传递及核实条件](.scratch/dsh-chrome-architecture/architecture.md#全选传递和核实分别判断)。
 - [x] 补齐跨组件交互的架构评审问题。完成[六类输入区的隔离对照](evals/experiments/control-capabilities/README.md)，记录通用输入可达和局部误报全文的条件。未增加组件适配或工具权限。
@@ -150,7 +151,7 @@
 
 ## Next
 
-1. 归档观察票后，继续评审[同一计划怎样预检、执行和停下](.scratch/dsh-chrome-architecture/issues/04-execution.md)。用指定面板内的 Preview、两项联动和同字段先写后改，区分可从现有动作推导的前提与必须显式声明的依赖。之后评审结果和审计、兼容与评测。
+1. 归档计划执行票后，评审[页面结果、写入回执和审计如何分别裁决](.scratch/dsh-chrome-architecture/issues/05-evidence.md)。用相同 `unknown` 回执对应三种终值、点击后等待超时和框架入口拒绝，区分当前状态、历史过程与权限证据。随后评审兼容与评测。
 2. 规格确认后，Codex 按[切换顺序](.scratch/dsh-chrome-architecture/architecture.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](.scratch/dsh-chrome-architecture/architecture.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -161,6 +162,7 @@
 
 ## Blockers / Decisions needed
 
+- 当前预检对 `replaceText` 使用初值，既会误拒合法计划，也会让可预测的非法后步留下首写。批内 `fill` 中断时，外层步骤回执不能还原每个字段的进度。新快照到再次点击之间，业务前提仍可能改变。
 - [三轮对照](evals/experiments/batch-observation/README.md)复现快照到预检之间改名、同一按钮换记录、唯一候选出现在错误区域和 steps 不复核先前结果。现有定位只收角色与名称，部分失败只回进度。明确范围或依赖无法表达时应先拆批。
 - Host 的字段读回可能与控件内部数据不一致。未验证多数生产站点是否有独立全文证据。只需核实局部的任务不预设源码入口。要求全文精确替换时，尚缺在接口隐藏的站点确认文档范围、版本和完整内容的依据。
 - 隔离环境中即使选区、复制及写后回显都一致，仍可能只改到了局部。需确定全文身份与完整范围的证据要求，以及能安全使用通用键鼠和粘贴的条件。缺少未针对性开发的真实控件盲测，不能宣称减少了求值或审批。
@@ -170,6 +172,12 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 计划预检与恢复（2027-01-01）
+
+- 基线 `06ce5ff`。从 `dsh-chrome/` 执行 `node test/action-plan.mjs`，另以 `node test/form-e2e.mjs` 分别执行 `--text-ops`、`--plan`、`--dynamic` 和 `--blind --case=choices`，均通过。Chrome 159.0.8154.113，Node 24.24.0。
+- [隔离页面](evals/experiments/plan-execution/README.md)每组跑三次，第二轮反序。57 次初始请求，另有 4 组各三次按新观察重编的对照。核对状态、字段、输入与点击，组内结果一致，包含误拒与错误继续。使用模拟 DSH 服务和桥传输，未跑真实 DSH、线上业务或新版性能对照。
+- `validatePlan` 接受原有对照，单独增加步骤号依赖、只读条件或 `openedBy` 均返回 `INVALID_ARGS`。核对 9 个工具、19 个单步动作、18 种批次步骤、3 个现有示例、实验记录、评审票依赖和文档链接。`git diff --check` 通过。
 
 ### 批次观察与依赖（2027-01-01）
 
