@@ -622,7 +622,7 @@ window.__ModuleLoader__.load({
           c.fillStyle='rgba(219,246,255,.84)'
           c.fillRect(0,0,w,h)
         }
-        if (height<68) return
+        if (height<68) return false
         const wx=ax-.70*height+span*.047*sin(t+.3)
         const wy=ay+height*(.47+.046*cos(t*1.33)-joy*.14)
         const scale=span/840
@@ -632,7 +632,9 @@ window.__ModuleLoader__.load({
         c.save();c.translate(wx,wy);
         c.scale(-scale,scale);c.rotate(.046*sin(t*1.12)+.15*joy*sin(dt*3.9));c.translate(-412,-7)
         whale(t);c.restore();
-        if (original.naturalWidth) maiden(t,joy,wx,wy,scale)
+        if (!original.naturalWidth) return false
+        maiden(t,joy,wx,wy,scale)
+        return true
       }
     }
     let lightMap
@@ -646,7 +648,8 @@ window.__ModuleLoader__.load({
 
     // Draw only while our own surface is visible. A motion preference change
     // cancels the outstanding frame, including when a session stays mounted.
-    function Artwork({ mode, dark }) {
+    function Artwork({ mode, dark, description }) {
+      const [illustrated, setIllustrated] = React.useState(false)
       const surface = useRef(null)
       const anchor = React.useContext(Headline)
       const home = mode === 'home'
@@ -654,39 +657,54 @@ window.__ModuleLoader__.load({
         const canvas = surface.current
         const motion = matchMedia('(prefers-reduced-motion: reduce)')
         const image = new Image()
-        let visible = true, disposed = false, draw, raf, last = -Infinity, start
+        let visible = true, disposed = false, draw, raf, last = -Infinity, start, painted
         const interval = 1000 / (home ? 24 : 12)
 
-        function paint(now) {
-          if (disposed || !visible || document.hidden || !draw) return
-          if (now - last >= interval - 1 || motion.matches) {
-            start ??= now
-            const time = motion.matches ? 1.62 : (now - start) / 1000
-            if (home) {
-              const box = canvas.getBoundingClientRect()
-              const title = anchor?.current?.getBoundingClientRect()
-              const limit = title?.top > box.top ? title.top - box.top : box.height / 2 - 156
-              const ratio = Math.min(devicePixelRatio, 1.25, 1700 / Math.max(1, box.width))
-              if (box.width && box.height) draw(time, box.width, box.height, ratio, limit)
-            } else {
-              draw(time)
+        function render(elapsed) {
+          const time = motion.matches ? 1.62 : elapsed
+          if (home) {
+            const box = canvas.getBoundingClientRect()
+            const title = anchor?.current?.getBoundingClientRect()
+            const limit = title?.top > box.top ? title.top - box.top : box.height / 2 - 156
+            const ratio = Math.min(devicePixelRatio, 1.25, 1700 / Math.max(1, box.width))
+            const show = box.width > 0 && box.height > 0 && draw(time, box.width, box.height, ratio, limit)
+            if (painted !== show) {
+              painted = show
+              setIllustrated(show)
             }
-            last = now
+          } else {
+            draw(time)
           }
-          if (!motion.matches) raf = requestAnimationFrame(paint)
+        }
+
+        function animate(now) {
+          if (disposed || !visible || document.hidden || motion.matches) return
+          if (now - last >= interval) {
+            start ??= now
+            render((now - start) / 1000)
+            last = now - ((now - last) % interval)
+          }
+          raf = requestAnimationFrame(animate)
         }
 
         function refresh() {
           cancelAnimationFrame(raf)
-          last = -Infinity
-          if (disposed || !visible || document.hidden) return
-          if (!draw && image.complete && (home || image.naturalWidth)) {
-            draw = makeRenderer(canvas, image, mode, dark)
+          if (!draw || disposed || !visible || document.hidden) return
+          if (motion.matches) render(0)
+          else {
+            last = performance.now() - interval
+            raf = requestAnimationFrame(animate)
           }
-          if (draw) raf = requestAnimationFrame(paint)
         }
 
-        image.onload = image.onerror = refresh
+        // Paint the poster on decode even if the window is occluded. Only
+        // subsequent animation needs a visible document and a running clock.
+        image.onload = image.onerror = () => {
+          if (disposed || (!home && !image.naturalWidth)) return
+          draw = makeRenderer(canvas, image, mode, dark)
+          render(0)
+          refresh()
+        }
         image.src = require.asset(artwork)
         const resize = new ResizeObserver(refresh)
         resize.observe(canvas)
@@ -709,18 +727,20 @@ window.__ModuleLoader__.load({
       }, [mode, home, dark, anchor])
 
       return el('canvas', {
-        ref: surface, 'aria-hidden': true, width: 184, height: 166,
+        ref: surface, width: 184, height: 166,
+        role: illustrated ? 'img' : undefined,
+        'aria-hidden': !illustrated, 'aria-label': illustrated ? description : undefined,
         style: home
           ? { position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: -1 }
           : { width: 32, height: 29, flex: '0 0 auto', pointerEvents: 'none' },
       })
     }
 
-    function Sea({ hero, children, useTheme }) {
+    function Sea({ hero, children, useTheme, t }) {
       const anchor = useRef(null)
       const dark = useTheme(s => s.active.colorScheme === 'dark')
-      return el(Headline.Provider, { value: anchor }, el('style', null, styles),
-        hero ? el(Artwork, { mode: 'home', dark }) : null, children)
+      return el(Headline.Provider, { value: anchor }, el('style', null, statusStyles),
+        hero ? el(Artwork, { mode: 'home', dark, description: t('scene') }) : null, children)
     }
 
     function latestReason({ timeline }) {
@@ -729,11 +749,12 @@ window.__ModuleLoader__.load({
     }
 
     // Only a recorded completed Turn is a success. A stop or disconnect is not.
-    function phaseFor(pending, running, input, reason) {
+    function phaseFor(pending, running, input, reason, promptError) {
       if (pending === 'approval') return 'approval'
       if (pending === 'question') return 'question'
       if (pending === 'plan-review') return 'review'
       if (running || ['submitting', 'sending', 'adjudicating'].includes(input)) return 'running'
+      if (promptError) return 'error'
       if (reason === 'completed') return 'done'
       if (reason === 'aborted' || reason === 'interrupted') return 'stopped'
       if (reason === 'error') return 'error'
@@ -750,7 +771,8 @@ window.__ModuleLoader__.load({
 
     function Badge({ mode, t }) {
       const label = t(mode)
-      return el('span', { className: 'abyss-status', 'data-phase': mode, title: label, role: 'status', 'aria-label': label },
+      const companion = t('companion') + ' · ' + label
+      return el('span', { className: 'abyss-status', 'data-phase': mode, title: companion, role: 'status', 'aria-label': companion },
         el(Artwork, { mode }), el(Spirit), el('span', { className: 'abyss-label' }, label))
     }
 
@@ -763,7 +785,8 @@ window.__ModuleLoader__.load({
       const running = p.useSession(s => s.running)
       const input = p.useInput(s => s.phase)
       const reason = p.useChat(latestReason)
-      const mode = phaseFor(pending, running, input, reason)
+      const promptError = p.useSession(s => Boolean(s.promptError))
+      const mode = phaseFor(pending, running, input, reason, promptError)
       return el(Badge, { mode, t: p.t })
     }
 
@@ -775,14 +798,14 @@ window.__ModuleLoader__.load({
       return mode === 'idle' ? null : el(Badge, { mode, t: p.t })
     }
 
-    const styles = `
-      .abyss-action, .abyss-status {
+    const actionStyles = `
+      .abyss-action {
         --abyss-glint: var(--dsw-alias-state-business-primary);
         --abyss-edge: color-mix(in srgb, var(--abyss-glint) 32%, transparent);
-      }
-      .abyss-action {
+        --dsw-alias-button-elevated-fill: var(--dsw-specific-sidebar-glass-fill);
+        --dsw-alias-button-floating-hover: var(--dsw-specific-sidebar-glass-hover);
         position: relative; display: flex; flex: 1 1 auto; min-width: 0;
-        border-radius: 10px;
+        border-radius: var(--dsw-radius-md);
         background: linear-gradient(114deg, var(--abyss-edge), transparent 86%);
         box-shadow: inset 0 0 0 1px var(--abyss-edge), inset 0 1px 0 var(--dsw-alias-border-l1);
         transition: box-shadow .22s;
@@ -798,7 +821,15 @@ window.__ModuleLoader__.load({
       .abyss-action:hover::after, .abyss-action:focus-within::after { animation: abyss-tide .78s ease-out }
       .abyss-action:active::after { background: var(--abyss-edge) }
       @keyframes abyss-tide { to { background-position: 0% 50% } }
+      @media(prefers-reduced-motion: reduce) {
+        .abyss-action, .abyss-action::after { animation: none !important; transition: none }
+      }
+    `
+
+    const statusStyles = `
       .abyss-status {
+        --abyss-glint: var(--dsw-alias-state-business-primary);
+        --abyss-edge: color-mix(in srgb, var(--abyss-glint) 32%, transparent);
         display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 148px;
         border-radius: 16px; padding-inline: 2px 8px; height: 26px;
         color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px;
@@ -821,12 +852,13 @@ window.__ModuleLoader__.load({
         .abyss-status { gap: 0; padding-inline: 0 5px }
       }
       @media(prefers-reduced-motion: reduce) {
-        .abyss-action, .abyss-action::after, .abyss-spirit { animation: none !important; transition: none }
+        .abyss-spirit { animation: none !important }
       }
     `
 
     function NewSession({ wide, children }) {
-      return el('div', { className: 'abyss-action', 'data-wide': wide }, children)
+      return el('div', { className: 'abyss-action', 'data-wide': wide },
+        el('style', null, actionStyles), children)
     }
 
     const pair = (light, dark) => ({ light, dark })
@@ -849,16 +881,16 @@ window.__ModuleLoader__.load({
       '--dsw-specific-input-major': pair('#fcfeff', '#0d223b'),
       '--dsw-specific-sidebar-fill': pair('#e1f2fd', '#061326'),
       '--dsw-specific-sidebar-nav-item-active': pair('#c4e8fc', '#143954'),
-      '--dsw-specific-sidebar-glass-fill': pair('#f5fcffe0', '#0c2138df'),
-      '--dsw-specific-sidebar-glass-hover': pair('#cbeeff', '#123954'),
+      '--dsw-specific-sidebar-glass-fill': pair('#f5fcff99', '#0c21387f'),
+      '--dsw-specific-sidebar-glass-hover': pair('#cbeeffa0', '#123954a0'),
       '--dsw-specific-sidebar-tint': pair('#adeefc40', '#0c527433'),
       '--dsw-specific-sidebar-wash-top': pair('#d7f4ff', '#0a2842'),
       '--dsw-specific-sidebar-wash-bottom': pair('#e8f5ff', '#061222'),
     }
 
     const messages = {
-      zh: { idle: '待命', running: '运行中', approval: '待审批', question: '等你回答', review: '待审计划', done: '已完成', stopped: '已中断', error: '出错了' },
-      en: { idle: 'Ready', running: 'Working', approval: 'Approval', question: 'Reply needed', review: 'Review plan', done: 'Done', stopped: 'Stopped', error: 'Error' },
+      zh: { companion: '鲸鱼女仆', scene: '深海脉冲，鲸灵游在鲸鱼女仆身旁', idle: '待命', running: '运行中', approval: '待审批', question: '等你回答', review: '待审计划', done: '已完成', stopped: '已中断', error: '出错了' },
+      en: { companion: 'Whale maid', scene: 'Abyss Pulse, a whale swimming beside the whale maid', idle: 'Ready', running: 'Working', approval: 'Approval', question: 'Reply needed', review: 'Review plan', done: 'Done', stopped: 'Stopped', error: 'Error' },
     }
 
     return {

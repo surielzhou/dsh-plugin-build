@@ -73,3 +73,16 @@ test('only the last recorded completed turn is success, including after session 
     assert.equal(state(), expected)
   }
 })
+
+test('a rejected send cannot reuse a previous success or hide an active interaction', () => {
+  assert.equal(phaseFor(null, false, 'plain', 'completed', true), 'error')
+  assert.equal(phaseFor('approval', false, 'plain', 'completed', true), 'approval')
+  assert.equal(phaseFor(null, true, 'plain', 'completed', true), 'running')
+})
+
+test('the persistent new-session button owns its styles on non-conversation panels', () => {
+  const action = code.slice(code.indexOf('function NewSession('), code.indexOf('const pair ='))
+  assert.match(action, /el\('style', null, actionStyles\)/)
+  assert.match(action, /children\)/)
+  assert.match(code, /prefers-reduced-motion: reduce/)
+})
