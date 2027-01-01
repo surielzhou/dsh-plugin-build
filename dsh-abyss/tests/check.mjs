@@ -141,3 +141,27 @@ test('motion layers are bounded, disposable and do not intercept native interact
   assert.match(code, /Math.sqrt\(6000000\//)
   assert.match(code, /tide.rings.length >= 4/)
 })
+
+test('both whale controls share a visible localized reply without motion', () => {
+  const button = code.slice(code.indexOf('function WhaleButton('), code.indexOf('function Scene('))
+  assert.equal(code.match(/el\(WhaleButton,/g).length, 2)
+  const handler = button.match(/function greet\(event\)\{[\s\S]*?\n      \}/)[0]
+  for (const detail of [0, 1]) {
+    let reply = false
+    const greet = runInNewContext('(' + handler + ')', { reduced: () => true, setReply(value) { reply = value } })
+    greet({detail})
+    assert.equal(reply, true)
+  }
+  const state = {time:2, greet:-30}
+  runInNewContext('(' + handler + ')', { reduced: () => false, state })({ detail:1 })
+  assert.equal(state.greet, 2)
+  let point
+  const tide = {pose:{wx:5, wy:9}}
+  runInNewContext('(' + handler + ')', {
+    reduced: () => false, tide, state:undefined, splash(_,x,y){ point = [x,y] }
+  })({ detail:0 })
+  assert.deepEqual(point, [5,9])
+  assert.match(button, /role:'status'.*reply\?t\('hello'\)/)
+  assert.match(button, /return \(\)=>clearTimeout\(id\)/)
+  assert.equal(code.match(/hello: '[^']+'/g).length, 2)
+})

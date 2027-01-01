@@ -23,7 +23,7 @@ node --check index.js && node --check client.js
 node --test tests/check.mjs
 ```
 
-在 DSH 的「插件 → 添加插件」选择本地安装，填入包含本包清单的目录。也可用 DSH 的 `plugin_manager.install_bundle`。核对名称「深海脉冲」和启用状态。打开新会话查看海景，再进入一条已有对话查看状态。系统「减少动态效果」会保留静帧与文字提示。
+在 DSH 的「插件 → 添加插件」选择本地安装，填入包含本包清单的目录。也可用 DSH 的 `plugin_manager.install_bundle`。核对名称「深海脉冲」和启用状态。打开新会话查看海景，再进入一条已有对话查看状态。开启系统「减少动态效果」时，场景保持静止，点鲸灵仍可看到「鲸灵向你问好」。
 
 ## 架构与素材
 

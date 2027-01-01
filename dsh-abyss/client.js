@@ -965,7 +965,7 @@ window.__ModuleLoader__.load({
         const strength=Math.max(.36,clamp01((layout.width-285)/135))
         const weights=tasks.map((_,i)=>position===null||reduced()?0:strength*taskScale(position-i))
         let shift=-8*weights.reduce((a,b)=>a+b,0)
-        if(tray.current)tray.current.style.setProperty('--spread',1-2*shift/tray.current.offsetWidth)
+        if(tray.current)tray.current.style.setProperty('--spread',1-2*shift/Math.max(1,tray.current.offsetWidth))
         icons.current.forEach((node,i)=>{
           if(!node)return
           const m=weights[i]
@@ -1016,6 +1016,26 @@ window.__ModuleLoader__.load({
         el('button',{type:'button','aria-label':t('close')},'×'))
     }
 
+    function WhaleButton({t,state,tide,pose}) {
+      const [reply,setReply]=useState(false)
+      useEffect(()=>{
+        if(!reply)return
+        const id=setTimeout(()=>setReply(false),1600)
+        return ()=>clearTimeout(id)
+      },[reply])
+      function greet(event){
+        if(reduced())return setReply(true)
+        if(state)state.greet=state.time
+        // Pointer presses already ripple at the contact point. Keyboard clicks use the whale's center.
+        else if(!event.detail && tide.pose)splash(tide,tide.pose.wx,tide.pose.wy)
+      }
+      return el('button',{type:'button',className:pose?'abyss-hit':'abyss-pet',
+        'aria-label':t('summon'),title:t('summon'),onClick:greet,
+        style:pose && {left:pose.ax-1.1*pose.height,top:pose.ay+.21*pose.height,width:pose.span*1.05,height:pose.height*.47}},
+        state&&el(Artwork,{mode:'spirit',state}),
+        el('span',{role:'status',className:'abyss-reply'},reply?t('hello'):''))
+    }
+
     function Scene({tide,t,dark}) {
       const [layout,setLayout]=useState(null)
       const [open,setOpen]=useState(false)
@@ -1025,9 +1045,7 @@ window.__ModuleLoader__.load({
       return el(React.Fragment,null,
         el(Artwork,{mode:'home',dark,description:t('scene'),onLayout:setLayout}),
         el('div',{className:'abyss-hotspots'},
-          pose&&el('button',{type:'button',className:'abyss-hit','aria-label':t('summon'),title:t('summon'),
-            style:{left:pose.ax-1.1*pose.height,top:pose.ay+.21*pose.height,width:pose.span*1.05,height:pose.height*.47},
-            onClick:e=>{const p=tide.pose;if(!e.detail&&p)splash(tide,p.wx,p.wy)}}),
+          pose&&el(WhaleButton,{t,tide,pose}),
           pose&&el('button',{type:'button',className:'abyss-hit','aria-label':t('portrait'),title:t('portrait'),
             style:{left:pose.ax-pose.height*.28,top:pose.ay,width:pose.height*.57,height:pose.height},
             'aria-haspopup':'dialog',onPointerEnter:notice,onPointerLeave:leave,onFocus:notice,onBlur:leave,
@@ -1093,8 +1111,7 @@ window.__ModuleLoader__.load({
         el('button',{type:'button','aria-label':t('smallPortrait'),title:t('smallPortrait'),
           className:'abyss-buddy','aria-haspopup':'dialog',onPointerEnter:()=>{state.greet=state.time},
           onClick:()=>setShow(true)},el(Artwork,{mode,state})),
-        el('button',{type:'button',className:'abyss-pet','aria-label':t('summon'),title:t('summon'),
-          onClick:()=>{state.greet=state.time}},el(Artwork,{mode:'spirit',state})),
+        !attention&&el(WhaleButton,{t,state}),
         el('span',{className:'abyss-label',role:'status'},label),
         show&&el(Gallery,{t,small:true,close:()=>setShow(false)}))
     }
@@ -1311,7 +1328,10 @@ window.__ModuleLoader__.load({
       .abyss-status[data-phase=running]:after {content:'';position:absolute;bottom:0;left:10%;width:80%;height:1.5px;
         background:linear-gradient(90deg,transparent 32%,var(--foam),transparent 69%) 130% 0/260% 100%;animation:abyss-stream 1.5s infinite linear}
       .abyss-status[data-alert=true] {height:27px;max-width:126px}
-      .abyss-status[data-alert=true] .abyss-pet {display:none}
+      .abyss-reply {pointer-events:none;position:absolute;white-space:nowrap}
+      .abyss-reply:not(:empty) {padding:5px 9px;border-radius:10px;color:var(--dsw-alias-label-primary);
+        border:1px solid var(--foam);background:var(--dsw-alias-bg-overlay);font:500 12px/1.4 system-ui}
+      .abyss-pet .abyss-reply {bottom:100%}
       .abyss-status[data-alert=true] .abyss-chibi {width:34px;height:31px}
       .abyss-gallery {position:fixed;inset:0;margin:auto;padding:0;width:min(76vw,59vh,600px);max-width:90vw;
         overflow:hidden;border:1px solid var(--dsw-alias-border-l2);border-radius:24px;box-shadow:0 20px 80px var(--dsw-alias-bg-base)}
@@ -1371,7 +1391,7 @@ window.__ModuleLoader__.load({
         organizePrompt: '请梳理当前项目的目录、模块和入口，给出整理建议。',
         designPrompt: '请为当前项目设计一套界面主题，给出配色、按钮材质和动效建议。',
         workspace: '请先选择工作区', locked: '当前无法编辑，请稍后重试', inserted: '已插入草稿，未发送',
-        summon: '逗一逗鲸灵', portrait: '查看鲸鱼女仆立绘', smallPortrait: '查看 Q 版鲸鱼女仆立绘', close: '关闭立绘',
+        summon: '逗一逗鲸灵', hello: '鲸灵向你问好', portrait: '查看鲸鱼女仆立绘', smallPortrait: '查看 Q 版鲸鱼女仆立绘', close: '关闭立绘',
         companion: '鲸鱼女仆', scene: '深海脉冲，鲸灵游在鲸鱼女仆身旁', idle: '待命', running: '运行中', approval: '待审批', question: '等你回答', review: '待审计划', done: '已完成', stopped: '已中断', error: '出错了' },
       en: {
         tasks: 'Quick tasks', hint: 'Insert into your draft for review', browse: 'Browse a page', reviewCode: 'Review code', test: 'Run tests', organize: 'Organize project', design: 'Design a theme',
@@ -1381,7 +1401,7 @@ window.__ModuleLoader__.load({
         organizePrompt: 'Map the project directories, modules and entry points. Suggest ways to organize them.',
         designPrompt: 'Propose a UI theme for this project with colors, button finishes and motion.',
         workspace: 'Choose a workspace first', locked: 'Draft unavailable. Try again shortly.', inserted: 'Added to your draft. Nothing sent.',
-        summon: 'Play with the whale', portrait: 'View whale maid artwork', smallPortrait: 'View mini whale maid artwork', close: 'Close artwork',
+        summon: 'Play with the whale', hello: 'The whale says hello', portrait: 'View whale maid artwork', smallPortrait: 'View mini whale maid artwork', close: 'Close artwork',
         companion: 'Whale maid', scene: 'Abyss Pulse, a whale swimming beside the whale maid', idle: 'Ready', running: 'Working', approval: 'Approval', question: 'Reply needed', review: 'Review plan', done: 'Done', stopped: 'Stopped', error: 'Error' },
     }
 
