@@ -60,5 +60,6 @@ node --test tests/check.mjs
 - `conversation.hero.frame` 承载首页，`conversation.hero.headline` 为绘图提供自有定位点。`sidebar.session.action` 装饰原生按钮，`conversation.composer.dock` 和 `conversation.session.header.utilities` 读取当前会话的投影。没有新会话事件、模型请求或自定义审批入口。
 - 水光、鲸灵网格、动作遮罩与图标来自本项目设计。项目所有者提供并授权随插件分发的[女仆原图](assets/whale-maid.png)为 1536×1024 PNG。运行时直接加载[配套 WebP](lib/assets/maid-a55aea35b179.webp)，与原有动作遮罩匹配。角色图随本项目提供，未另行授予独立的素材许可。
 - `conversation.input.overlay` 使用修订号、草稿是否为空和引用、附件数量驱动响应。只有用户点击快捷任务时才调用 `captureInsertion` 和 `insertText`，不保存草稿或文件内容。`conversation.hero.workspace.mark`、`sidebar.session.row.leading` 是非交互装饰。
+- 快捷栏从输入浮层的插槽向上定位当前 `[data-composer-card]`，只读取卡片尺寸。若宿主未提供该标记，快捷栏会隐藏以免遮挡输入。
 - `conversation.chat.turnTail` 只在最后一轮成功时挂载大鲸灵。会话里的角色共享本地动作时间，订阅当前回合的压缩投影和输入修订号。每个画布离开可视区或窗口不可见时暂停。
 - `shell.overlay` 中的透明装饰层用被动指针事件识别可用按钮、标签、菜单项等，直接使用指针坐标绘制，最多同时显示三次点击和一次悬停。不读控件内容、不改宿主节点，不拦截点击。非语义化控件、独立网页和自绘画布不保证触发。没有更换原生标签和第三方控件的内部动画。

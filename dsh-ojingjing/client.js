@@ -750,7 +750,6 @@ window.__ModuleLoader__.load({
     function InputLight(p) {
       const tide = React.useContext(Tide)
       const line = useRef(null)
-      const card = useRef(null)
       const revision = p.useInput(s => s.draftRev)
       const links = p.useInput(s => s.occurrences.length + s.attachmentIds.length)
       const phase = p.useInput(s => s.phase)
@@ -760,7 +759,9 @@ window.__ModuleLoader__.load({
       const previous = useRef({ id:p.sessionId, revision, links })
       useLayoutEffect(() => {
         if (!tide) return
-        const entry = { actions:p.inputActions, phase, hasDraft, line:line.current, card:card.current }
+        // DSH's input overlay is a zero-height anchor at the top of the card.
+        const card = line.current?.closest('[data-composer-card]')
+        const entry = { actions:p.inputActions, phase, hasDraft, line:line.current, card }
         tide.entry = entry
         return () => { if (tide.entry === entry) tide.entry = null }
       }, [tide,p.inputActions,phase,hasDraft])
@@ -778,9 +779,8 @@ window.__ModuleLoader__.load({
           if (links > old.links) tide.notice = tide.time
         }
       }, [tide,p.sessionId,revision,links,phase,hasDraft])
-      return el('span',{ref:card,'aria-hidden':true,style:{position:'absolute',inset:0,pointerEvents:'none'}},
-        el('span', { ref:line, className:'ojingjing-input',
-          'data-state':pending ? 'waiting' : running || phase === 'sending' ? 'busy' : hasDraft ? 'draft' : 'idle' }))
+      return el('span', { ref:line, className:'ojingjing-input', 'aria-hidden':true,
+        'data-state':pending ? 'waiting' : running || phase === 'sending' ? 'busy' : hasDraft ? 'draft' : 'idle' })
     }
 
     // Preserve any selected range. The public insertion API checks the draft revision.

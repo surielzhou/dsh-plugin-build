@@ -66,11 +66,11 @@ test('no tools, external requests or host preference writes, one skin setting', 
 })
 
 // Exercise the actual helpers in isolation. No simulated DSH or React environment.
-function selector(name) {
+function selector(name, context) {
   const start = code.indexOf('function ' + name + '(')
   assert.ok(start >= 0)
   const end = code.indexOf('\n    }', start)
-  return runInNewContext('(' + code.slice(start, end + 6) + ')')
+  return runInNewContext('(' + code.slice(start, end + 6) + ')',context)
 }
 const phaseFor = selector('phaseFor')
 const latestReason = selector('latestReason')
@@ -131,6 +131,23 @@ test('artwork fits its own slot and clears the headline across aspect ratios',()
   }
   assert.equal(calc(900,500,9).height,0)
   assert.doesNotMatch(code,/rgba\(219,246,255,\.8\)|#021a3c9e/)
+})
+
+test('zero-height input overlay measures its own composer card for the quick dock',()=>{
+  const tide={}, card={getBoundingClientRect:()=>({height:116,bottom:648})}
+  const marker={closest:s=>s==='[data-composer-card]'?card:null,getBoundingClientRect:()=>({height:0,bottom:532})}
+  const effects=[]
+  const input=selector('InputLight',{
+    React:{useContext:()=>tide},Tide:{},useRef:value=>({current:value??marker}),
+    useLayoutEffect:fn=>effects.push(fn),usePending:()=>false,el:()=>null,
+  })
+  input({useInput:()=>undefined,useSession:()=>false})
+  const cleanup=effects[0]()
+  assert.equal(tide.entry.card,card)
+  const rect=tide.entry.card.getBoundingClientRect()
+  assert.equal(selector('dockGeometry')(1310,0,1080-rect.bottom).bottom,84)
+  cleanup()
+  assert.equal(tide.entry,null)
 })
 
 test('dock keeps its hover area below the input and above the clipped viewport edge',()=>{
