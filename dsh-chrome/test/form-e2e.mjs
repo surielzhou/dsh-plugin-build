@@ -575,8 +575,8 @@ async function verifyLocal(cdp, counts) {
     } else {
       const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
       for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save',
-        'mixed-plan', 'mixed', 'interaction-plan', 'interaction', 'interaction-clear', 'dynamic', 'dynamic-plan','edit','linked','linked-plan','ambiguous-plan']) {
-        const scenario = test.endsWith('-save') ? 'wizard' : test.replace(/-(plan|clear)$/, '');
+        'mixed-plan', 'mixed', 'interaction-plan', 'interaction-paste-plan', 'interaction', 'interaction-clear', 'dynamic', 'dynamic-plan','edit','linked','linked-plan','ambiguous-plan']) {
+        const scenario = test.endsWith('-save') ? 'wizard' : test.replace(/-(paste-plan|plan|clear)$/, '');
         oracle = createFormOracle(scenario);
         await open(oracle.path);
         await exerciseOracle(host, cdp, counts, test.endsWith('-save') ? scenario : test);
@@ -632,18 +632,22 @@ async function exerciseOracle(host, cdp, counts, scenario) {
     const editing = scenario.startsWith('interaction');
     if (scenario==='edit') return host.act(edit);
     if (scenario.endsWith('-plan')) {
-      const openedBy = scenario.startsWith('dynamic') ? {} : {openedBy:editing?2:1};
+      const edits = scenario === 'interaction-paste-plan' ? [
+        {action:'selectText',ref:note,text:'blue',prefix:'test '},
+        {action:'paste',ref:note,text:'violet'},
+      ] : editing ? [edit] : [];
+      const openedBy = scenario.startsWith('dynamic') ? {} : {openedBy:edits.length+1};
       const plan = host.act({ action: 'batch', steps: [
-        ...(editing ? [edit] : []),
+        ...edits,
         {action:'click', ref:ref(view, 'Options', 'button')},
-        {action:'click', locator:{role:'button', name:'Preview', ...openedBy}, ...(editing && {requires:[1]})},
+        {action:'click', locator:{role:'button', name:'Preview', ...openedBy}, ...(editing && {requires:[edits.length]})},
       ] });
       if (scenario==='ambiguous-plan') return assert.rejects(plan,e=>e.batch?.items[1].dispatched===false);
       const result = await plan;
       assert.equal(result.finalVerified,true);
       assert.match(result.observation.text,editing ? /status\s+\[e\d+\] StaticText "blue test violet"/
         : /status\s+\[e\d+\] StaticText "blue test blue"/);
-      assert.deepEqual(result.batch.items.map(item => item.status), [...(editing ? ['verified'] : []),'completed','completed']);
+      assert.deepEqual(result.batch.items.map(item => item.status), [...edits.map(()=>'verified'),'completed','completed']);
     } else {
       if (scenario === 'interaction-clear') {
         await assert.rejects(host.act({action:'setValue',ref:note,text:''}), {code:'ACTION_FAILED'});

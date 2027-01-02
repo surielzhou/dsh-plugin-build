@@ -200,6 +200,9 @@
 
 ### 4e7206b 复测回放与本轮候选（2027-01-02）
 
+- 干净实现提交 [3fc36fb](https://github.com/surielzhou/dsh-plugin-build/commit/3fc36fb2a966d37a7d7ff3bb63637f653876d991) 的 `run.mjs --caseset v32 --only-bucket l1_script --label smoke-l1-3fc36fb` 为 18/18。`blind-benchmark.mjs` 的 31fd55a 对照 6/18，候选 18/18。`interaction-benchmark.mjs --replace-plan --fetch-fixtures` 的 4014582 与候选均完成 24/24、正确拒绝 3/3，零误写、零误核实。两组各 57 次调用，工具区间合计 8,084 和 8,067 毫秒，不能据此推断模型提速。
+- 同版检查发现日常评测检出指向 `b591eda`。脚本读取工作区代码，真实 Agent 入口正确拒绝该组合。上述结果仅限隔离验证。dsh 应从最新 PR HEAD 核对实际加载 SHA，后续仅补测试和文档的提交也须匹配。
+- #135 另在 Chrome `--oracle` 用真实选词、粘贴、展开、预览四步交互验证。页面独立计数为编辑、展开、预览各一次，预览值匹配，零错误目标、零提交。#133 在 `--plan` 检查直接和间接自依赖时两字段保持原值且零输入事件。
 - 原版 `form-report.mjs` 的 `verifyIndex` 复算 72 份。candidate-v33 的 `replay.mjs` 对齐原档，45 份 Agent、168 断言、0 失败、0 硬门槛违规。未把单构建结果计成 P5。两份页面失败和成本明细见[复算](evals/experiments/form-v9/README.md)。
 - 分支本地 `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.2 执行 `test/host-actions.test.mjs --installed-dsh`，三项 OK。模拟等待 61 秒后两种授权可执行，超审批窗口不保存授权，预检与排队合计耗尽预算仍停。未操作真实授权卡。
 - `node evals/runner/run.mjs --validate --caseset v32` 校验 33 项，`node test/replay.mjs` 45 份通过、2 份旧版拒绝。form-v10 计划 72 / 240 次，驱动及清单见[复测步骤](evals/FORM-BENCHMARK.md#复测步骤)。计划数不计实测。
