@@ -340,12 +340,34 @@ test('semantic button effects ignore editing, blank space and disabled controls'
   }
 })
 
-test('send and hover fills meet 4.5:1 with the installed white on-color glyph',()=>{
-  const colors = [...code.matchAll(/'--dsw-alias-button-info-(?:fill|hover)': pair\('(#[0-9a-f]+)', '(#[0-9a-f]+)'\)/g)]
-  assert.equal(colors.length,2)
-  for(const [,light,dark] of colors)for(const hex of [light,dark]){
+function contrast(a,b){
+  function luminance(hex){
     const [r,g,b]=hex.match(/\w\w/g).map(pair=>parseInt(pair,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
-    const ratio=1.05/(r*.2126+g*.7152+b*.0722+.05)
-    assert.ok(ratio>=4.5,hex+' contrast '+ratio)
+    return r*.2126+g*.7152+b*.0722+.05
+  }
+  const ratio=luminance(a)/luminance(b)
+  return Math.max(ratio,1/ratio)
+}
+const colors=runInNewContext(code.slice(code.indexOf('const pair ='),code.indexOf('const appearances ='))+'\n;palette')
+
+test('send and hover fills meet 4.5:1 with the installed white on-color glyph',()=>{
+  for(const key of ['fill','hover'])for(const mode of ['light','dark']){
+    assert.ok(contrast(colors['--dsw-alias-button-info-'+key][mode],'#ffffff')>=4.5)
+  }
+})
+
+test('opposite host scheme preserves terminal, code and attachment contrast (#131)',()=>{
+  for(const mode of ['light','dark']){
+    const token=key=>colors['--dsw-alias-'+key][mode]
+    const bg=token('markdown-code-block')
+    assert.equal(colors['--shiki-background'][mode],bg)
+    for(const k of ['primary','secondary','tertiary']){
+      assert.ok(contrast(token('label-'+k),bg)>=4.5,mode+' '+k)
+    }
+    for(const [key,pair] of Object.entries(colors)){
+      if(key.startsWith('--shiki-token-')||key.startsWith('--dsw-alias-json-tree-')||key==='--shiki-foreground')
+        assert.ok(contrast(pair[mode],bg)>=4.5,mode+' '+key)
+    }
+    assert.ok(contrast(token('button-contrast-fill'),token('label-primary-inverted'))>=4.5)
   }
 })
