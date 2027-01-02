@@ -1,21 +1,22 @@
 # 地图：dsh-team 团队开发插件可行性调研
 
-> 状态：研究轮完成（2026-12-26）；9 张票中 5 张 research 已 resolved，05–08 待用户决定；不进入实现。
+> 截至 2027-01-02，10 张票中 6 张调研票已完成。票 05–08 仍开放。先看[扩展调研总览](../../docs/research/10-team-reference-index.md)。
 
 ## Destination
 
-回答「能否基于 DSH 做团队开发插件，让多人使用 DSH 开发推进任务，并让插件间有明确的通信机制」：以本机运行版 DSH 0.3.0-rc.5 的能力为事实基础，对照外部互操作协议、多 Agent 协作系统与人类团队协作先例，产出候选拓扑、通信契约边界、风险清单与最小验证实验；把开发前必须由用户拍板的问题留成票。本 map 不产出可安装插件。
+调查多人使用 DSH 推进同一仓库任务时，插件如何通信、成员如何分工与交接。结合各轮的本机版本、互操作协议、多 Agent 协作和人类团队实践，列出部署选择、风险与最小验证建议。开发前的产品决定留给用户。本阶段不交付安装包。
 
 ## Notes
 
 - 目标目录：`dsh-team/`（仓库根，独立插件项目）；研究笔记在 `dsh-team/docs/research/`。
-- 运行版事实以本机 Desktop profile 的 DSH `0.3.0-rc.5` 为准：随安装版 docs、源码与 `cordis_inspect`。不修改用户 profile。
-- 调研日期：2026-12-26；外部资料均以当时可访问的一手页面为准，固定版本/访问日期，避免把二手总结当事实。
+- 首轮在 2026-12-26 核对 Desktop `0.3.0-rc.5` 的随包文档、源码与 `cordis_inspect`。2027-01-02 复核本机 `0.4.0-rc.2` 安装包中的 Agent Teams 进程边界，未复查实时挂载。
 - 五条研究线并行：DSH 原生协作基线、Agent 互操作协议、多 Agent 编排先例、人类团队与分布式协作先例、跨 Agent 安全与治理；由 lead 汇总综合判断。
 - 综合判断已落在 [可行性综合：从「多 Agent」到「多人团队」还缺什么](../../docs/research/05-feasibility-and-architecture.md)：有条件可行；推荐「本机 DSH 薄插件 + 显式团队协议 + 外部 Team Hub」，但主拓扑仍待票 05 由用户确认。
 - 硬约束：遵守工作区 [AGENTS.md](../../../AGENTS.md)（session log 是唯一事实来源、不新增 Session 事件类型、敏感信息不入库、写操作需确认）。这些约束只用于评估候选架构，尚未进入实现。
 
 ## Decisions so far
+
+- [确认主拓扑前的外部证据（10）](issues/10-evidence-review.md) 增补论文、社区讨论、高星项目和 DSH 近邻。分工顺序和部署方式须分别比较，C 可用作人工交接基线，B 的增量价值要在抢单及接管失败时验证。[证据与局限](../../docs/research/10-team-reference-index.md)。
 
 - [DSH 原生协作基线（01）](issues/01-dsh-native-baseline.md)：0.3.0-rc.5 原生只有单 Host/单 subagent 树或单 Session 分享；Remote 配对是 owner 权限，LiveShare 未启用且 Relay 不随包交付；跨人跨机的团队事实需要外部权威服务。→ [笔记](../../docs/research/01-dsh-native-collaboration-baseline.md)
 - [Agent 互操作协议（02）](issues/02-interop-protocols.md)：MCP 2026-07-28、A2A v1.0、ACP v1（v2 Preview）、AG-UI 1.0 各解决一层，均不是团队协作总线；Team API 掌握状态机，协议只做适配/呈现。→ [笔记](../../docs/research/02-agent-interop-protocols.md)
@@ -27,7 +28,7 @@
 
 ## Not yet specified
 
-- **票 05（主拓扑与信任边界）**：建议以 B「本机 DSH 薄插件 + Team Hub」起步；A 只可用于高度互信的单 Host 演示，C 只适合已有 GitHub/GitLab 流程的异步联动。
+- **[票 05（主拓扑与信任边界）](issues/05-topology-and-trust.md)** 首轮推荐 B。扩展调查建议先比较 C 的人工异步交接与 B 的自动接管，A 作为单 Host 对照。用户尚未选定。
 - **票 06（v0 场景与验收）**：建议先做「两人、两机、同一仓库」的创建→认领→进展/消息→交付引用→人工验收→Git 合并→结单；非目标包括通用工作流平台、自动合并、多团队/跨组织联邦。
 - **票 07（事实源与通信协议）**：建议团队事实归 Hub、代码归 Git、执行归本机 Session；命令幂等 + 事件游标 + 租约/fencing；传输在 HTTP 命令 + SSE/WebSocket 事件流之间选择；插件参与契约首版保持小而稳定。
 - **票 08（最小验证实验）**：验证 H1 多实例闭环、H2 幂等/租约接管、H3 注入与本机授权、H4 离线恢复、H5 成本/回路、H6 DSH 扩展贴合度（详见综合报告 §5.2）。

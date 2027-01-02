@@ -1,11 +1,11 @@
 # dsh-team 调研笔记
 
-> 2026-12-26。阶段 `Research`；没有可安装实现。
+> 2027-01-02 · `Research` · 尚无可安装实现。先读[扩展调研总览](10-team-reference-index.md)，再查分项证据。
 
 ## 方法
 
-- 先核对本机运行版 DSH `0.3.0-rc.5`（随安装版 docs、包 README/源码、live `cordis_inspect`），再查外部一手资料。
-- 外部资料只使用官方规格、官方文档/仓库；链接标注访问日期 2026-12-26。二手资料不作为核心事实。
+- 首轮 01–06 于 2026-12-26 核对本机 DSH `0.3.0-rc.5` 的文档、源码和实时服务，外部依据为官方规格、文档和仓库。
+- 07–10 于 2027-01-02 核对论文原文、社区原帖、GitHub 仓库提交和许可，另复查本机 DSH `0.4.0-rc.2` 安装包的 Agent Teams 进程范围。社区报告仅作为故障和实验线索。
 - 每条笔记区分「已核对的事实」「推断/建议」「未验证」。研究结论不等于已批准规格；产品与架构决定见 [Wayfinder 地图](../../.scratch/dsh-team-research/map.md)。
 
 ## 索引
@@ -18,6 +18,10 @@
 | 04 | [人类团队与分布式协作先例](04-distributed-collaboration-prior-art.md) | [04](../../.scratch/dsh-team-research/issues/04-human-distributed-prior-art.md) | Git 是代码事实；CRDT 只适合草稿；至少一次 + 幂等 + fencing 租约 |
 | 05 | [可行性综合与候选架构](05-feasibility-and-architecture.md) | 汇总 | **有条件可行**；推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」 |
 | 06 | [安全与治理](06-security-and-governance.md) | [09](../../.scratch/dsh-team-research/issues/09-security-and-governance.md) | 跨 Agent 内容一律不可信；本机授权不外包；v0 六道安全门与残余风险 |
+| 07 | [23 篇论文](07-team-papers.md) | [10](../../.scratch/dsh-team-research/issues/10-evidence-review.md) | 同时考察联合验收、人工工作、调度顺序、隐私与恢复 |
+| 08 | [18 条社区讨论](08-team-community.md) | 10 | 从冲突、重复派单和丢失回执提取可复现的问题 |
+| 09 | [24 个高星开源项目和 7 个对照](09-team-projects.md) | 10 | 对照任务归属、按提交验收及本机权限，区分许可与版本 |
+| 10 | [扩展调研总览](10-team-reference-index.md) | 10 | 用现有 Git 平台作对照，验证独立 Hub 的接管价值 |
 
 ## 尚未验证（研究阶段限制）
 
