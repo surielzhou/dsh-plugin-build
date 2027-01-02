@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持草稿。兼容与评测已归档，完成[跨模块终审](dsh-chrome/.scratch/dsh-chrome-architecture/issues/08-freeze.md)及[十项开发任务拆分](dsh-chrome/docs/action-implementation-plan.md)。规格待确认，运行代码未变 | 2027-01-01 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持草稿。逐项确认[冻结前的六项问题](dsh-chrome/.scratch/dsh-chrome-architecture/issues/08-freeze.md#冻结前待确认)，已对应到[十项开发任务](dsh-chrome/docs/action-implementation-plan.md)。运行代码未变 | 2027-01-02 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情

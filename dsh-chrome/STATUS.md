@@ -1,6 +1,6 @@
 # dsh-chrome — Status
 
-- Last updated: 2027-01-01
+- Last updated: 2027-01-02
 - Stage: `Usable`
 - One-liner: 用自研 Chrome 扩展 + native messaging host + UDS + DSH Host-only bundle，为 DSH 做 Codex `@Chrome` 式浏览器能力；M1–M3 与 S1–S6 最终验收通过，已可本机使用。
 - Iteration owner: Codex 负责分支修复，dsh 复测并给出结果，Gemini 独立评审。
@@ -8,7 +8,7 @@
 
 ## Current
 
-- [兼容性与评测方案](.scratch/dsh-chrome-architecture/issues/06-validation.md#answer)已归档。[跨模块终审](.scratch/dsh-chrome-architecture/issues/08-freeze.md)已核对接口和验收范围，六项约定已对齐，其余建议待确认。已拆出[十项开发任务](docs/action-implementation-plan.md)，尚未冻结或切换运行逻辑。
+- [跨模块终审](.scratch/dsh-chrome-architecture/issues/08-freeze.md)前六项已确认。按用户要求从[恢复时的只读前提](.scratch/dsh-chrome-architecture/issues/08-freeze.md#恢复时可读哪些条件)起逐项确认 Q7–Q12。定稿后按[十项开发任务](docs/action-implementation-plan.md)的依赖顺序开发。尚未冻结规格或切换运行逻辑。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前运行与评测代码仍为 `1d7f592`。外部九工具契约、现状与目标设计见[操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md)。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
@@ -32,6 +32,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] 将[冻结前的六项问题](.scratch/dsh-chrome-architecture/issues/08-freeze.md#冻结前待确认)对应到验收场景和开发任务，核对当前计划校验器的输入边界。
 
 - [x] 归档[兼容与收益的十项决定](.scratch/dsh-chrome-architecture/issues/06-validation.md#answer)，完成[跨模块终审对照](evals/experiments/module-handoff/README.md)。核实同标签并发、失败释放与模型回执的区别。将 16 项开放评审对应到[十项开发任务](docs/action-implementation-plan.md)及[当前现场验收](evals/MANUAL-ACCEPTANCE.md)。
 
@@ -181,6 +183,10 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 冻结前的接口核对（2027-01-02）
+
+- 在插件目录用 `node --input-type=module` 直接调用 `lib/action-plan.js` 的 `validatePlan`。普通引用点击通过，分别增加 `requires` 中的 `checked`、`value`、`values` 三种拟议条件均报 `INVALID_ARGS`。仅核对旧版输入边界，未派发浏览器动作，未测试新能力。
 
 ### 跨模块终审（2027-01-01）
 
