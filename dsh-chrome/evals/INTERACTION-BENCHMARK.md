@@ -2,7 +2,7 @@
 
 [运行器](runner/interaction-benchmark.mjs)在临时目录解出对照版本。两个版本运行同一套[测试脚本](../test/interaction-sample.mjs)和[独立页面判定](../test/fixtures/interaction.mjs)，交替顺序为旧新、新旧、旧新。每版每轮 8 项正例加 1 项拒绝写入，共 54 个样本。
 
-[不读取组件实例的隔离实验](experiments/control-capabilities/README.md)另行比较原生输入、React、CodeMirror、Monaco 和两个范围不同的自定义输入区。该实验直接验证浏览器的行为，未经过插件，不计入这里的 54 个样本。下一版的[验收草案](../.scratch/dsh-chrome-architecture/architecture.md#92-建议的评测矩阵)要求增加未用于开发的控件、全文误判反例和普通 UI 任务转向求值的比例。
+[不读取组件实例的隔离实验](experiments/control-capabilities/README.md)另行比较原生输入、React、CodeMirror、Monaco 和两个范围不同的自定义输入区。该实验直接验证浏览器的行为，未经过插件，不计入这里的 54 个样本。下一版的[验收草案](../docs/specs/dsh-chrome-actions.md#92-建议的评测矩阵)要求增加未用于开发的控件、全文误判反例和普通 UI 任务转向求值的比例。
 
 [Codex Chrome 与插件同页实测](experiments/codex-controls/README.md)包括 66 次 Chrome 扩展操作试验、84 次隔离 Host 试验和 42 次纯内存机制试验。运行条件各自记录。用公开和隐藏入口的 Monaco 分开验证，保留复制内容正确但完整文档错误的反例。不能将受控路径的结果和模型自然选用率混算。
 

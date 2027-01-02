@@ -1,6 +1,6 @@
 # Codex Chrome 与 dsh-chrome 在相同编辑区的表现
 
-2027-01-01 · [控件操作能力草案](../../../.scratch/dsh-chrome-architecture/architecture.md#54-陌生控件的操作能力)的验证记录。重点是无公开实例的 Monaco。[分组结果](results.json)收录了 66 次 Codex Chrome、84 次 dsh-chrome Host 和 42 次纯内存机制试验的页面判定、事件计数和返回情况。每次都使用独立的新页面。
+2027-01-01 · [控件操作能力草案](../../../docs/specs/dsh-chrome-actions.md#54-陌生控件的操作能力)的验证记录。重点是无公开实例的 Monaco。[分组结果](results.json)收录了 66 次 Codex Chrome、84 次 dsh-chrome Host 和 42 次纯内存机制试验的页面判定、事件计数和返回情况。每次都使用独立的新页面。
 
 **结论。** Codex 能用常规浏览器动作操作没有公开接口的编辑器。成功依赖先让编辑器自己全选，再把文本交给它。直接给输入框赋值在本例造成了新旧内容拼接。即使全选复制返回了想要的文本，仍需确认选区覆盖目标文档。
 

@@ -43,4 +43,4 @@ _Avoid_: 失败（无修饰）
 
 **决策轮次**
 
-一次主会话模型回复里有一个或多个 Chrome 工具调用记一轮。比较相同任务时分别看操作阶段、全程和全部模型回复，具体见[对照和决策轮次](../.scratch/dsh-chrome-architecture/architecture.md#对照和决策轮次)。
+一次主会话模型回复里有一个或多个 Chrome 工具调用记一轮。比较相同任务时分别看操作阶段、全程和全部模型回复，具体见[对照和决策轮次](../docs/specs/dsh-chrome-actions.md#对照和决策轮次)。

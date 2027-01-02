@@ -8,8 +8,8 @@
 
 ## Current
 
-- [跨模块终审](.scratch/dsh-chrome-architecture/issues/08-freeze.md)前六项已确认。按用户要求从[恢复时的只读前提](.scratch/dsh-chrome-architecture/issues/08-freeze.md#恢复时可读哪些条件)起逐项确认 Q7–Q12。定稿后按[十项开发任务](docs/action-implementation-plan.md)的依赖顺序开发。尚未冻结规格或切换运行逻辑。
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前运行与评测代码仍为 `1d7f592`。外部九工具契约、现状与目标设计见[操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md)。
+- [操作规格 v1.0](docs/specs/dsh-chrome-actions.md)已冻结。按[开发计划](docs/action-implementation-plan.md)先验证兼容与输入中断，再切换执行与评测。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。`feat/dsh-chrome-form-benchmark` 当前运行与评测代码仍为 `1d7f592`。外部九工具契约、现状与目标设计见[操作架构规格](docs/specs/dsh-chrome-actions.md)。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
 ## 历史进展
@@ -33,16 +33,16 @@
 
 ## Done
 
-- [x] 将[冻结前的六项问题](.scratch/dsh-chrome-architecture/issues/08-freeze.md#冻结前待确认)对应到验收场景和开发任务，核对当前计划校验器的输入边界。
+- [x] 确认 Q7–Q12，将[终审问题](.scratch/dsh-chrome-architecture/issues/08-freeze.md#answer)对应到验收场景和开发任务，核对当前计划校验器的输入边界。
 
 - [x] 归档[兼容与收益的十项决定](.scratch/dsh-chrome-architecture/issues/06-validation.md#answer)，完成[跨模块终审对照](evals/experiments/module-handoff/README.md)。核实同标签并发、失败释放与模型回执的区别。将 16 项开放评审对应到[十项开发任务](docs/action-implementation-plan.md)及[当前现场验收](evals/MANUAL-ACCEPTANCE.md)。
 
-- [x] 归档结果裁决票。记录[旧调用的兼容要求](.scratch/dsh-chrome-architecture/architecture.md#45-旧调用如何验收)、[决策对照](.scratch/dsh-chrome-architecture/architecture.md#对照和决策轮次)、[耗时与用量门槛](.scratch/dsh-chrome-architecture/architecture.md#耗时和用量怎样验收)和[五批原件复算](evals/experiments/decision-benefit/README.md)。主组 12/18 对少了决策，其中 6 对没用批次。
-- [x] 归档计划执行票，记录[业务目标怎样判定](.scratch/dsh-chrome-architecture/architecture.md#业务目标怎样判定)、[超时后谁来判断](.scratch/dsh-chrome-architecture/architecture.md#超时后谁来判断)及[19 组结果对照](evals/experiments/outcome-evidence/README.md)。
-- [x] 归档观察票，整理[步骤依赖](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)、预检与[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)。记录[19 组执行对照](evals/experiments/plan-execution/README.md)。
-- [x] 记录两轮观察决策，补充[批内复核与交回模型](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)和[当前 Host 的 13 组对照](evals/experiments/batch-observation/README.md)。归档控件能力票。
+- [x] 归档结果裁决票。记录[旧调用的兼容要求](docs/specs/dsh-chrome-actions.md#45-旧调用如何验收)、[决策对照](docs/specs/dsh-chrome-actions.md#对照和决策轮次)、[耗时与用量门槛](docs/specs/dsh-chrome-actions.md#耗时和用量怎样验收)和[五批原件复算](evals/experiments/decision-benefit/README.md)。主组 12/18 对少了决策，其中 6 对没用批次。
+- [x] 归档计划执行票，记录[业务目标怎样判定](docs/specs/dsh-chrome-actions.md#业务目标怎样判定)、[超时后谁来判断](docs/specs/dsh-chrome-actions.md#超时后谁来判断)及[19 组结果对照](evals/experiments/outcome-evidence/README.md)。
+- [x] 归档观察票，整理[步骤依赖](docs/specs/dsh-chrome-actions.md#步骤依赖怎样表达)、预检与[部分完成后的恢复](docs/specs/dsh-chrome-actions.md#部分完成后如何恢复)。记录[19 组执行对照](evals/experiments/plan-execution/README.md)。
+- [x] 记录两轮观察决策，补充[批内复核与交回模型](docs/specs/dsh-chrome-actions.md#批内复核与交回模型)和[当前 Host 的 13 组对照](evals/experiments/batch-observation/README.md)。归档控件能力票。
 - [x] 撤去实验页的完整源码入口，分别核对局部修改、选区不完整、回滚和内部值偏差。归档[分组记录](evals/experiments/no-source-verification/results.json)及操作端与离线判定的差异。更新[陌生控件的核实方案](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md)。
-- [x] 使用 Codex Chrome 扩展实际操作与上轮同版本的输入控件，增加隐藏接口、完整源码视图与配对反例。归档[分组结果](evals/experiments/codex-controls/results.json)，补充[全选、传递及核实条件](.scratch/dsh-chrome-architecture/architecture.md#全选传递和核实分别判断)。
+- [x] 使用 Codex Chrome 扩展实际操作与上轮同版本的输入控件，增加隐藏接口、完整源码视图与配对反例。归档[分组结果](evals/experiments/codex-controls/results.json)，补充[全选、传递及核实条件](docs/specs/dsh-chrome-actions.md#全选传递和核实分别判断)。
 - [x] 补齐跨组件交互的架构评审问题。完成[六类输入区的隔离对照](evals/experiments/control-capabilities/README.md)，记录通用输入可达和局部误报全文的条件。未增加组件适配或工具权限。
 - [x] 复核五批 form-v8 原始记录，归档[同版结果](evals/experiments/form-v8/README.md)。完成[两项 Codex 对照调研](.scratch/dsh-chrome-architecture/map.md#decisions-so-far)，整理[术语](GLOSSARY.md)、现有动作、模块分工、失败与验收草案。未进行架构切换。
 - [x] #117、#118 保留大页标题与小分区，扩展自动观察的同源恢复。#119–#121 校正授权审计、A/B 运行定义、合法收缩路径与[指标说明](evals/METRICS.md)。
@@ -157,8 +157,8 @@
 
 ## Next
 
-1. 确认[冻结前剩余条件](.scratch/dsh-chrome-architecture/issues/08-freeze.md#冻结前待确认)，明确恢复参数、审计终态、盲测判定、异常释放及预算。确认后再将完整操作规格移入 `docs/specs/`。
-2. 规格确认后，Codex 按[切换顺序](.scratch/dsh-chrome-architecture/architecture.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](.scratch/dsh-chrome-architecture/architecture.md#93-当前开放评审的覆盖)。
+1. 固定九工具旧调用与配置，复现并回归异常输入清理。
+2. Codex 按[切换顺序](docs/specs/dsh-chrome-actions.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](docs/specs/dsh-chrome-actions.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -183,6 +183,10 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 冻结 v1.0（2027-01-02）
+
+- 终审票 08 已解决，核对规格迁移相关本地链接。PR #98 仍为草稿。未变更安装、配置、默认策略或发布状态。
 
 ### 冻结前的接口核对（2027-01-02）
 

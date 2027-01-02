@@ -1,6 +1,6 @@
 # 没有源码视图，能确认哪些编辑结果
 
-2027-01-01 · [控件操作能力草案](../../../.scratch/dsh-chrome-architecture/architecture.md#54-陌生控件的操作能力)的受控试验。[上次对照](../codex-controls/README.md)的 `View full source` 是为试验添加的页面按钮。这次去掉它，也屏蔽两个编辑器的常规公开接口。**操作端只能根据界面判断，离线判定器才能给全文打分。**
+2027-01-01 · [控件操作能力草案](../../../docs/specs/dsh-chrome-actions.md#54-陌生控件的操作能力)的受控试验。[上次对照](../codex-controls/README.md)的 `View full source` 是为试验添加的页面按钮。这次去掉它，也屏蔽两个编辑器的常规公开接口。**操作端只能根据界面判断，离线判定器才能给全文打分。**
 
 [OpenAI 浏览器说明](https://developers.openai.com/codex/app/browser)给出改设置后重载检查持久性的例子，[Computer Use 指南](https://developers.openai.com/api/docs/guides/tools-computer-use)示范一小组动作后再检查界面。下列选区、翻页、复制与回访策略由评审者指定，使用 Codex 的 Chrome 扩展后端执行。没有证据表明 Codex 自动读取或校验第三方控件的内部状态。
 

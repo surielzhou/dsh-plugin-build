@@ -253,15 +253,15 @@ dsh-chrome/
 
 - [STATUS.md](STATUS.md) — 现在做到哪、下一步、阻塞、验证记录
 - [最终验收清单](docs/FINAL-ACCEPTANCE.md) — S1–S6 结果与已知限制
-- [操作架构规格草案](.scratch/dsh-chrome-architecture/architecture.md) · [决策地图](.scratch/dsh-chrome-architecture/map.md) · [操作术语](GLOSSARY.md)。本轮先评审模块分工与动作规则，现有调用保持不变。
+- [操作架构规格 v1.0](docs/specs/dsh-chrome-actions.md) · [决策地图](.scratch/dsh-chrome-architecture/map.md) · [操作术语](GLOSSARY.md)。已冻结兼容、执行、失败恢复及评测规则。规格中的新增能力以分支验证进度为准。
 - [陌生控件的操作与核实原则](.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md#answer)已确认，见[隔离实验](evals/experiments/control-capabilities/README.md)。当前虚拟编辑器的全文替换仍要求能绑定完整模型。
 - [Codex Chrome 与现有插件的同页实测](evals/experiments/codex-controls/README.md)比较无公开接口的编辑器、全选、粘贴与独立核实。普通字段读回成功不能证明第三方控件内部文档已同步。
 - [没有源码视图时怎样验证](evals/experiments/no-source-verification/README.md)记录 Codex 的局部编辑、回访与全文误判。
-- [批次重新观察和交回模型的规则](.scratch/dsh-chrome-architecture/architecture.md#批内复核与交回模型)已确认，尚未实现。[当前版本对照](evals/experiments/batch-observation/README.md)显示，通用 steps 可能漏掉前项失效与同名目标所属区域变化。需要这些条件时，当前先拆批核实。
-- [步骤依赖与预检](.scratch/dsh-chrome-architecture/architecture.md#步骤依赖怎样表达)和[部分完成后的恢复](.scratch/dsh-chrome-architecture/architecture.md#部分完成后如何恢复)已确认设计。当前 `steps` 不支持 `requires` 或 `locator.openedBy`。[现状对照](evals/experiments/plan-execution/README.md)复现同字段先写后改的误判。中断后先核实页面，只规划仍需执行的动作。
-- [结果裁决与交回模型](.scratch/dsh-chrome-architecture/architecture.md#业务目标怎样判定)已确认设计，尚未实现。[现状对照](evals/experiments/outcome-evidence/README.md)中相同超时和页面显示可对应不同保存次数。写入异常后先核对同一记录，避免重放。已授权站点的单步设值在许可审计记录失败时仍可能执行。
-- [跨模块终审记录](evals/experiments/module-handoff/README.md) · [冻结前的六项问题与验收场景](.scratch/dsh-chrome-architecture/issues/08-freeze.md#冻结前待确认) · [开发任务](docs/action-implementation-plan.md)。动作超时后，鼠标释放仍可能触发点击。先在授权范围内核实结果，避免重发。
-- [旧调用兼容与专项验收](.scratch/dsh-chrome-architecture/architecture.md#45-旧调用如何验收)仍在设计阶段。[五批逐对复算](evals/experiments/decision-benefit/README.md)中主组有 12/18 对少了决策，其中仅 6 对使用批次。当前 form-v8 仍按原口径运行。
+- [批次重新观察和交回模型的规则](docs/specs/dsh-chrome-actions.md#批内复核与交回模型)已确认，尚未实现。[当前版本对照](evals/experiments/batch-observation/README.md)显示，通用 steps 可能漏掉前项失效与同名目标所属区域变化。需要这些条件时，当前先拆批核实。
+- [步骤依赖与预检](docs/specs/dsh-chrome-actions.md#步骤依赖怎样表达)和[部分完成后的恢复](docs/specs/dsh-chrome-actions.md#部分完成后如何恢复)已确认设计。当前 `steps` 不支持 `requires` 或 `locator.openedBy`。[现状对照](evals/experiments/plan-execution/README.md)复现同字段先写后改的误判。中断后先核实页面，只规划仍需执行的动作。
+- [结果裁决与交回模型](docs/specs/dsh-chrome-actions.md#业务目标怎样判定)已确认设计，尚未实现。[现状对照](evals/experiments/outcome-evidence/README.md)中相同超时和页面显示可对应不同保存次数。写入异常后先核对同一记录，避免重放。已授权站点的单步设值在许可审计记录失败时仍可能执行。
+- [跨模块终审记录](evals/experiments/module-handoff/README.md) · [终审决定与验收场景](.scratch/dsh-chrome-architecture/issues/08-freeze.md#answer) · [开发任务](docs/action-implementation-plan.md)。动作超时后，鼠标释放仍可能触发点击。先在授权范围内核实结果，避免重发。
+- [旧调用兼容与专项验收](docs/specs/dsh-chrome-actions.md#45-旧调用如何验收)仍在设计阶段。[五批逐对复算](evals/experiments/decision-benefit/README.md)中主组有 12/18 对少了决策，其中仅 6 对使用批次。当前 form-v8 仍按原口径运行。
 - [浏览器桥地图](.scratch/dsh-chrome-bridge/map.md) · [评测地图](.scratch/dsh-chrome-evaluation/map.md)
 - [可开工规格](docs/specs/dsh-chrome-bridge.md)
 - [长表单 E2E 优化方案](docs/research/form-e2e-optimization.md)及[本地验证](evals/FORM-E2E.md)

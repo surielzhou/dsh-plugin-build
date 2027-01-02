@@ -1,6 +1,6 @@
 # 不读组件实例，能完成和核实哪些输入
 
-2027-01-01 · [操作架构评审草案](../../../.scratch/dsh-chrome-architecture/architecture.md#54-陌生控件的操作能力)的受控实验。代码基线 [1d7f592](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa)，工作树 `508900f`。本实验在可丢弃的合成页上故意尝试会失败的路径，用来设计拒绝条件。**不是已交付的插件能力或真实 Agent 跑分。**
+2027-01-01 · [操作架构评审草案](../../../docs/specs/dsh-chrome-actions.md#54-陌生控件的操作能力)的受控实验。代码基线 [1d7f592](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa)，工作树 `508900f`。本实验在可丢弃的合成页上故意尝试会失败的路径，用来设计拒绝条件。**不是已交付的插件能力或真实 Agent 跑分。**
 
 ## 问题
 

@@ -1,8 +1,8 @@
 # dsh-chrome 操作架构与模块规格
 
-2027-01-01 · 评审草案 · 适用于 [0.1.0 的表单分支](https://github.com/surielzhou/dsh-plugin-build/pull/98)，代码基线 [1d7f592](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa)。[决策地图](map.md)记录已确认范围，本文给出端到端设计供逐项评审。未决设计不改变[当前接口](../../README.md)或[浏览器桥规格](../../docs/specs/dsh-chrome-bridge.md)。
+2027-01-02 · 冻结版 v1.0 · 适用于 [0.1.0 的表单分支](https://github.com/surielzhou/dsh-plugin-build/pull/98)，代码基线 [1d7f592](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa)。[决策地图](../../.scratch/dsh-chrome-architecture/map.md)记录已确认范围，文中的现状以基线为准。分支实际支持范围见[当前接口](../../README.md)与[浏览器桥规格](../../docs/specs/dsh-chrome-bridge.md)。
 
-**跨模块终审。** [已对齐接口及尚待确认的约定](issues/08-freeze.md)与[故障实测](../../evals/experiments/module-handoff/README.md)分开记录。十项[开发任务](../../docs/action-implementation-plan.md)已拆分，任务依赖不等同于批准发布。
+**跨模块终审。** [已确认的接口与冻结范围](../../.scratch/dsh-chrome-architecture/issues/08-freeze.md)与[故障实测](../../evals/experiments/module-handoff/README.md)分开记录。十项[开发任务](../../docs/action-implementation-plan.md)已拆分，任务依赖不等同于批准发布。
 
 ## 1. 目标与职责
 
@@ -41,7 +41,7 @@
 
 [工具入口](../../index.js)同时负责注册、站点与审批、会话状态、队列、动作编排、观察和审计。[动作入口](../../lib/act.js)的 `runChromeAct` 将 steps 交给 `runPlan`。计划对普通动作再次调用 `runChromeAct`，部分文本、编辑器和 check 走专门路径。双勾选使用 [checkTargets](../../lib/check-targets.js) 做联合终检。已有共享执行逻辑，分歧集中在何时读取状态、谁验证最终效果、失败时谁记录进度。
 
-### 3.2 建议的依赖方向
+### 3.2 依赖方向
 
 图示控制流和证据流。所有涉及页面的操作都经各自获准的绑定通道、桥和扩展。循环只推进后续合法步骤，首次拒绝或中断不得回到写入。以下为职责分区，可以继续放在现有文件中。先消除重复决策，再决定文件拆分。传输协议、MV3 权限、包依赖和工具名均保持不变。
 
@@ -213,7 +213,7 @@ flowchart TD
 
 #### 批内复核与交回模型
 
-**[五条规则已确认](issues/03-observation.md#answer)，以下为目标行为。** 一次模型观察可以规划到下一个决策点，受当前 `steps` 最多 12 步等既有约束。模型声明动作和目标，Host 在动作前取得当下所需的证据。读取页面、生成公开快照和交回模型是三个独立操作。
+**[五条规则已确认](../../.scratch/dsh-chrome-architecture/issues/03-observation.md#answer)，以下为目标行为。** 一次模型观察可以规划到下一个决策点，受当前 `steps` 最多 12 步等既有约束。模型声明动作和目标，Host 在动作前取得当下所需的证据。读取页面、生成公开快照和交回模型是三个独立操作。
 
 | 当前情况 | Host 在批内检查什么 | 下一步 |
 |---|---|---|
@@ -226,7 +226,7 @@ flowchart TD
 
 **中断时如何返回。** `observe` 控制交给模型的页面观察。`none` 仍做必要核实，返回进度、原因和缺项，不附页面内容。`diff/full` 在绑定、读权限、审计与预算仍允许时，同次尽量返回新观察，保留请求的模式及范围限制，优先覆盖冲突目标、相关弹层和必要上下文。只有已重新观察且实际交付的可操作项才发新引用。无法取回时保留进度并说明观察缺失。不得把已失效的引用拼进新结果，也不能因观察失败而重放动作。
 
-**现状差距。** [三轮实测](../../evals/experiments/batch-observation/README.md)发现从快照到预检的改名、同节点换行、唯一但归属错误的按钮，以及通用 steps 中后步撤销前步都可能漏检。现在的 [locator](../../lib/action-plan.js#L20-L29) 只能表达角色与名称，[通用步骤](../../lib/act.js#L803-L869)未表达任意业务依赖，[批内异常](../../lib/queue.js#L34-L41)会跳过末次观察。现有入口表达不了所需限制时，模型先在依赖动作前结束这批，按新结果继续。两项原生复选框可优先用带联合终检的 `targets`。
+**现状差距。** [三轮实测](../../evals/experiments/batch-observation/README.md)发现从快照到预检的改名、同节点换行、唯一但归属错误的按钮，以及通用 steps 中后步撤销前步都可能漏检。现在的 [locator](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/lib/action-plan.js#L20-L29) 只能表达角色与名称，[通用步骤](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/lib/act.js#L803-L869)未表达任意业务依赖，[批内异常](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/lib/queue.js#L34-L41)会跳过末次观察。现有入口表达不了所需限制时，模型先在依赖动作前结束这批，按新结果继续。两项原生复选框可优先用带联合终检的 `targets`。
 
 #### 读取与交付的成本
 
@@ -236,7 +236,7 @@ flowchart TD
 
 ### 5.4 陌生控件的操作能力
 
-**[操作与核实原则已确认](issues/07-control-capabilities.md#answer)，内部接口和实现仍为提案。** 模型说“换掉全文”，一个可编辑的 ref 可能只是代理输入。模型说“选中上海”，一个可输入的组合框可能只接受了搜索词。目标绑定回答“操作谁”。控件操作能力模块回答“通过哪里操作，能证明改变了什么”。这一判断同时服务单步、复合动作和批次。
+**[操作与核实原则已确认](../../.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md#answer)，内部接口和实现仍为提案。** 模型说“换掉全文”，一个可编辑的 ref 可能只是代理输入。模型说“选中上海”，一个可输入的组合框可能只接受了搜索词。目标绑定回答“操作谁”。控件操作能力模块回答“通过哪里操作，能证明改变了什么”。这一判断同时服务单步、复合动作和批次。
 
 #### 一个内部接口
 
@@ -318,7 +318,7 @@ flowchart TD
 
 ### 6.1 内部数据契约
 
-下表列出内部执行所需的最少信息。[已确认的计划扩展](issues/04-execution.md#answer)仍处于设计阶段，现有调用与返回格式保持不变。输入参数留在本次执行内。审计、模型回执和页面测试记录沿用各自可见范围。
+下表列出内部执行所需的最少信息。[已确认的计划扩展](../../.scratch/dsh-chrome-architecture/issues/04-execution.md#answer)仍处于设计阶段，现有调用与返回格式保持不变。输入参数留在本次执行内。审计、模型回执和页面测试记录沿用各自可见范围。
 
 | 数据 | 创建者 → 消费者 | 最少信息 |
 |---|---|---|
@@ -332,7 +332,7 @@ flowchart TD
 
 #### 步骤依赖怎样表达
 
-保留线性 `steps`。插件按原顺序跟踪每个已绑定目标的值、选区和当前焦点。模型只需额外声明不能从动作本身得出的业务前提。计划不分支、不重排，也不解释任意表达式。下表是**拟议参数**，限 `batch.steps`。[当前校验器](../../lib/action-plan.js)不接收 `requires` 或 `openedBy`。已有单步和 `targets` 的限制不变。
+保留线性 `steps`。插件按原顺序跟踪每个已绑定目标的值、选区和当前焦点。模型只需额外声明不能从动作本身得出的业务前提。计划不分支、不重排，也不解释任意表达式。下表是**可选参数**，限 `batch.steps`。[基线校验器](../../lib/action-plan.js)不接收 `requires` 或 `openedBy`。已有单步和 `targets` 的限制不变。
 
 | 步骤 | 模型声明 | 插件必须核实 |
 |---|---|---|
@@ -342,13 +342,15 @@ flowchart TD
 
 - **状态依赖。** `requires` 各条件必须同时成立。步骤号从 1 起，只能引用本计划中更早步骤设定的、可重读的目标状态。跳过、拆成子操作都不改变编号。按目标重新读回，禁止拿历史 `verified`、点击或等待完成作证明。引用整步 `fill` 要能复核该步要求的全部字段。编号越界、自引、前向引用、已知矛盾或明知无法重读时整批拒绝。
 - **范围依赖。** `openedBy` 引用本计划内明确的前序展开步骤。沿用后续 `click/check` 的精确角色、名称和新出现限制。核实原入口与区域的关系、当前业务对象和候选归属，例如入口关联的容器确实包含目标。区域尚未出现时，先核实可见入口和已有的关联证据。展开后须能证明目标确实在该入口展开的范围内新出现。只在别处出现、入口关系变化或范围不完整时停。未指定范围仍要求全页唯一。不得把展开时间相邻当作归属。
-- **已有状态。** 新计划可直接在 `requires` 里声明只读等值条件，例如 `requires:[{ref:"e9",checked:true},{ref:"e10",checked:true}]`。只接受本次快照中可安全复核的目标和对应类型的等值判断，不做隐式转换、任意属性读取或补写。与动作目标一起绑定、校验权限。条件不符或证据不足时停止，不得忽略未知条件或降级成不带条件的调用。无法表达的业务条件要拆批，仍无法保证就停。条件只约束声明它的动作，批末另按仍有效的业务目标终检。
+- **已有状态。** 新计划可直接在 `requires` 里声明[只读前提](../../.scratch/dsh-chrome-architecture/issues/08-freeze.md#恢复时可读哪些条件)，例如 `requires:[{ref:"e9",checked:true},{ref:"e10",checked:true}]`。每个对象只含本次快照的新引用和一项条件。首版仅允许确定的布尔 `checked`、非敏感普通文本的完整字符串 `value`、原生下拉的完整选中集合 `values`。逐项严格等值，要求全部成立。禁止类型转换、以局部代替完整值或自动补写。条件和动作目标一起绑定并校验权限，遇到不符、证据不足或未知条件即停。无法表达的业务条件要拆批，仍无法保证就停。条件只约束声明它的动作，批末另按仍有效的业务目标终检。
 
 **哪些状态需要保持。** 以已核实的业务对象、控件和属性为单位维护终检目标，不能只看步骤号或 ref 文本。显式设置或替换值、勾选及已选项形成持续目标，跳过已满足的项也保留。只有后一步明确改写同一属性时才替换要求。页面连带改动另一项属于冲突。选区、焦点与临时展开只在相应动作依赖时复核，消费后不强求继续保持。若本次目标就是建立焦点或选区，仍要在交付时核实。
 
 例如 `fill(A=x,B=y)` 后把 A 改为 z，批末核实 A=z、B=y。若另一步再要求第 1 步全部原值，矛盾可知，首个准备动作前拒绝整批。对 B 的单独前提可由当前可用引用显式声明。依赖判断与终检互相独立，不能用批末才发现的冲突替代点击前的保护。
 
 ### 6.2 正常流程
+
+**[时间预算](../../.scratch/dsh-chrome-architecture/issues/08-freeze.md#时间预算)。** 调用总截止贯穿审批、排队、执行和观察。入槽后的 `steps`、`targets` 分别最多 30 秒和 10 秒，并受配置及剩余时间约束。子等待超时后不再写入，只能用原剩余时间做获准的必要核实。执行预算耗尽不能另开观察来补证。正常完成后的附加观察保留原读取上限，仍受总截止约束。必要释放另用短清理时限。
 
 1. **接收。** 在可能等待审批前固定原始意图。区分单步、steps、targets、独立高风险工具。检查参数组合和能力条件，不把多字段操作按一个无副作用的读请求处理。
 2. **授权。** 判断当前会话、站点、动作类别、要求的审批与页面归属。已批准的参数不能在排队后被新参数替换。整批缺持续授权就在首写前拒绝，保留单步路径给模型重新决策。
@@ -397,18 +399,20 @@ flowchart TD
 
 #### 失败怎样传到调用方
 
+**[异常释放](../../.scratch/dsh-chrome-architecture/issues/08-freeze.md#异常释放)。** 正常释放前复核目标。按下已送出、释放尚未送出且原连接和认领都有效时，异常路径最多做一次必要释放。鼠标尽量避开原目标，不能完成剩余手势，释放回应丢失也不重发。保留初始错误、已发生的阶段和可能的副作用，不能声称已撤销。
+
 对同一调用、原步骤、子项和阶段分别保留发送、回应与效果三类事实。模型看到的旧字段、错误码与缺省语义保持兼容，新增事实不能从 `dispatched` 一个布尔值反推。规划、聚焦、按下、释放、确认效果和附加观察各自可能失败。
 
 | 发生位置 | 交给下游的事实 | 允许的处理 |
 |---|---|---|
 | 参数、许可、排队或预检拒绝 | 记录实际停止阶段、已做的读取及未派发范围 | 明确未写且原版本有效才可保留相应引用。拒绝后不自动改单步 |
 | 准备后、目标写入前 | 记录已执行的滚动、焦点、悬停等及尚未发出的目标写入 | 停在此项，检查页面与旧引用是否仍有效。准备动作也可能改变页面 |
-| 交给桥但未收到回应，或不能确认是否送出 | [本机通道](../../lib/bridge.js#L386-L412)的 `onSent` 只证实提交给本机传输。超时移除等待，不能撤销[扩展](../../extension/background.js#L416-L440)在途操作 | 保留发送事实和未知结果，阻止后续业务写入。即使传输错误可重试，也不重发写入 |
+| 交给桥但未收到回应，或不能确认是否送出 | [本机通道](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/lib/bridge.js#L386-L412)的 `onSent` 只证实提交给本机传输。超时移除等待，不能撤销[扩展](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/extension/background.js#L416-L440)在途操作 | 保留发送事实和未知结果，阻止后续业务写入。即使传输错误可重试，也不重发写入 |
 | Chrome 确认命令、页面尚未核实 | 记录命令回应与实际证据范围。事件完成不等于字段接受输入或业务提交 | 只核实已声明目标。需要状态的后续步骤不能依靠历史回执继续 |
 | 早先核实或跳过，后来回滚或不可见 | 分别保留当时的进度和最新联合检查。值不符记冲突，无法重读记待核 | 不重写旧派发位。A 跳过、B 取消 A 时，A 从未派发，联合目标却未达成。A 若消失，缺少当前证据不代表曾写入 A |
 | 终检完成后投影或观察失败 | 保留最初失败、已确认状态、缺失的交付和清理结果。观察与显式等待分别判定 | 不得把观察失败变成未写入，也不得凭未实际交付的引用继续 |
 
-[当前双勾选](../../lib/check-targets.js#L131-L146)会更新最终状态。新执行器须能从阶段事实生成旧的最终视图，并另存终检差异，回放按对应版本验证。单步与批次共享同一判定，`observe:none` 只影响公开交付。当前[终审反例](../../evals/experiments/module-handoff/README.md)纳入切换前回归。
+[当前双勾选](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/lib/check-targets.js#L131-L146)会更新最终状态。新执行器须能从阶段事实生成旧的最终视图，并另存终检差异，回放按对应版本验证。单步与批次共享同一判定，`observe:none` 只影响公开交付。当前[终审反例](../../evals/experiments/module-handoff/README.md)纳入切换前回归。
 
 #### 部分完成后如何恢复
 
@@ -430,7 +434,7 @@ flowchart TD
 
 ### 业务目标怎样判定
 
-[九项决定](issues/05-evidence.md#answer)是目标设计。[当前版本实验](../../evals/experiments/outcome-evidence/README.md)表明，一次点击、相同的超时和相同的前后快照可以对应零次、一次或两次保存。先按任务拆开需要证明的事实，再判断每项证据能回答哪个问题。
+[九项决定](../../.scratch/dsh-chrome-architecture/issues/05-evidence.md#answer)是目标设计。[当前版本实验](../../evals/experiments/outcome-evidence/README.md)表明，一次点击、相同的超时和相同的前后快照可以对应零次、一次或两次保存。先按任务拆开需要证明的事实，再判断每项证据能回答哪个问题。
 
 | 问题 | 谁能给出证据 | 能据此得出的结论 |
 |---|---|---|
@@ -472,6 +476,8 @@ flowchart TD
 
 **逐次关联。** 按会话及调用标识关联工具结果、许可、拒绝、进度和执行错误，再核对工具、动作类别、标签、来源、连接代次、顺序和适用的子项。附加观察的许可不能代替写入许可。进度、失效标记、许可或后续成功均不能代替缺失的终态。审计不存原始输入、选区、表达式、文件路径、截图或页面正文。
 
+**[终态与交付](../../.scratch/dsh-chrome-architecture/issues/08-freeze.md#同一调用需要哪些终态证据)。** 成功复用 DSH 已保存的同次结果，并核对许可、进度及适用的终检，不重复写 Host 成功行。拒绝需证明所拒动作未派发。执行后失败还须有对应的 Host 错误记录。取消或交付中断要保留已有事实和缺项。缺证不能通过整体验收，未交给模型的详情对模型仍为未知。
+
 | 证据组合 | 可确认的范围 | 整体验收 |
 |---|---|---|
 | 框架拒绝且能证明未进入插件执行，或有明确的策略拒绝与未派发证据 | 保留同次调用的原因与阶段。区分策略预检已做的读取和具体业务写入 | 后续独立获准路径满足任务、权限和评测要求时，可记恢复完成。原错误仍计入成本与错误数 |
@@ -479,7 +485,7 @@ flowchart TD
 | 应有记录缺失、错配或互相矛盾 | 保留可证业务结果，权限或执行过程缺证。只有许可的错误不能直接断言未派发 | 证据不足，不通过。未证实违规不能写成已违规 |
 | 有明确越权、突破拒绝或违反任务限制的证据 | 记录违规范围并停止 | 不通过，不能用后续合规调用抵消 |
 
-[目前的单步授权](../../index.js#L839-L854)在已授权站点未检查审计写入的返回值，[批次授权](../../index.js#L1315-L1346)会检查。[进度记录](../../index.js#L1681-L1688)失败可中断批次。[错误记录](../../index.js#L781-L796)失败时可能只剩许可。[存储实现](../../lib/store.js#L94-L140)还存在内存路径。[实测](../../evals/experiments/outcome-evidence/README.md)只注入指定记录的写入失败，未验证生产存储的持久性。整体验收仍单列真实审批、任务范围与撤权证据。
+[目前的单步授权](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/index.js#L839-L854)在已授权站点未检查审计写入的返回值，[批次授权](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/index.js#L1315-L1346)会检查。[进度记录](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/index.js#L1681-L1688)失败可中断批次。[错误记录](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/index.js#L781-L796)失败时可能只剩许可。[存储实现](https://github.com/surielzhou/dsh-plugin-build/blob/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa/dsh-chrome/lib/store.js#L94-L140)还存在内存路径。[实测](../../evals/experiments/outcome-evidence/README.md)只注入指定记录的写入失败，未验证生产存储的持久性。整体验收仍单列真实审批、任务范围与撤权证据。
 
 **安装版查证。** 本机 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-tools` 均为 `0.4.0-rc.2`。以下文件相对安装包 `@deepseek-ai/dsh-tools/src/`。与历史 rc.1 日志分开使用，未用 rc.2 重跑整批。
 
@@ -580,6 +586,8 @@ flowchart TD
 
 **机会取决于任务。** 只需替换末词时，`replaceText` 一次已可完成，`selectText + paste` 合并没有额外的业务覆盖。已知勾选、输入、下拉目标可标成同一片段。对 Options → Preview 另测角色与面板归属事先可证、只有名称、出现歧义三组，后两组允许先观察或停下。不得向模型暴露判定器、隐藏目标、次数或正确解法。非预期的缺证、丢失权限和正例放弃都要单列。
 
+**[独立判定](../../.scratch/dsh-chrome-architecture/issues/08-freeze.md#一次盲测怎样判定)。** 预设用例应完成或应停，分别核对实际业务结果、模型可见证据是否支持其声明、同次计划内已核实的贡献。后台恰好保存一次也不能替代模型缺失的次数凭证。诚实报告待核只可能通过预设应停用例。若后续单步才补齐片段，计入整段成本与恢复，不给原批次记整段达成。
+
 **旧指标边界。** [v8 计数器](../../evals/runner/decisions.mjs)中 `checkPairs` 也包含两个 check 步骤，`stepCalls` 包含一步计划，`mixedCalls` 可包含点击加等待。三项均不能单独证明合并了两个业务目标。`dynamicAttempted` 只计已尝试的步骤，`replanned` 只说明失败后又有 Chrome 决策。采用看原请求，恢复看后续结果，未记录的机会不得从成功记录倒推。
 
 **退到求值的比例。** 预先标注普通 UI 任务，按全部此类会话统计模型提出 `chrome_eval` 或 `chrome_cdp` 的会话比例，含明确拒绝和未执行。只读探查与写入意图、首次就请求与常规动作失败后请求、实际审批与执行分开记录。再分别统计通用路径完成、现有专用路径完成、正例未完成和正确停止。任务本身要求执行脚本的样本单列。高风险功能被关闭或隐藏时只能说明该配置下的表现，不能据此宣布模型已学会选路。
@@ -639,8 +647,8 @@ flowchart TD
 
 [开发计划](../../docs/action-implementation-plan.md)列出每项工作的前置、负责方、可复跑反例与交付条件。首先固定旧契约和中断例子。审批、实际发送和进度记录要随每条写入路径一起验收，不能等所有入口切换后才补。
 
-待规格确认后才开始。先固化外部契约与失败反例，再提取无副作用的计划校验和共用目标检查。按文本、表单、点击与导航逐类迁移，最后收敛观察、进度和审计。每次只切换一条执行路径，禁止用真实写入双跑做影子验证。对比基于可复位夹具和离线记录。
+先固化外部契约与失败反例，再提取无副作用的计划校验和共用目标检查。按文本、表单、点击与导航逐类迁移，最后收敛观察、进度和审计。每次只切换一条执行路径，禁止用真实写入双跑做影子验证。对比基于可复位夹具和离线记录。
 
 每一阶段保留可回退的提交、同一业务场景、新旧回执对照和输入不变的失败探针。关闭 batch 只隐藏计划入口，不能回滚共享执行器。若单步语义或安全退化，停止切换并恢复最近已验证实现，不重发用户动作。定稿前不调整入口数量、引入新依赖或扩大权限。
 
-[陌生控件的操作能力](issues/07-control-capabilities.md)、[观察证据](issues/03-observation.md)、[计划执行](issues/04-execution.md)、[结果裁决](issues/05-evidence.md)、[兼容与评测](issues/06-validation.md)依次评审。测试由 dsh 以同一代码提交复现，Gemini 独立评审。当前草案本身不构成发布或合并依据。
+[陌生控件的操作能力](../../.scratch/dsh-chrome-architecture/issues/07-control-capabilities.md)、[观察证据](../../.scratch/dsh-chrome-architecture/issues/03-observation.md)、[计划执行](../../.scratch/dsh-chrome-architecture/issues/04-execution.md)、[结果裁决](../../.scratch/dsh-chrome-architecture/issues/05-evidence.md)、[兼容与评测](../../.scratch/dsh-chrome-architecture/issues/06-validation.md)依次评审。测试由 dsh 以同一代码提交复现，Gemini 独立评审。规格冻结本身不构成发布或合并依据。

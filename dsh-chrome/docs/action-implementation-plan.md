@@ -1,6 +1,6 @@
 # dsh-chrome 操作架构开发计划
 
-本计划用于拆分工作。表内全部是待执行任务，不代表已改动插件或关闭评审问题。以[操作规格](../.scratch/dsh-chrome-architecture/architecture.md)为准。[终审对照](../evals/experiments/module-handoff/README.md)记录当前失效顺序。入口、运行代码和评测版本以每次取证的提交为准。
+2027-01-02 已确认按 T1–T10 开发。各项验证进度见 [STATUS](../STATUS.md#verification)。以[操作规格](specs/dsh-chrome-actions.md)为准。[终审对照](../evals/experiments/module-handoff/README.md)记录当前失效顺序。入口、运行代码和评测版本以每次取证的提交为准。
 
 ## 先后顺序
 
@@ -21,7 +21,7 @@
 
 ## 验收归属
 
-[十六项评审的原问题](../.scratch/dsh-chrome-architecture/architecture.md#93-当前开放评审的覆盖)截至 2027-01-01 仍开放。下表指定收集证据的任务，已有局部回报继续保留。一次综合通过不能代替每项的验收。
+[十六项评审的原问题](specs/dsh-chrome-actions.md#93-当前开放评审的覆盖)截至 2027-01-01 仍开放。下表指定收集证据的任务，已有局部回报继续保留。一次综合通过不能代替每项的验收。
 
 | 原问题 | 主要任务 | 证据责任 |
 |---|---|---|

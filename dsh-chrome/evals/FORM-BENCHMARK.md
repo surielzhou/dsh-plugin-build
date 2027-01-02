@@ -4,7 +4,7 @@
 
 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 新增盲测反馈 #108–115 的定向检查及[指标](METRICS.md#表单专项form-v8)。v6 的驱动指纹纳入报告程序。C 组若出现批量调用，仅接受有明确预检拒绝证据的记录。遮挡任务须恰好一次点击尝试，工具错误与终态审计都要是 `OBSCURED`。若通过批次点击，最终回执只能有一项 `failed` 且 `dispatched:false`。
 
-[原始五批的逐对复算](experiments/decision-benefit/README.md)补充同一重复序号的决策差和耗时、token 比值。下一版的[分层统计](../.scratch/dsh-chrome-architecture/architecture.md#怎样分别判断可用采用和省轮)及[按场景验收](../.scratch/dsh-chrome-architecture/architecture.md#对照和决策轮次)仍是设计，当前 v8 驱动和历史门槛不变。
+[原始五批的逐对复算](experiments/decision-benefit/README.md)补充同一重复序号的决策差和耗时、token 比值。下一版的[分层统计](../docs/specs/dsh-chrome-actions.md#怎样分别判断可用采用和省轮)及[按场景验收](../docs/specs/dsh-chrome-actions.md#对照和决策轮次)仍是设计，当前 v8 驱动和历史门槛不变。
 
 ## 通用交互专项
 
@@ -16,7 +16,7 @@
 
 ## 既往结果
 
-[`1d7f592` 的 form-v8 实测与复算](experiments/form-v8/README.md)共 5 批 60 个会话。六场景全量页面 36/36，综合 35/36。混合、交互和动态专项各 6/6。D 组在全量中采用的批次均为双勾选。通用 steps 在混合专项用过 2/3 次，在交互专项用过 1/3 次，动态定位仍未自然采用。与旧版比较时需区分编辑判定变化。下一轮的[评测设计草案](../.scratch/dsh-chrome-architecture/architecture.md#92-建议的评测矩阵)另列自然采用、受控执行和安全停止。
+[`1d7f592` 的 form-v8 实测与复算](experiments/form-v8/README.md)共 5 批 60 个会话。六场景全量页面 36/36，综合 35/36。混合、交互和动态专项各 6/6。D 组在全量中采用的批次均为双勾选。通用 steps 在混合专项用过 2/3 次，在交互专项用过 1/3 次，动态定位仍未自然采用。与旧版比较时需区分编辑判定变化。下一轮的[评测设计草案](../docs/specs/dsh-chrome-actions.md#92-建议的评测矩阵)另列自然采用、受控执行和安全停止。
 
 `4014582` 的 `form-v7-1798682421716-13310` 用原驱动回放为 0/6，C、D 都是 0/3。5 次有 `wrong_input`，另 1 次重开页面并打乱顺序。D 的动态定位尝试为 0/3，C → D 调用 80 → 106，E2E 221.260 → 389.631 秒。D1 超时，D 组令牌总量缺失。C3 和 D1 均重开页面，D2 的 `selectText + type` 导致追加，D3 遇到局部选区粘贴拒绝。旧判定与新判定不同，保留原结果。 同版默认六场景 36/36，混合任务 6/6，双勾选门槛通过。旧版结果见[原始批次编号与对照](../STATUS.md#verification)。
 

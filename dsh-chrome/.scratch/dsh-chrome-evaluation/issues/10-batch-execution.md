@@ -36,7 +36,7 @@ Blocked by: —
 - 单步和批次共用文本读回与选区验证。后续 `click` / `check` 可按唯一角色和名称定位预检时尚未出现的控件。拒绝任意脚本、跨步骤猜测和批内坐标。详见[通用交互取舍](../../../docs/research/chrome-interaction-review.md#通用交互与组件边界)。
 - #116 和 #113 保留显式等待。已知后续目标时让下一步直接检查文档和定位，普通文本自动观察在核实写入后按页面反馈决定是否补等。按[同接口耗时对照](../../../evals/INTERACTION-BENCHMARK.md#同接口耗时对照)核对完成、错误写入、观察与耗时。
 - #117–#125 采用通用文本范围替换和批内选区绑定。单步自动观察在已核实的同源跳转上最多重读一次。标题和小分区进入大页排序。`fill` 零写入拒绝时核对文档后保留引用。
-- [隔离 Chrome](../../../test/plan-e2e.mjs) 已通过混合操作、末步导航与中断用例。新清单 v32 和 [form-v8](../../../evals/FORM-BENCHMARK.md) 分别核验正式结果、原六场景与独立 `mixed`、`interaction`、`dynamic`。[同版复算](../../../evals/experiments/form-v8/README.md)确认双勾选达到原门槛。全量 D 组通用 steps 0/18，混合专项 2/3，动态定位 0/3。业务长任务与独立评审待验，票保持开放。后续执行边界见[操作架构草案](../../dsh-chrome-architecture/architecture.md)。
+- [隔离 Chrome](../../../test/plan-e2e.mjs) 已通过混合操作、末步导航与中断用例。新清单 v32 和 [form-v8](../../../evals/FORM-BENCHMARK.md) 分别核验正式结果、原六场景与独立 `mixed`、`interaction`、`dynamic`。[同版复算](../../../evals/experiments/form-v8/README.md)确认双勾选达到原门槛。全量 D 组通用 steps 0/18，混合专项 2/3，动态定位 0/3。业务长任务与独立评审待验，票保持开放。后续执行边界见[操作架构草案](../../../docs/specs/dsh-chrome-actions.md)。
 
 ### 双勾选试验历史
 
