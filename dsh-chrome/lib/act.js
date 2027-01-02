@@ -5,7 +5,7 @@ import { ChromeBridgeError } from './errors.js';
 import { checkTargets, batchFailure } from './check-targets.js';
 import { probeEditor, replaceEditor } from './editor.js';
 import { dispatchEdit, editField, editOptions, textActions } from './editable.js';
-import { pinTarget } from './plan-targets.js';
+import { pinPanel, pinTarget } from './plan-targets.js';
 import { findOption, prepareFields, chooseOption, fillFailure, fillFields, hitTest, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
 
 export { validateFormArgs };
@@ -536,10 +536,11 @@ export async function runChromeAct(options, page) {
         });
       } else if (action === 'fill') {
         result = await fillFields({ call: grouped, resolve, fields: args.fields, signal,
-          deadline: Date.now() + timeouts.navigationMs, onDispatch, onReadback: options.onReadback, verifyField: options.verifyField });
+          deadline: Date.now() + timeouts.navigationMs, onDispatch, onReadback: options.onReadback, verifyField: options.verifyField, onPart:options.onPart });
       } else {
         const { objectId } = await resolve(args.ref);
         result = await chooseOption({ call: grouped, objectId, option: args.option, signal, onReadback: options.onReadback,
+          retainProof: options.retainProof, onPart:options.onPart,
           click: (target, verify) => clickElement({ ...pointer, refCall: grouped }, target, {
             verify: async () => { await options.verifyStep?.(); await verify(); },
           }) });
@@ -561,21 +562,25 @@ export async function runChromeAct(options, page) {
     if (action !== 'focus' && action !== 'replaceText' && typeof args.text !== 'string') {
       throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Provide text explicitly.');
     }
-    const input = editOptions(args, true);
+    const {prepared, selections} = options;
+    const input = editOptions(args, !prepared);
     const { text, clear } = input;
-    const objectGroup = 'edit-' + randomUUID();
+    const objectGroup = options.objectGroup ?? 'edit-' + randomUUID();
+    let verify;
     try {
       const resolve = (method, params) => refCall(method, method === 'DOM.resolveNode' ? { ...params, objectGroup } : params);
-      const { objectId } = await resolveRefObject(resolve, refs, args.ref);
-      const before = await rootFrame(call);
-      const safe = await callOn(refCall, objectId, String(canType), !!args.pressEnter, false);
-      if (safe === 'non-text') throw new ChromeBridgeError('INVALID_ACTION', 'No write sent. Use a text field for type.');
-      if (safe !== true && !(action === 'setValue' && safe === 'native-date')) {
-        throw new ChromeBridgeError('INVALID_ACTION', safe === 'native-date'
-          ? 'No write sent. Use setValue for a complete native date/time value.'
-          : 'No write sent. pressEnter requires a standalone text/search input without form or option selection. Refresh refs with chrome_snapshot. For text entry alone omit pressEnter.');
+      const objectId = prepared?.node ?? (await resolveRefObject(resolve, refs, args.ref)).objectId;
+      const before = !prepared || args.waitFor || prepared.editor ? await rootFrame(call) : null;
+      if (!prepared) {
+        const safe = await callOn(refCall, objectId, String(canType), !!args.pressEnter, false);
+        if (safe === 'non-text') throw new ChromeBridgeError('INVALID_ACTION', 'No write sent. Use a text field for type.');
+        if (safe !== true && !(action === 'setValue' && safe === 'native-date')) {
+          throw new ChromeBridgeError('INVALID_ACTION', safe === 'native-date'
+            ? 'No write sent. Use setValue for a complete native date/time value.'
+            : 'No write sent. pressEnter requires a standalone text/search input without form or option selection. Refresh refs with chrome_snapshot. For text entry alone omit pressEnter.');
+        }
       }
-      const editor = await probeEditor({ refCall, objectId, objectGroup });
+      const editor = prepared ? prepared.editor : await probeEditor({ refCall, objectId, objectGroup });
       if (editor) {
         if (!clear) throw new ChromeBridgeError('INVALID_ACTION', 'No write sent. Use setValue for a complete editor document.');
         return await replaceEditor({ refCall, writeRef, text, editor, settle: async result => {
@@ -583,15 +588,19 @@ export async function runChromeAct(options, page) {
           return finish(result, before);
         } });
       }
-      const edit = await dispatchEdit({ call: refCall, objectId, objectGroup, input, onDispatch });
+      const edit = await dispatchEdit({ call: refCall, objectId, objectGroup, input, onDispatch,
+        prior:action === 'paste' && selections?.get(objectId), onPrepared: read => { verify = read; } });
+      if (action === 'selectText') selections?.set(objectId,edit.handle);
+      else selections?.delete(objectId);
       if (args.pressEnter) {
         await edit.verify();
         const safe = await callOn(refCall, objectId, String(canType), true, true, text, clear);
         if (safe !== true) throw new ChromeBridgeError('INVALID_ACTION', 'Text may have changed. Enter was not sent. Read back the field before another action.');
+        await options.onPart?.('edit',1);
         await sendKey(refCall, release, keyDescriptor('Enter'), onDispatch);
       }
       options.onReadback?.();
-      if (!args.waitFor && action !== 'focus' && action !== 'selectText') {
+      if (!prepared && !args.waitFor && action !== 'focus' && action !== 'selectText') {
         await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
       }
       const result = action === 'focus' ? { focused: true }
@@ -600,8 +609,14 @@ export async function runChromeAct(options, page) {
       const settled = await finish(result, before);
       if (!args.pressEnter) await edit.verify();
       return { ...settled, verified: true };
+    } catch (error) {
+      // A readback confirms the value only. It cannot attribute a write or confirm Enter.
+      if (verify && error.code === 'TIMEOUT' && !signal?.aborted && !['focus','selectText'].includes(action)) {
+        try { await verify(); error.valueMatched = true; } catch {}
+      }
+      throw error;
     } finally {
-      await releaseGroup(objectGroup).catch(() => {});
+      if (!prepared) await releaseGroup(objectGroup).catch(() => {});
     }
   }
 
@@ -729,11 +744,25 @@ async function runPlan(options, page) {
   // A locator only describes a control an earlier action will expose. Never
   // substitute another element for an existing ref or publish a synthetic ref.
   let root;
-  async function locate({role, name}, wait = false) {
+  const panels = new Map();
+  async function locate({role, name, openedBy}, wait = false) {
     const until = Math.min(batchDeadline, Date.now() + 2500);
     do {
+      let scope = {nodeId:root};
+      if (openedBy) {
+        const result = await call('Runtime.callFunctionOn', {
+          objectId:panels.get(openedBy), functionDeclaration:'function () { return this.region(true); }',
+        });
+        if (result?.exceptionDetails || result?.result?.value === false) changed();
+        if (!result?.result?.objectId) {
+          if (!wait) changed();
+          await delay(100,signal);
+          continue;
+        }
+        scope = {objectId:result.result.objectId};
+      }
       const { nodes } = await call('Accessibility.queryAXTree', {
-        nodeId: root, accessibleName: name, role,
+        ...scope, accessibleName: name, role,
       }, Math.max(1, until - Date.now()));
       if (!Array.isArray(nodes)) refuse();
       const choices = nodes.filter(n => !n.ignored && n.role?.value === role && n.name?.value === name);
@@ -753,6 +782,24 @@ async function runPlan(options, page) {
     if (!bound.has(ref)) bound.set(ref, (await resolveRefObject(call, refs, ref, false)).objectId);
     return bound.get(ref);
   }
+  // Keep projections and checks on their original document. No field value leaves Chrome.
+  const projected = new Map(), producers = new Map();
+  const proof = objectId => ({objectId});
+  const family = ref => refs.get(ref)?.backendDOMNodeId;
+  async function project(node, id, input) {
+    const prior = projected.get(family(id));
+    const handle = await remote(node, editField, [{value:'plan'},{value:input},...(prior ? [proof(prior)] : [])]);
+    if (input.action !== 'focus') projected.set(family(id),handle);
+    return handle;
+  }
+  async function joint(handles) {
+    if (!handles.length) return;
+    const result = await call('Runtime.callFunctionOn',{
+      objectId:handles[0],arguments:handles.slice(1).map(proof),returnByValue:true,
+      functionDeclaration:'function (...others) { return [this,...others].every(p => p.verify() === true); }',
+    });
+    if (result?.exceptionDetails || result?.result?.value !== true) changed();
+  }
   async function prepare(step) {
     const { action, ref, checked, values, fields } = step;
     if (action === 'back' || action === 'forward') {
@@ -765,7 +812,7 @@ async function runPlan(options, page) {
       const node = await resolve(ref);
       const editor = await probeEditor({ refCall: call, objectId: node, objectGroup });
       if (editor && !editOptions(step).clear) refuse();
-      if (editor) return { node, editor };
+      if (editor) return { node, editor, goals:new Map([[family(ref),[editor]]]) };
     }
     const pins = [];
     for (const id of fields?.map(f => f.ref) ?? (ref ? [ref] : [])) {
@@ -773,8 +820,26 @@ async function runPlan(options, page) {
       pins.push(await remote(node, pinTarget, [action, checked, values].map(value => ({ value: value ?? null }))));
     }
     const node = bound.get(ref);
+    const goals = new Map();
+    const edits = [];
+    if (textActions.has(action) || fields) {
+      for (const [i, field] of (fields ?? [step]).entries()) {
+        const input = fields ? editOptions({...field,action:'type',clear:field.clear !== false}) : editOptions(step);
+        const projection = await project(bound.get(field.ref),field.ref,input);
+        edits.push(projection);
+        if (!['focus','selectText'].includes(action)) goals.set(family(field.ref),[pins[i],projection]);
+      }
+    } else if (['check','select','choose'].includes(action)) {
+      goals.set(family(ref),pins);
+      producers.set(family(ref),{checked,pin:pins[0]});
+    }
     const read = async index => {
       if (step.locator && await locate(step.locator) !== refs.get(ref).backendDOMNodeId) changed();
+      if (step.locator?.openedBy) {
+        const opener = step.locator.openedBy;
+        await prepared[opener-1].read();
+        if (!await callOnPanel(panels.get(opener),node)) changed();
+      }
       let state;
       for (const pin of index === undefined ? pins : [pins[index]]) {
         state = await callOn(call, pin, 'function () { return this.read(); }');
@@ -784,21 +849,54 @@ async function runPlan(options, page) {
       return state;
     };
     if (fields) await remote(bound.get(fields[0].ref), prepareFields, fields.slice(1).map(f => ({ objectId: bound.get(f.ref) })));
-    if (textActions.has(action) && !await callOn(call, node, String(editField), 'plan', editOptions(step))) refuse();
+    if (action === 'key' && !projected.has(family(ref)) && !steps.slice(0,steps.indexOf(step)).some(s=>s.ref===ref && ['focus','click'].includes(s.action))
+        && !(await callOn(call,pins[0],'function () { return this.read(); }'))?.focused) refuse();
     if (action === 'choose' && !['closed','open','listbox'].includes(
       await callOn(call, node, String(findOption), 'open', step.option.trim()))) refuse();
-    return { node, read };
+    return { node, read, goals, edits };
+  }
+  async function callOnPanel(panel,node) {
+    const result = await call('Runtime.callFunctionOn',{objectId:panel,arguments:[proof(node)],returnByValue:true,
+      functionDeclaration:'function (target) { return this.region(true,target); }'});
+    return result?.result?.value === true;
+  }
+  async function conditionPin(condition) {
+    const {ref,checked,values,value} = condition;
+    const node = await resolve(ref);
+    if (value !== undefined && await probeEditor({refCall:call,objectId:node,objectGroup})) refuse();
+    const kind = values ? 'select' : value !== undefined ? 'value' : 'check';
+    const pin = await remote(node,pinTarget,[kind,checked,values,condition].map(v=>({value:v??null})));
+    const previous = projected.get(family(ref));
+    if (previous && value !== undefined) {
+      if (!await callOn(call,previous,'function (v) { return this.expected === v; }',value)) refuse();
+    } else {
+      const prior = producers.get(family(ref));
+      if (!prior) await joint([pin]);
+      else if (kind === 'check' ? prior.checked !== checked : kind !== 'select' ||
+        !await callOn(call,prior.pin,'function (v) { return this.matches(v); }',values)) refuse();
+    }
+    return pin;
   }
   const selections = new Map();
+  const prepared = [], conditions = [], final = new Map();
   let active;
   try {
     await call('DOM.enable', {});
-    const prepared = [];
     for (const step of steps) {
       if (step.waitFor?.selector) await validateSelector(call, step.waitFor.selector);
+      const checks = [];
+      for (const condition of step.requires ?? []) {
+        checks.push(typeof condition === 'number' ? condition-1 : await conditionPin(condition));
+      }
+      conditions.push(checks);
       if (step.locator) {
-        root ??= (await call('DOM.getDocument', { depth: 0 })).root?.nodeId;
-        if (!root || await locate(step.locator)) refuse();
+        const opener = step.locator.openedBy;
+        if (opener) {
+          if (!panels.has(opener)) panels.set(opener,await remote(prepared[opener-1].node,pinPanel,[]));
+        } else {
+          root ??= (await call('DOM.getDocument', { depth: 0 })).root?.nodeId;
+          if (!root || await locate(step.locator)) refuse();
+        }
       }
       prepared.push(step.locator ? null : await prepare(step));
     }
@@ -812,7 +910,12 @@ async function runPlan(options, page) {
         prepared[i] = await prepare(step);
       }
       const { action } = step;
-      const { read, node, history } = prepared[i];
+      const { read, node, history, goals, edits } = prepared[i];
+      const requirements = conditions[i].flatMap(c => typeof c === 'number' ? [...prepared[c].goals.values()].flat() : [c]);
+      const checkInputs = async index => {
+        await joint(requirements);
+        if (edits?.[index] && !await callOn(call,edits[index],'function () { return this.ready(); }')) changed();
+      };
       const onDispatch = () => {
         item.status = 'unknown';
         item.dispatched = true;
@@ -820,8 +923,13 @@ async function runPlan(options, page) {
       };
       await checkRef();
       const state = await read?.();
+      await checkInputs(0);
+      const navigating = ['navigate','back','forward','reload'].includes(action);
+      if (navigating) await joint([...final.values()].flat());
       const verifyStep = async () => {
         const current = await read();
+        if (panels.has(i+1) && !await callOn(call,panels.get(i+1),'function () { return this.region(false); }')) changed();
+        await joint(requirements);
         if (action === 'check' && current.matched) changed();
       };
       if (action === 'check') {
@@ -829,27 +937,6 @@ async function runPlan(options, page) {
           await clickElement({ refCall: call, release: page.release, signal, onDispatch }, node, { verify: verifyStep });
           if (!(await read()).matched) changed();
         }
-      } else if (prepared[i].editor) {
-        const before = step.waitFor && await options.checkPage();
-        await replaceEditor({ refCall: call, writeRef: (m,p) => call(m,p,undefined,onDispatch),
-          text: step.text, editor: prepared[i].editor, settle: async result => {
-            if (before) await waitForCondition({ call, currentPage: options.checkPage, before,
-              waitFor: step.waitFor, deadline: Date.now() + (step.waitFor.timeoutMs ?? 5000), signal,
-              isUrlAuthorized: options.isUrlAuthorized });
-            else await settleAfterAction(call, await rootFrame(call), options.timeouts.navigationMs, signal, options.isUrlAuthorized);
-            return result;
-          } });
-      } else if (textActions.has(action)) {
-        const before = step.waitFor && await options.checkPage();
-        const input = editOptions(step);
-        const prior = action === 'paste' && selections.get(node);
-        const edit = await dispatchEdit({ call, objectId: node, objectGroup, input, onDispatch, prior });
-        if (before) await waitForCondition({ call, currentPage: options.checkPage, before,
-          waitFor: step.waitFor, deadline: Date.now() + (step.waitFor.timeoutMs ?? 5000), signal,
-          isUrlAuthorized: options.isUrlAuthorized });
-        await edit.verify();
-        if (action === 'selectText') selections.set(node, edit.handle);
-        else selections.delete(node);
       } else {
         // Recheck the old document directly before navigation. Its replacement
         // is expected during the subsequent read-only load wait.
@@ -857,18 +944,27 @@ async function runPlan(options, page) {
           ? call(method, ...args) : page.call(method, ...args);
         // The next locator already polls in the pinned document. Do not
         // sleep for navigation before looking for that explicit condition.
-        await runChromeAct({ ...options, refs, action, args: step, onDispatch, verifyStep, verifyField: read,
-          signal, history, nextLocator: steps[i + 1]?.locator },
+        const {requires, ...args} = step;
+        await runChromeAct({ ...options, refs, action, args, onDispatch, verifyStep,
+          verifyField: async index => { await read(index); await checkInputs(index); },
+          retainProof: handle => { if (!handle) changed(); goals.get(family(step.ref)).push(handle); },
+          onPart:(kind,index) => options.onPart?.(kind,index,i+1),
+          prepared:prepared[i], objectGroup, selections, signal, history, nextLocator: steps[i + 1]?.locator },
           { ...page, call: navigate, refCall: call });
         if (action === 'select' && !(await read()).matched) changed();
       }
-      if (!['navigate','back','forward','reload'].includes(action)) await checkRef();
+      if (!navigating) await checkRef();
+      for (const [id,handles] of goals ?? []) final.set(id,handles);
+      if (i === steps.length-1 && !navigating) {
+        const temporary = ['focus','selectText'].includes(action) ? edits : [];
+        await joint([...final.values()].flat().concat(temporary));
+      }
       if (signal.aborted) throw new ChromeBridgeError('CANCELLED', 'Batch stopped.');
       item.status = textActions.has(action) || ['check','choose','fill','select'].includes(action)
         ? (item.dispatched ? 'verified' : 'skipped') : 'completed';
       await options.onBatchProgress(receipt());
     }
-    return { plan: true, batch: receipt(), ...(prepared.some(step => step.editor) && { editorVerified: true }) };
+    return { plan: true, finalVerified:true, batch: receipt(), ...(prepared.some(step => step.editor) && { editorVerified: true }) };
   } catch (error) {
     if (active?.status === 'unattempted') active.status = 'failed';
     if (active && ['failed', 'unknown'].includes(active.status)) await options.onBatchProgress(receipt()).catch(() => {});

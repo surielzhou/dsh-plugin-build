@@ -44,7 +44,8 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   };
   if (!usable() || /\r/.test(text) || ((input || (editable && this.contentEditable !== 'plaintext-only')) && /\n/.test(text))) return false;
   const value = () => editable ? this.textContent : this.value;
-  const previous = value();
+  const projected = mode === 'plan' && prior;
+  const previous = projected ? prior.expected : value();
   const focused = () => usable() && document.activeElement === this;
   const range = () => {
     if (!editable) return [this.selectionStart, this.selectionEnd];
@@ -58,16 +59,19 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
     return [start, start + current.toString().length];
   };
   let start = clear ? 0 : previous.length, end = previous.length;
-  // A previous step may supply the value/selection. Preflight capabilities
-  // for the whole plan, then bind the exact match at execution time.
-  if (paste && mode !== 'plan') {
-    if (!focused() || (prior && !prior.verify(this))) return false;
-    [start, end] = range();
+  if (paste) {
+    if (projected) {
+      if (!prior.selection) return false;
+      [start, end] = prior.selection;
+    } else {
+      if (!focused() || (prior && !prior.verify(this))) return false;
+      [start, end] = range();
+    }
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > previous.length) return false;
     if (expectedSelection !== undefined && (previous.slice(start, end) !== expectedSelection ||
       (!prior && expectedSelection && previous.indexOf(expectedSelection) !== previous.lastIndexOf(expectedSelection)))) return false;
   }
-  if (replace || (select && mode !== 'plan')) {
+  if (replace || select) {
     const needle = replace ? oldText : text;
     const match = prefix + needle + suffix;
     const i = previous.indexOf(match);
@@ -83,8 +87,14 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
     copy.value = expected;
     if (copy.value !== expected || !copy.validity.valid) return false;
   }
-  if (!editable && this.maxLength >= 0 && (paste && mode === 'plan' ? text.length : expected.length) > this.maxLength) return false;
-  if (mode === 'probe' || mode === 'plan') return true;
+  if (!editable && this.maxLength >= 0 && expected.length > this.maxLength) return false;
+  if (mode === 'plan') return {
+    expected, selection: select ? [start,end] : undefined,
+    ready: () => usable() && (clear || value() === previous),
+    verify: () => usable() && value() === expected && (!focus || focused()) &&
+      (!select || (focused() && range()[0] === start && range()[1] === end)),
+  };
+  if (mode === 'probe') return true;
   if (mode !== 'prepare') return false;
   this.scrollIntoView({ block: 'center', inline: 'center' });
   if (!usable()) return false;
@@ -146,7 +156,7 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   return { ready, verify, insert: !!text };
 }
 
-export async function dispatchEdit({ call, objectId, objectGroup, input, onDispatch, prior }) {
+export async function dispatchEdit({ call, objectId, objectGroup, input, onDispatch, prior, onPrepared }) {
   const fail = () => new ChromeBridgeError('ACTION_FAILED', 'Could not confirm the edit or selection. Check the current state before continuing. Do not repeat the write.');
   const execute = mode => call('Runtime.callFunctionOn', {
     objectId, objectGroup, functionDeclaration: String(editField), returnByValue: mode === 'probe',
@@ -168,12 +178,14 @@ export async function dispatchEdit({ call, objectId, objectGroup, input, onDispa
     if (result?.exceptionDetails) throw fail();
     return result?.result?.value;
   }
+  async function verify() {
+    if (await read(function () { return this.verify(); }) !== true) throw fail();
+  }
+  onPrepared?.(verify);
   if (input.text && !['focus', 'selectText'].includes(input.action)) {
     const insert = await read(function () { return !this.insert ? false : this.ready() ? true : null; });
     if (insert === true) await call('Input.insertText', { text: input.text }, undefined, onDispatch);
     else if (insert !== false) throw fail();
   }
-  return { handle, async verify() {
-    if (await read(function () { return this.verify(); }) !== true) throw fail();
-  } };
+  return { handle, verify };
 }

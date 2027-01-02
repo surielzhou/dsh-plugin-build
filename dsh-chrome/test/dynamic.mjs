@@ -17,6 +17,24 @@ export async function verifyDynamic({host, cdp, evaluate, ref}) {
   const next = { action: 'click', locator:{role:'button',name:'Preview'} };
   const plan = (id, step = next) => host.act({action:'batch', steps:[{action:'click',ref:id}, step]});
   const button = '<button>Preview</button>';
+  // A matching background button must neither veto a scoped target nor substitute for it.
+  for (const mode of ['linked','missing','duplicate','swapped','unlinked']) {
+    await page(`document.body.innerHTML='<button id="launch" aria-expanded="false" aria-controls="panel">Open</button><button id="outside">Preview</button><div id="panel" hidden></div>';
+      window.panel = document.querySelector('#panel');window.log=[];
+      outside.onclick=()=>log.push('outside');
+      launch.onclick=()=>{
+        log.push('open');panel.hidden=false;launch.setAttribute('aria-expanded','true');
+        panel.innerHTML=${JSON.stringify(button.repeat(mode==='missing'?0:mode==='duplicate'?2:1))};
+        panel.onclick=()=>log.push('inside');
+        if (${mode==='swapped'}) launch.setAttribute('aria-controls','outside');
+      };
+      if (${mode==='unlinked'}) launch.removeAttribute('aria-controls');true`);
+    const id=ref(await host.snapshot({interactiveOnly:true}),'Open','button');
+    const action=plan(id,{...next,locator:{...next.locator,openedBy:1}});
+    if (mode==='linked') await action;
+    else await assert.rejects(action);
+    assert.deepEqual(await page('log'),mode==='linked'?['open','inside']:mode==='unlinked'?[]:['open'],mode);
+  }
   const first = await open(button);
   const reply = await plan(first);
   assert.deepEqual(reply.batch.items.map(i=>i.status),['completed','completed']);

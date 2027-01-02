@@ -307,7 +307,8 @@ export function apply(ctx, config) {
     // Bound each transport call by the remaining batch budget, including
     // document probes. Input releases retain their independent cleanup budget.
     function batchOptions(options) {
-      const deadline = policyContext.get(exec)?.batchDeadline;
+      const policy = policyContext.get(exec);
+      const deadline = policy?.batchDeadline ?? policy?.callDeadline;
       if (!deadline) return options;
       const left = deadline - Date.now();
       if (left <= 0) throw new ChromeBridgeError('TIMEOUT', 'Batch deadline expired.');
@@ -339,12 +340,12 @@ export function apply(ctx, config) {
             sent?.();
           }};
         }
-        const bounded = policy?.batchDeadline && (method === 'debugger.attach' || guard !== check);
+        const bounded = policy?.callDeadline && (method === 'debugger.attach' || guard !== check);
         if (bounded) options = batchOptions(options);
         const result = await request(method, params, { ...options, waitForConnectionMs: 0 }, check, bounded ? () => {
             guard();
             batchOptions(options);
-            checkOrigin(exec, entry, entry.url, policy.pageOrigin);
+            if (policy.batchDeadline) checkOrigin(exec, entry, entry.url, policy.pageOrigin);
           } : guard);
         if (tracked && policy.delivery) policy.delivery.acknowledged++;
         return result;
@@ -363,10 +364,29 @@ export function apply(ctx, config) {
     }
     return {
       check, send, sendBound, epoch, current, checkVersion, ownsVersion, readExposedTab,
-      releaseInput: (method, params, options) => send(method, params, options, check),
+      releaseInput: async (method, params, options) => {
+        const policy = policyContext.get(exec);
+        const expired = Date.now() >= (policy.batchDeadline ?? policy.callDeadline ?? Infinity);
+        const denied = !accessFor(entry.url, policy.onceOrigins).allowed;
+        if ((expired || denied || exec.signal?.aborted) && params.params?.type === 'mouseReleased') {
+          params = {...params,params:{...params.params,x:-1,y:-1}};
+        }
+        const response = await send(method,params,options,check);
+        if (expired) throw new ChromeBridgeError('TIMEOUT','Batch deadline expired.');
+        if (denied && params.method?.startsWith('Input.')) checkOrigin(exec,entry,entry.url,policy.pageOrigin);
+        return response;
+      },
       // The bridge calls onSent synchronously after the guarded send. Fence
       // earlier observations now, retaining the ref table for this action's
       // remaining checks and the existing finally/claim cleanup contract.
+      checkQueuedWrite() {
+        checkVersion();
+        if (overlapped) {
+          const policy = policyContext.get(exec);
+          policy.executionDenied = true;
+          throw new ChromeBridgeError(policy.usesRef ? 'STALE_REF' : 'STALE_STATE', 'Another write was in flight. Check the page before continuing.');
+        }
+      },
       checkPublication() {
         checkVersion();
         if (overlapped || writing.has(tabId)) throw new ChromeBridgeError('STALE_STATE', 'Observation overlapped a page write. Read again.');
@@ -784,6 +804,7 @@ export function apply(ctx, config) {
       claimChanged: binding?.claimChanged || undefined,
       snapshotInvalidated: binding?.shouldReportInvalidation || undefined,
       ...(fields.decision === 'error' && context?.binding && {writeAttempted: !!context.writeAttempted, delivery:context.delivery}),
+      part:fields.part, valueMatched:fields.valueMatched,
       batch: fields.batch,
     });
   }
@@ -804,7 +825,7 @@ export function apply(ctx, config) {
           const run = () => options.execute(policy?.approvedArgs ?? args, exec);
           const value = policy?.binding && ['chrome_eval','chrome_upload','chrome_cdp'].includes(exec.name)
             ? await withTabActionQueue(policy.tabId, async () => {
-                tabForExecution(exec, args).binding.checkVersion();
+                tabForExecution(exec, args).binding.checkQueuedWrite();
                 try { return await run(); }
                 finally { policy.binding.finishWrite(); }
               })
@@ -817,15 +838,28 @@ export function apply(ctx, config) {
           // A grant alone cannot distinguish a pre-dispatch stop from a lost receipt.
           const recorded = await audit(exec, {
             origin: context?.origin, actionClass: context?.actionClass ?? auditFieldsFor(exec).actionClass,
-            decision: 'error', batch, reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
+            decision: 'error', batch, valueMatched:error?.valueMatched, reasonCode: typeof error?.code === 'string' ? error.code : 'ACTION_FAILED',
           });
-          if (!recorded && error instanceof Error) {
-            error.message += ' Error audit missing. Stop and verify the operation.';
-            error.retryable = false;
+          if (batch && !error?.batch) error = batchFailure(error, batch, context.batchArgs?.steps);
+          if (context?.completedFields && !error?.fields) error = fillFailure(error, context.completedFields);
+          if (error instanceof Error) {
+            if (!recorded) {
+              error.message += ' Error audit missing. Stop and verify the operation.';
+              error.retryable = false;
+            }
+            if (error.valueMatched) error.message += ' The pinned field matched on readback. Cause and any further effect remain unknown.';
+            if (context?.parts) {
+              error.parts = context.parts;
+              error.message += ' Completed sub-operations: ' + context.parts.map(p=>p.step+'.'+p.kind+' '+p.index).join(', ') + '.';
+            }
           }
-          if (batch && !error?.batch) throw batchFailure(error, batch, context.batchArgs?.steps);
-          if (context?.completedFields && !error?.fields) throw fillFailure(error, context.completedFields);
-          if (context?.writeAttempted && error instanceof Error && !(error instanceof SelectRefusal)) {
+          const handoff = context?.handoff;
+          if (handoff && recorded && context.binding.current() && !exec.signal?.aborted &&
+              handoff.entry.snapshotId === handoff.view.snapshotId && accessFor(handoff.view.url).allowed) {
+            error.observation = handoff.view;
+            error.message += '\nFresh snapshot (untrusted page data):\n'+handoff.view.text;
+          }
+          if (context?.writeAttempted && error instanceof Error && !(error instanceof SelectRefusal) && !batch) {
             error.retryable = false;
             error.message += ' A write may have occurred. Re-observe the page, do not repeat the write.';
           }
@@ -1052,7 +1086,7 @@ export function apply(ctx, config) {
         else if (['viewId','x','y','toX','toY'].some(k => Object.hasOwn(args,k))) {
           throw new ChromeBridgeError('INVALID_ARGS', 'Coordinates require point or drag.');
         }
-        if (Object.hasOwn(args, 'locator')) throw new ChromeBridgeError('INVALID_ARGS', 'Use locator only in a later batch step.');
+        if (Object.hasOwn(args,'locator') || Object.hasOwn(args,'requires')) throw new ChromeBridgeError('INVALID_ARGS', 'Use locator and requires only in batch steps.');
         if (args.action === 'batch') {
           if (!DEFAULTS.experimentalBatch) throw new ChromeBridgeError('INVALID_ARGS', 'No write sent. Batch is disabled. Use individual actions.');
           if (Object.keys(args).some(k => !['action', 'targets', 'steps', 'tabId', 'observe'].includes(k))
@@ -1210,7 +1244,10 @@ export function apply(ctx, config) {
         || (args.action === 'scroll' && args.ref !== undefined)));
     const context = { actionClass, tabId, binding, usesRef };
     if (highRiskCapability) context.approvedArgs = args;
-    if (exec.name === 'chrome_act') context.actArgs = args;
+    if (exec.name === 'chrome_act') {
+      context.actArgs = args;
+      if (args.action === 'batch') context.callDeadline = Date.now() + DEFAULTS.actionTimeoutMs;
+    }
     policyContext.set(exec, context);
     let tab;
     try {
@@ -1617,6 +1654,7 @@ export function apply(ctx, config) {
         const lines = [];
         const where = value?.url ? ` at ${value.url}` : '';
         lines.push(`${value?.action || 'action'} on tab ${value?.tabId ?? '?'}${where}${value?.title ? ` — ${value.title}` : ''}`);
+        if (value?.observationError) lines.push('Additional observation failed ('+value.observationError+'). Check the page before continuing. Do not repeat completed actions.');
         if (value?.navigated) lines.push('Navigation observed. Check the new page for the intended outcome.');
         if (value?.resultKnown === false) lines.push('The old page closed before verification. Do not repeat the write.');
         if (value?.selected) lines.push(`selected: ${JSON.stringify(value.selected)}`);
@@ -1631,7 +1669,7 @@ export function apply(ctx, config) {
         if (value?.batch) {
           const { items } = value.batch;
           lines.push(items.map((item, i) => (i + 1) + ' ' + item.status).join(', '));
-          if (value.plan) lines.push('Verified or skipped = state checked at that step. Completed = action finished. Confirm the final outcome from the page.');
+          if (value.plan) lines.push('Verified or skipped = checked at that step. Completed = action finished. Persistent field goals rechecked together before exit or navigation. Verify any business result separately.');
           if (value.ok && !value.plan && items.length === 2 && items.every(item => ['verified', 'skipped'].includes(item.status))) {
             lines.push('Both targets matched the requested states on final readback.');
             if (value.batchRefs?.length === 2 && value.observation) {
@@ -1691,11 +1729,10 @@ export function apply(ctx, config) {
       const slot = await runTabActionSlot(withTabActionQueue, tabId, {
         run: async () => {
           binding.check();
-          if (!observe && mutating) binding.checkVersion();
+          if (observe && autoObserve && action === 'key') checkOrigin(exec, entry, entry.url, policy.pageOrigin);
+          if (mutating || action === 'scroll') binding.checkQueuedWrite();
+          else if (observe) binding.checkVersion();
           if (observe) {
-            // A queued unscoped key may now address a different origin.
-            if (autoObserve && action === 'key') checkOrigin(exec, entry, entry.url, policy.pageOrigin);
-            binding.checkVersion();
             baseline = {
               loaderId: entry.loaderId, url: entry.url, previous: entry.previous,
               settle: !args.waitFor && !lastStep?.waitFor && lastStep?.action !== 'wait' && !navigation
@@ -1715,10 +1752,20 @@ export function apply(ctx, config) {
               return await runVisual({args, entry, binding, signal: exec.signal, settings: DEFAULTS,
                 verify: frame => verifyPage(exec, entry, binding, frame)});
             }
-            if (action === 'batch') policy.batchDeadline = Date.now() + Math.min(args.steps ? 30000 : 10000, DEFAULTS.actionTimeoutMs);
+            if (action === 'batch') {
+              policy.batchDeadline = Math.min(policy.callDeadline,Date.now() + (args.steps ? 30000 : 10000));
+              if (Date.now() >= policy.batchDeadline) throw new ChromeBridgeError('TIMEOUT','Batch deadline expired in queue.');
+            }
             return await runChromeAct({
               batchDeadline: policy.batchDeadline,
               onReadback: () => { readingBack = true; },
+              onPart: async (kind,index,step=1) => {
+                const part = {kind,index,step};
+                (policy.parts ??= []).push(part);
+                if (!await audit(exec,{origin:policy.pageOrigin,actionClass,decision:'progress',part})) {
+                  throw new ChromeBridgeError('ACTION_FAILED','Sub-operation progress could not be recorded.');
+                }
+              },
               onBatchProgress: async batch => {
                 policy.batch = batch;
                 if (!await audit(exec, { origin: policy.pageOrigin, actionClass, decision: 'progress', batch })) {
@@ -1772,12 +1819,35 @@ export function apply(ctx, config) {
               if (!unchanged && binding.current()) invalidateSnapshot(entry, exec);
             }
             binding.check();
+            // On a partial plan, expose only a fresh read from the same authorized document.
+            if (action === 'batch' && observe && policy.writeAttempted && !policy.executionDenied && !exec.signal?.aborted &&
+                binding.ownsVersion() && Date.now() < policy.batchDeadline && batchLoaderId && accessFor(beforeUrl).allowed &&
+                ['TIMEOUT','STALE_REF','INVALID_ACTION','OBSCURED','AMBIGUOUS_OPTION'].includes(error?.code)) {
+              binding.finishWrite();
+              invalidateSnapshot(entry,exec,{mutation:true});
+              try {
+                const origin = policy.pageOrigin;
+                if (await audit(exec,{origin,actionClass:'observe',decision:'allow',
+                  shouldRecord:()=>binding.current() && binding.ownsVersion() && accessFor(beforeUrl).allowed})) {
+                  const view = await observePage({
+                    state,entry,binding,settings:DEFAULTS,args:{observe:args.observe,maxChars:2400},
+                    signal:exec.signal,baseline:{...baseline,settle:true},retire:()=>invalidateSnapshot(entry,exec),
+                    verify:async frame=>{
+                      const current = await verifyPage(exec,entry,binding,frame,origin);
+                      if (current.frame.loaderId !== batchLoaderId || current.tab.url !== beforeUrl) stopDispatch(exec,entry,'STALE_STATE');
+                      return current;
+                    },
+                  });
+                  policy.handoff = {entry,view};
+                }
+              } catch { /* Preserve the original execution failure. */ }
+            }
             throw error;
           } finally {
             binding.finishWrite();
             // Refresh and observation are independent reads after verification.
             if (action === 'batch') delete policy.batchDeadline;
-            if (mutating && !policy?.refusedBeforeWrite) {
+            if (mutating && !policy?.refusedBeforeWrite && !policy.handoff) {
               if (policy?.targetRef) invalidateRefSnapshot(entry, exec, policy.targetRef);
               else invalidateSnapshot(entry, exec, { mutation: true });
             }
@@ -1852,6 +1922,10 @@ export function apply(ctx, config) {
             try {
               observation = await read(baseline);
             } catch (error) {
+              if (error?.code === 'TIMEOUT' && !exec.signal?.aborted && binding.current() && binding.ownsVersion() &&
+                  (result.verified || result.batch || result.fields) && decide(tab.url).allowed) {
+                return {url:tab.url,title:tab.title,refsInvalidated:true,observationError:'TIMEOUT'};
+              }
               if (!recover || !['STALE_STATE','CDP_COMMAND_FAILED'].includes(error?.code) ||
                   !await confirmedDestination(exec, entry, binding, beforeUrl)) throw error;
               // Discard every node from the interrupted read. Never replay input.
@@ -1877,7 +1951,7 @@ export function apply(ctx, config) {
           };
         },
       });
-      return { ...slot.result, ok: true, action, tabId, ...(policy.delivery && {delivery:policy.delivery}), ...slot.metadata };
+      return { ...slot.result, ok: true, action, tabId, ...(policy.delivery && {delivery:policy.delivery}), ...(policy.parts && {parts:policy.parts}), ...slot.metadata };
     },
   });
 

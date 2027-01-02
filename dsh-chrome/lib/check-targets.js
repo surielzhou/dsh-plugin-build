@@ -86,6 +86,7 @@ export function batchFailure(error, batch, steps) {
   const failure = new ChromeBridgeError(error?.code ?? 'ACTION_FAILED',
     `batch stopped. ${summary}. ${next}`,
     { cause: error, retryable: false });
+  if (error?.valueMatched) failure.valueMatched = true;
   failure.batch = batch;
   return failure;
 }

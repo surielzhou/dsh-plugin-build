@@ -35,6 +35,23 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
     } else assert.deepEqual(hits,phase==='mousePressed' ? [1,0,0,0] : [1,1,0,1]);
     console.log('INPUT_LOSS',phase,hits);
   }
+  for (const observe of ['diff','none']) {
+    const find = await mount();
+    host.dropReply('Input.insertText');
+    await assert.rejects(host.act({action:'batch', observe, steps:[
+      {action:'setValue',ref:find('First','textbox'),text:'45'},
+      {action:'click',ref:find('Options','button'),requires:[1]},
+    ]}), error=>{
+      assert.equal(error.code,'TIMEOUT');
+      assert.equal(error.valueMatched,true);
+      assert.equal(Boolean(error.observation?.snapshotId),observe==='diff');
+      assert.deepEqual(error.batch.items.map(i=>i.status),['unknown','unattempted']);
+      assert.equal(error.retryable,false);
+      return true;
+    });
+    assert.deepEqual(await page('[first.value,result.textContent]'),['45','']);
+    assert.equal(host.lastAudit().valueMatched,true);
+  }
   const field=await mount();
   const first=field('First','textbox'), last=field('Last','textbox'), active=field('Active','checkbox');
   const steps=[
@@ -55,6 +72,7 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
   assert.deepEqual(done.batch.items.map(item=>item.dispatched), steps.map(s=>s.action!=='wait'));
   assert.ok(done.observation.snapshotId);
   assert.equal(done.observation.reads.partial,0);
+  assert.ok(done.observation.timing.fullMs>=0 && done.observation.timing.partialMs===0);
   assert.match(done.observation.text,/Express/);
   assert.match(done.observation.text,/Chen/);
   assert.deepEqual(await page('[first.value,last.value,document.getElementById("other").value,activeFlag.checked,regionPick.value,pick.value,result.textContent,window.sent]'),
@@ -74,7 +92,7 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
     await assert.rejects(plan(actions), error => {
       const statuses={
         submit:['unattempted','unattempted'], hidden:['unattempted','unattempted'],
-        replaced:['verified','failed'], focus:['failed','unattempted'], rollback:['unknown','unattempted'],
+        replaced:['verified','failed'], focus:['unattempted','unattempted'], rollback:['unknown','unattempted'],
       };
       assert.deepEqual(error.batch.items.map(item=>item.status),statuses[bad],bad);
       assert.equal(error.retryable,false);

@@ -51,6 +51,17 @@ for (const step of [
   {action:'paste',ref:'e1',text:''}, {action:'selectText',ref:'e1',text:'x',selectionType:'all'},
   {action:'focus',ref:'e1',text:'x'}, {action:'setValue',ref:'e1',text:'x',clear:false},
 ]) invalid([click, step]);
+const checked = {action:'check',ref:'e4',checked:true};
+const scoped = {...next,locator:{...next.locator,openedBy:2},requires:[1,{ref:'e5',value:''},{ref:'e6',values:['a']},{ref:'e7',checked:false}]};
+assert.deepEqual(validatePlan([checked,click,scoped]),['e4','e1','e5','e6','e7']);
+for (const requires of [[],[0],[2],['1'],[true],[{}],[null],[{ref:'e4',checked:'true'}],[{ref:'e5',value:1}],
+  [{ref:'e6',values:['a','a']}],[{ref:'e6',values:[0]}],[{ref:'e6',value:'a',extra:0}],[{ref:'e6',value:'a',checked:true}]]) {
+  invalid([checked,{...click,requires}]);
+}
+invalid([click,{...next,requires:[1]}]);
+invalid([checked,{...next,locator:{...next.locator,openedBy:1}}]);
+invalid([click,{...next,locator:{...next.locator,openedBy:2}}]);
+invalid([{action:'fill',fields},{action:'setValue',ref:fields[0].ref,text:'changed'},{...click,requires:[1]}]);
 const edit = { action:'replaceText', ref:'e1', oldText:'red', newText:'blue' };
 assert.deepEqual(validatePlan([edit]), ['e1']);
 for (const args of [{oldText:''}, {newText:''}, {oldText:'x'.repeat(2049)}, {prefix:1}, {selectionType:'after'}, {ref:undefined}]) {

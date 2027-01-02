@@ -60,5 +60,40 @@ export async function verifyGuards({ host, cdp, evaluate, ref }) {
     field(names('First', 'textbox'), 'Lin'), field(names('Last', 'textbox'), 'unexpected'),
   ] }]), { code: 'STALE_REF' });
   assert.deepEqual(await page(`Array.from(document.querySelectorAll('main input'), n => n.value)`), ['Lin', '']);
+  const fields = '<form><input id="a" aria-label="One"><input id="b" aria-label="Two">'+
+    '<input type="checkbox" aria-label="A" id="ca" checked><input type="checkbox" aria-label="B" id="cb">'+
+    '<button type="button" id="preview">Preview</button></form>';
+  for (const mode of ['conflict','final','ok','changed','overwrite','subset']) {
+    const f=await mount(fields,`
+      window.previews=0;byId('preview').onclick=()=>previews++;
+      if (${['conflict','final'].includes(mode)}) byId('cb').onchange=()=>byId('ca').checked=false;
+      if (${mode==='changed'}) byId('a').oninput=()=>{if(byId('a').value==='z') byId('b').value='tampered'};`);
+    const first=f('One','textbox'), second=f('Two','textbox');
+    const preview={action:'click',ref:f('Preview','button')};
+    const checks = [check(f('A','checkbox')),check(f('B','checkbox'))];
+    const changes=[{action:'fill',fields:[field(first,'x'),field(second,'y')]},{action:'setValue',ref:first,text:'z'}];
+    const run = mode==='final' ? checks : mode==='overwrite' ? [...changes,{...preview,requires:[1]}]
+      : ['subset','changed'].includes(mode) ? changes
+      : [...checks,{...preview,requires:[1,2,{ref:checks[1].ref,checked:true}]}];
+    if (['ok','subset'].includes(mode)) assert.equal((await plan(run)).finalVerified,true);
+    else await assert.rejects(plan(run));
+    assert.equal(await page('previews'),Number(mode==='ok'),mode);
+    if (mode==='subset') assert.deepEqual(await page('[a.value,b.value]'),['z','y']);
+    if (mode==='overwrite') assert.deepEqual(await page('[a.value,b.value]'),['','']);
+  }
+  for (const mode of ['ok','missing','partial','sensitive','mixed','duplicate']) {
+    const f=await mount(fields+'<select multiple aria-label="Pick" id="pick"><option selected value="s">Shanghai</option>'+
+      '<option selected value="b">Beijing</option></select>',`
+      window.previews=0;byId('preview').onclick=()=>previews++;byId('a').value='abc';
+      if (${mode==='mixed'}) byId('ca').indeterminate=true;
+      if (${mode==='duplicate'}) byId('pick').add(new Option('other','s'));
+      if (${mode==='sensitive'}) byId('a').autocomplete='one-time-code';`);
+    const requires=[{ref:f('A','checkbox'),checked:true},{ref:f('One','textbox'),value:mode==='partial'?'ab':'abc'},
+      {ref:f('Pick','listbox'),values:mode==='missing'?['s']:['b','s']}];
+    const run=plan([{action:'click',ref:f('Preview','button'),requires}]);
+    if (mode==='ok') await run;
+    else await assert.rejects(run);
+    assert.equal(await page('previews'),Number(mode==='ok'),mode);
+  }
   console.log('PLAN_GUARDS_OK');
 }

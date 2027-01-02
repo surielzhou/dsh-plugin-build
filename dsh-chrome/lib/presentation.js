@@ -30,6 +30,7 @@ export function snapshotPresentationMeta(_args, value) {
     elementCount: value?.elementCount ?? null,
     snapshotId: value?.snapshotId ?? null,
     ...(value?.settleState && { settleState: value.settleState }),
+    ...(value?.timing && {timing:value.timing}),
     ...(value?.reads && {
       reads: value.reads, characters: value.text.length, continued: value.continued,
       partial: value.partial, diff: value.diff,
@@ -45,6 +46,9 @@ export function actPresentationMeta(_args, value) {
     ...(value?.observation && { observation: snapshotPresentationMeta(null, value.observation) }),
     ...(value?.settled && { settled: true }),
     ...(value?.delivery && { delivery: value.delivery }),
+    ...(value?.finalVerified && { finalVerified: true }),
+    ...(value?.observationError && { observationError:value.observationError }),
+    ...(value?.parts && {parts:value.parts}),
     ...(value?.verified === true && { verified: true }),
     ...(value?.autoObserved === true && { autoObserved: true }),
     ...((value?.editorVerified || (value?.verified && value?.editor)) && { editorVerified: true }),

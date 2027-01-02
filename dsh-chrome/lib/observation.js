@@ -90,6 +90,7 @@ export function validateSnapshot(args) {
 export async function observePage({ state, entry, binding, args, verify, retire, signal, settings, baseline, canBatch }) {
   const { tabId } = entry;
   const reads = { full: 0, partial: 0, text: 0 };
+  const timing = {settleMs:0,fullMs:0,partialMs:0,textMs:0};
   const maxChars = Math.max(500, Math.min(Number.isFinite(args.maxChars) ? args.maxChars : settings.snapshotMaxChars, 30000));
   const checked = () => {
     binding.checkVersion();
@@ -100,6 +101,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
     checked();
     // A speculative AX read should not consume the navigation timeout.
     const timeoutMs = diff ? Math.min(settings.actionTimeoutMs, local ? 1500 : 5000) : settings.actionTimeoutMs;
+    const start = performance.now();
     try {
       const response = await binding.send('cdp', { tabId, method, params }, { timeoutMs, signal });
       return response?.result;
@@ -109,6 +111,8 @@ export async function observePage({ state, entry, binding, args, verify, retire,
       if (!local) throw new ChromeBridgeError('TIMEOUT', `Post-action ${method} timed out. Check the page with chrome_snapshot.`);
       reads.partialTimeout = method;
       return null; // Revalidate the document and grant before the single full read below.
+    } finally {
+      timing[local ? 'partialMs' : method==='Runtime.evaluate' ? 'textMs' : 'fullMs'] += Math.round(performance.now()-start);
     }
   };
   const first = await verify();
@@ -136,8 +140,10 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   const prior = diff && baseline?.loaderId === frame.loaderId && baseline.url === first.tab.url ? baseline : null;
   let settle;
   if (baseline?.settle) {
+    const start = performance.now();
     settle = await settleSpa({binding, tabId, url: first.tab.url, signal, timeoutMs: settings.actionTimeoutMs,
       dispatchedAt: baseline.dispatchedAt, verifiedEdit: !!prior?.verifiedEdit});
+    timing.settleMs = Math.round(performance.now()-start);
     checked();
     verified = await verify(frame);
     guardDocument();
@@ -220,7 +226,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   return {
     ok: true, snapshotId, tabId, url: tab.url, title: tab.title, mode: view.mode,
     text: page.text, truncated: page.truncated, truncatedBy: page.truncatedBy ?? null,
-    elementCount: page.elementCount, cursor: page.cursor ?? null, reads,
+    elementCount: page.elementCount, cursor: page.cursor ?? null, reads, timing,
     ...(['quiet','widen','busy'].includes(settle) && {settleState:settle}),
     continued: Boolean(continuation), diff: Boolean(page.diff),
     partial: Boolean(continuation || view.partial || view.scope?.interactiveOnly || view.scope?.within || view.diff),

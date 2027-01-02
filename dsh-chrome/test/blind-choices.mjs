@@ -21,7 +21,7 @@ export function mount(mode) {
   root.onmousedown = e => presses.push(e.target.id);
   if (mode === 'twice') byId('twice').onclick = e => cover(e.target.parentNode);
   if (mode === 'first' || mode === 'second') cover(byId(mode).parentNode);
-  const multi = ['tags', 'list', 'lost'].includes(mode);
+  const multi = ['tags', 'list', 'removed', 'lost'].includes(mode);
   const tag = name => mode === 'list'
     ? '<li><span>' + name + '</span><button type="button">Remove</button></li>'
     : '<span>' + name + '<span role="button" tabindex="0">×</span></span>';
@@ -46,7 +46,8 @@ export function mount(mode) {
         }
         byId('tags').insertAdjacentHTML('beforeend', tag('Blue'));
       } else byId('editor').value = 'Blue';
-      box.setAttribute('aria-expanded', 'false');
+      if (mode === 'removed') box.removeAttribute('aria-expanded');
+      else box.setAttribute('aria-expanded', 'false');
       popup.replaceChildren();
     };
   };
@@ -60,7 +61,7 @@ export async function verifyChoices({ host, cdp, evaluate, ref }) {
     return (name, role) => ref(view, name, role);
   }
   const choose = find => ({ action: 'choose', ref: find('Colors', 'combobox'), option: 'Blue' });
-  for (const mode of ['tags', 'list', 'lost', 'echo']) {
+  for (const mode of ['tags', 'list', 'removed', 'lost', 'echo']) {
     const find = await setup(mode);
     const result = host.act(choose(find));
     if (mode === 'lost' || mode === 'echo') {

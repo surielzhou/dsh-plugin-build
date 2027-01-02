@@ -22,6 +22,21 @@ export async function verifyTextOps({ host, cdp, evaluate, ref }) {
   }
   const state = () => page('[field.value ?? field.textContent, guard.value, effects]');
 
+  for (const action of ['setValue','type','replaceText']) {
+    await mount('<input value="alpha">');
+    const id = await target();
+    const first = action === 'replaceText' ? {action,ref:id,oldText:'alpha',newText:'blue test blue'}
+      : {action,ref:id,text:'blue test blue',...(action==='type' && {clear:true})};
+    await plan([first,{action:'replaceText',ref:id,prefix:'test ',oldText:'blue',newText:'violet'}]);
+    assert.equal((await state())[0],'blue test violet');
+  }
+  for (const oldText of ['missing','blue']) {
+    await mount('<input value="alpha">','field.onfocus=()=>effects.push("focus")');
+    const id = await target();
+    await assert.rejects(plan([{action:'setValue',ref:id,text:'blue test blue'},
+      {action:'replaceText',ref:id,oldText,newText:'wrong'}]),{code:'INVALID_ACTION'});
+    assert.deepEqual(await state(),['alpha','untouched',[]]);
+  }
   const local = {oldText:'red',newText:'新🙂',prefix:'blue '};
   for (const markup of [undefined, '<input value="red blue red">', '<div contenteditable="plaintext-only" role="textbox">red blue red</div>']) {
     await mount(markup);
@@ -88,7 +103,8 @@ export async function verifyTextOps({ host, cdp, evaluate, ref }) {
   await assert.rejects(act('selectText', { text: 'red' }), { code: 'INVALID_ACTION' });
   const noDispatch = i => error => {
     assert.equal(error.code, 'INVALID_ACTION');
-    assert.deepEqual(error.batch.items[i], { status: 'failed', dispatched: false });
+    if (i === 2) assert.deepEqual(error.batch.items[i], { status: 'failed', dispatched: false });
+    else assert.ok(error.batch.items.every(item=>item.status==='unattempted' && !item.dispatched));
     return true;
   };
   await assert.rejects(plan([{ action: 'selectText', ref: await target(), text: 'red' }]), noDispatch(0));

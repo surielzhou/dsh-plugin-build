@@ -325,6 +325,9 @@ export function findOption(mode, wanted, expectedRole, pinned, before) {
     };
     return walk(this, 0) ? labels : null;
   };
+  if (mode === 'proof') return {verify: () => pinned
+    ? findOption.call(this,'verify',wanted,expectedRole,pinned,before) === true
+    : findOption.call(this,'find',wanted,expectedRole) === 'selected'};
   if (mode === 'verify') {
     // The search text may already equal the requested label. It cannot
     // prove that this option was actually selected. A virtual list can
@@ -334,7 +337,7 @@ export function findOption(mode, wanted, expectedRole, pinned, before) {
       return label(pinned.innerText || pinned.getAttribute('aria-label')) === wanted ? true : 'stale';
     }
     if (before?.tags) {
-      if (pinned.isConnected || this.getAttribute('aria-expanded') !== 'false') return false;
+      if (pinned.isConnected || ![null,'false'].includes(this.getAttribute('aria-expanded')) || option) return false;
       const after = tags();
       const expected = new Set([...before.tags, wanted]);
       return expected.size === before.tags.length + 1 && after?.length === expected.size
@@ -366,7 +369,7 @@ export function findOption(mode, wanted, expectedRole, pinned, before) {
   return option;
 }
 
-export async function chooseOption({ call, click, objectId, option, signal, onReadback }) {
+export async function chooseOption({ call, click, objectId, option, signal, onReadback, retainProof, onPart }) {
   const deadline = Date.now() + 5000;
   const wanted = option.trim().replace(/\s+/g, ' ');
   let pinned;
@@ -406,6 +409,7 @@ export async function chooseOption({ call, click, objectId, option, signal, onRe
     await click(objectId, async () => {
       if ((await inspect('open')).value !== 'closed') throw new ChromeBridgeError('STALE_REF', 'Combobox changed before opening.');
     });
+    await onPart?.('open',1);
   }
   const match = await wait('find');
   if (match.objectId) {
@@ -416,9 +420,11 @@ export async function chooseOption({ call, click, objectId, option, signal, onRe
       else if (status.value === 'match' || status.value === 'same-label') before = { value: status.value === 'same-label' };
       else throw new ChromeBridgeError('STALE_REF', 'Option no longer available.');
     });
+    await onPart?.('option',2);
     onReadback?.();
     await wait('verify');
   }
+  if (retainProof) retainProof((await inspect('proof')).objectId);
   return { selected: wanted };
 }
 
@@ -500,7 +506,7 @@ export function fillFailure(error, results, refusal) {
   return failure;
 }
 
-export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, onReadback, verifyField }) {
+export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, onReadback, verifyField, onPart }) {
   const results = fields.map(({ ref }) => ({ ref, status: 'unattempted' }));
   let refusal;
   try {
@@ -529,6 +535,7 @@ export async function fillFields({ call, resolve, fields, signal, deadline, onDi
       });
       if (result.value !== true) throw new ChromeBridgeError('STALE_REF', 'Field changed, lost focus or did not accept the value.');
       results[i].status = 'completed';
+      await onPart?.('field',i+1);
     }
     onReadback?.();
     const verified = (await invoke(call, plan, verifyFields, [], remaining(deadline, signal))).value;

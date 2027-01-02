@@ -95,6 +95,21 @@
 
 授权后执行失败会记录终态错误。仅有授权记录无法证明页面写入或动作完成。`fill` 所有字段均未派发时，若预检因控件或表单不合要求而停止，且原文档、认领、连接和授权都仍有效，可用当前引用改做单字段输入。
 
+### 批次里的明确前提
+
+以下示例先设定两个状态，再展开 Options。只有两个状态仍同时成立，而且 Preview 属于第 3 步打开的面板并在其中唯一，才会点击。引用编号以当前快照为准。
+
+```json
+{"action":"batch","steps":[
+  {"action":"check","ref":"e1","checked":true},
+  {"action":"check","ref":"e2","checked":true},
+  {"action":"click","ref":"e3"},
+  {"action":"click","locator":{"role":"button","name":"Preview","openedBy":3},"requires":[1,2]}
+]}
+```
+
+`requires` 只引用前面可复核的设值步骤，编号从 1 起。引用 `fill` 时核对该步全部字段。恢复时也可用新快照上的 `{"ref":"e9","checked":true}`、普通非敏感文本的 `value` 或原生下拉全部已选值的 `values`。必须严格相等。没有写 `openedBy` 的定位仍要求全页唯一。打开前需有可验证的 `aria-controls` 或 `aria-owns` 关联，缺少关联就拆步观察。状态冲突、归属变化或结果未知时停止，重新核实后只规划剩余目标。
+
 ### 盲评场景的操作边界
 
 - 编辑完整代码文档时用 `setValue` 或 `type` 配合 `clear:true`，明确给出 `text`，单步与 `batch.steps` 均可。仅在目标能唯一绑定到公开的 Monaco 或 CodeMirror 模型时替换并逐字核对。编辑器的可见行或隐藏输入不能证明全文正确。模型无法确定、只读、共用或发生替换时停止。`fill` 仅用于普通字段。[隔离对照](evals/INTERACTION-BENCHMARK.md)含固定版本的实际编辑器，生产站点如何暴露模型仍需复测。
@@ -148,6 +163,7 @@
 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 按[操作规格](docs/specs/dsh-chrome-actions.md)开发，以下行为限分支候选。
 - 丢失按下回执或取消时，鼠标最多在目标外尝试释放一次。已送出的释放不重试。指针捕获仍可能触发点击和提交，先核实再决定后续操作。
 - 同标签的动作、上传、求值和 CDP 串行。写入期间拍到的中间结果不能作为后续依据。许可审计不可用时拒绝执行。回执的 `delivery` 只统计已发送、已回应和释放的写入指令，不证明业务生效。
+- `steps` 支持 `requires` 与 `locator.openedBy`。在首写前检查已知冲突，按字段保留最终目标，核对步骤前提和批末状态。写后异常只在原授权和预算内读回，允许时附上新观察，`none` 不附页面内容。回执区分子项、终检和读取耗时。
 
 ## 最终验收与已知限制
 

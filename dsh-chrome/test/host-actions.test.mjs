@@ -703,6 +703,26 @@ for (const [args, method, down, up] of [
   assert.equal(trace().lastSnapshotMeta.snapshotId, result.observation.snapshotId);
 }
 
+// A replacement claim starts at a new version but cannot bypass an in-flight write.
+{
+  const {page,act,call,claim} = await setup();
+  const gate = pauseRequest(page,'Input.dispatchMouseEvent',p=>p.type==='mousePressed');
+  const first = act({action:'click',ref:'e1',observe:'none'});
+  await gate.entered;
+  await call('chrome_tabs',{action:'release',tabId});
+  await claim();
+  const started = Promise.withResolvers();
+  page.beforeExecute = () => started.resolve();
+  const second = act({action:'key',key:'Tab',observe:'none'}).catch(error=>error.code);
+  await Promise.race([started.promise,second]);
+  await delay(0);
+  gate.resume();
+  await assert.rejects(first,{code:'CONNECTION_LOST'});
+  assert.equal(await second,'STALE_STATE');
+  assert.ok(!page.requests.includes('Input.dispatchKeyEvent'));
+  assert.ok((await call('chrome_snapshot',{})).ok);
+}
+
 // No ref-less key or high-risk write queued behind an uncertain press can run on old state.
 for (const [name,args] of [
   ['chrome_act',{action:'key',key:'Tab',observe:'none'}],
@@ -2029,6 +2049,18 @@ for (const code of ['NOT_A_SELECT', 'OPTION_NOT_FOUND', 'unknown']) {
   } finally { hook.mock.restore(); }
 }
 
+// Preflight and waiting for the slot use the original call budget.
+{
+  const { act,args,page,presses } = await batchHost();
+  const now = Date.now();
+  const clock = mock.method(Date,'now',()=>now);
+  page.beforeExecute = () => clock.mock.mockImplementation(()=>now+61000);
+  try {
+    await assert.rejects(act(args),{code:'TIMEOUT'});
+    assert.deepEqual(presses,[]);
+  } finally { clock.mock.restore(); }
+}
+
 // No dispatch before recording the grant or after losing the progress log.
 for (const decision of ['allow', 'progress']) {
   const { act, args, presses } = await batchHost();
@@ -2072,7 +2104,16 @@ for (const [event, code] of [
     event === 'redraw' ? batchVerified : { status: 'unknown', dispatched: true },
     { status: 'unattempted', dispatched: false },
   ];
-  await assert.rejects(call('chrome_act', { ...args, observe: 'full' }, controller.signal), error => {
+  const outcome = call('chrome_act', { ...args, observe: 'full' }, controller.signal);
+  if (event==='observe') {
+    const value = await outcome;
+    assert.equal(value.observationError,'TIMEOUT');
+    assert.deepEqual(value.batch,{items});
+    assert.deepEqual(presses,['42','43']);
+    assert.equal(releases,2);
+    continue;
+  }
+  await assert.rejects(outcome, error => {
     assert.equal(error.code, code, event);
     assert.deepEqual(error.batch, { items }, event);
     return true;

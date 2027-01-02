@@ -1,6 +1,6 @@
 // Kept in a CDP object group. Bind the original node and its meaning, not
 // an id/label lookup that could silently resolve to a replacement control.
-export function pinTarget(action, checked, values) {
+export function pinTarget(action, checked, values, condition) {
   if (window !== window.top || !(this instanceof Element)) return false;
   const owner = () => this.form || this.closest('form,[role=form]');
   const group = () => this.closest('fieldset,[role=group],[role=radiogroup]');
@@ -30,6 +30,12 @@ export function pinTarget(action, checked, values) {
       || this.closest(':disabled,[aria-disabled=true],[inert],[hidden],[aria-hidden=true]')) return false;
     if (action !== 'scroll' && (this.closest('a[href],[role=link]') || target?.type === 'file'
       || (target?.form && ['submit','image','reset'].includes(target.type)))) return false;
+    if (condition && 'value' in condition) {
+      if (!(this instanceof HTMLTextAreaElement || (this instanceof HTMLInputElement && ['text','search','url','tel','email'].includes(this.type)))
+          || this.editContext || this.closest('[role=combobox],[list],[aria-autocomplete]') ||
+          /password|one-time-code|cc-|transaction-/.test(this.autocomplete)) return false;
+      return {matched: this.value === condition.value};
+    }
     if (action === 'check') {
       const native = this.localName === 'input' && ['checkbox','radio'].includes(this.type);
       if ((!native && this.matches('input,textarea,select')) || (target && target !== this)) return false;
@@ -38,6 +44,7 @@ export function pinTarget(action, checked, values) {
       if (!['checkbox','switch','radio','menuitemcheckbox','menuitemradio'].includes(role)
         || !['true','false'].includes(state) || this.indeterminate || this.closest('[aria-readonly=true]')
         || (role.endsWith('radio') && !checked && state === 'true')) return false;
+      if (native && this.hasAttribute('aria-checked') && this.getAttribute('aria-checked') !== state) return false;
       return { matched: state === String(checked) };
     }
     if (action === 'select') {
@@ -45,7 +52,7 @@ export function pinTarget(action, checked, values) {
       const all = Array.from(this.options);
       const wanted = new Set();
       for (const [i, value] of values.entries()) {
-        const matches = all.filter(o => o.value === value || o.textContent.trim() === value);
+        const matches = all.filter(o => o.value === value || (!condition && o.textContent.trim() === value));
         if (matches.length !== 1 || matches[0].closest(':disabled,[aria-disabled=true]')) return false;
         const option = matches[0];
         // A reused option value can now describe an entirely different item.
@@ -59,5 +66,39 @@ export function pinTarget(action, checked, values) {
     }
     return { focused: document.activeElement === this };
   };
-  return read() && { read };
+  return read() && { read,
+    matches: expected => choices.length === expected.length && choices.every(c => expected.includes(c.option.value)),
+    verify: () => {
+      const current = read();
+      return !!current && current.matched !== false;
+    } };
+}
+
+// The trigger must prove the relationship before dispatch. A new panel may mount
+// later, but a previously bound panel or trigger cannot be swapped.
+export function pinPanel() {
+  const root = this.getRootNode();
+  const owner = this.closest('form,[role=form],[role=row],tr,fieldset');
+  const relation = () => {
+    const controls = this.getAttribute('aria-controls'), owns = this.getAttribute('aria-owns');
+    return controls && owns && controls !== owns ? null : controls || owns;
+  };
+  const id = relation();
+  if (!id || /\s/.test(id) || root !== document || this.getAttribute('aria-expanded') === 'true') return false;
+  const panels = () => root.querySelectorAll('#'+CSS.escape(id));
+  const visible = node => node?.isConnected && node.getClientRects().length &&
+    node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}) && !node.closest('[inert],[aria-hidden=true],[hidden]');
+  if (panels().length > 1 || visible(panels()[0])) return false;
+  let panel = panels()[0];
+  return { region: (open, target) => {
+    const current = panels();
+    if (!this.isConnected || this.getRootNode() !== root || this.closest('form,[role=form],[role=row],tr,fieldset') !== owner ||
+        relation() !== id || current.length > 1 ||
+        (panel && current[0] !== panel) || this === current[0]) return false;
+    const expanded = this.getAttribute('aria-expanded');
+    if (!open) return expanded !== 'true' && !visible(current[0]);
+    if (expanded === 'false' || !visible(current[0])) return null;
+    panel ??= current[0];
+    return target ? panel.contains(target) : panel;
+  }};
 }

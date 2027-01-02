@@ -142,7 +142,7 @@ async function registerHost(cdp, counts, origin) {
       const pending = cdp(payload.method, payload.params);
       options?.onSent?.();
       const result = await pending;
-      if (drop && payload.params?.type === drop) {
+      if (drop && (payload.params?.type === drop || payload.method === drop)) {
         drop = undefined;
         throw Object.assign(Error('Lost response'), { code: 'TIMEOUT', retryable: true });
       }

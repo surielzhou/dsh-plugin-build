@@ -137,7 +137,7 @@ function batchAuditMatches(entries, result, code, input) {
   if (!valid || !Array.isArray(items) || items.length !== planned || receipts.some(r=>!isDeepStrictEqual(r,final)) ||
       (failed ? last.tabId : result.meta?.tabId) !== first.tabId) return false;
 
-  const progress = entries.filter(e=>e.decision==='progress');
+  const progress = entries.filter(e=>e.decision==='progress' && !e.part);
   if (progress.some(e=>e.origin!==origin || e.tabId!==first.tabId || e.connectionEpoch!==first.connectionEpoch)) return false;
   const untouched = {status:'unattempted',dispatched:false};
   if (!progress.length) return failed && items.every(item=>isDeepStrictEqual(item,untouched));
@@ -213,7 +213,7 @@ function auditMatches(replay, audit, summary, calls, results) {
     if (kind === 'tabs.claim') classes.add('tabs.claim.verify');
     if (!entries || !result || !entries.some(a => a.actionClass === kind) ||
         entries.some(a => a.tool !== name || !classes.has(a.actionClass) ||
-          (a.decision === 'progress' && kind !== 'act.batch'))) return false;
+          (a.decision === 'progress' && !a.part && kind !== 'act.batch'))) return false;
     const code = result.error?.code ?? result.error?.info?.code;
     const last = entries.at(-1);
     const granted = a => a.actionClass === kind && authorized(a, kind, input);
