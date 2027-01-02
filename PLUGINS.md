@@ -10,7 +10,7 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持草稿。[操作规格 v1.0](dsh-chrome/docs/specs/dsh-chrome-actions.md)已冻结，按[十项任务](dsh-chrome/docs/action-implementation-plan.md)开发 | 2027-01-02 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持草稿。[操作规格 v1.0](dsh-chrome/docs/specs/dsh-chrome-actions.md) · T1–T2 固定调用契约并修正异常释放 | 2027-01-02 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
 
 ## 插件详情
@@ -22,7 +22,7 @@
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
 - **当前进度**　#117–#125 已在 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 分支实现。`4014582` 的 candidate-v32 为 63/63，六场景为 36/36，局部编辑与延迟预览为 0/6。新候选 [`1d7f592`](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa) 已通过 [L1 18/18](dsh-chrome/evals/reports/smoke-form-v32-l1.md)，在隔离 Chrome 核验局部替换、动态目标及指针释放后跳转，分开测量单步与批次耗时，并补齐授权后执行失败的审计。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　先固定旧调用，处理[输入中断和交错](dsh-chrome/evals/experiments/module-handoff/README.md)，再按依赖切换。
+- **下一步**　统一同标签写入顺序和审计，推进 T3–T4。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team

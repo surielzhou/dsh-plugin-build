@@ -251,7 +251,9 @@ async function attachPage({ request, releaseInput = request, tabId, timeouts, si
   // independent timeout even when the action itself has been cancelled.
   const cleanup = (method, params) => releaseInput('cdp', { tabId, method, params }, { timeoutMs: 500 });
   const releaseGroup = objectGroup => cleanup('Runtime.releaseObjectGroup', { objectGroup });
-  const release = async (method, params) => {
+  const release = async (method, params, interrupted = false) => {
+    // A release over the pressed button can submit a form. Pointer capture can still deliver it.
+    if ((interrupted || signal?.aborted) && params.type === 'mouseReleased') params = { ...params, x: -1, y: -1 };
     await cleanup(method, params);
     if (signal?.aborted) throw new ChromeBridgeError('CANCELLED', 'Chrome action was cancelled.');
   };
@@ -269,7 +271,7 @@ async function inputPair(call, release, method, down, up, onDispatch) {
   } catch (error) {
     // Abort may race the acknowledgement. Never release on a pre-dispatch
     // denial or retry a press. A lost binding also prevents cleanup.
-    if (sent && (error?.code === 'CANCELLED' || error?.code === 'TIMEOUT')) await release(method, up).catch(() => {});
+    if (sent) await release(method, up, true).catch(() => {});
     throw error;
   }
   await release(method, up);

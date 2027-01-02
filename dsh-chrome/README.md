@@ -143,6 +143,11 @@
 
 参数预检失败、原生选择框类型或选项不匹配时，`No write sent` 表示本次调用尚未写入。按提示检查参数或重新读取控件。部分完成或派发结果不明时，先检查页面和回执，避免重复操作。
 
+### 分支变更
+
+[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 按[操作规格](docs/specs/dsh-chrome-actions.md)开发，以下行为限分支候选。
+- 丢失按下回执或取消时，鼠标最多在目标外尝试释放一次。已送出的释放不重试。指针捕获仍可能触发点击和提交，先核实再决定后续操作。
+
 ## 最终验收与已知限制
 
 - 最终验收清单：[docs/FINAL-ACCEPTANCE.md](docs/FINAL-ACCEPTANCE.md)。S1–S6 主路径通过；证据明细见 [STATUS.md](STATUS.md) 的 Verification。

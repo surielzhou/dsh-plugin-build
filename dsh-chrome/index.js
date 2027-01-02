@@ -789,6 +789,7 @@ export function apply(ctx, config) {
           if (batch && !error?.batch) throw batchFailure(error, batch, context.batchArgs?.steps);
           if (context?.completedFields && !error?.fields) throw fillFailure(error, context.completedFields);
           if (context?.writeAttempted && error instanceof Error && !(error instanceof SelectRefusal)) {
+            error.retryable = false;
             error.message += ' A write may have occurred. Re-observe the page, do not repeat the write.';
           }
           throw error;

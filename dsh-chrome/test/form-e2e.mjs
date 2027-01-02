@@ -116,7 +116,7 @@ async function registerHost(cdp, counts, origin) {
   hook.deregister();
   const tools = new Map();
   const agent = { session: { id: 'form-fixture' } };
-  let guard, policy, seq = 0;
+  let guard, policy, drop, seq = 0;
   const evalFixture = blindOnly && process.argv.every(arg=>!arg.startsWith('--case=') || arg==='--case=navigation');
   let approved = false;
   const approval = evalFixture && { async request({toolName,displayReason}) {
@@ -141,7 +141,12 @@ async function registerHost(cdp, counts, origin) {
       if (partial) counts.partial++;
       const pending = cdp(payload.method, payload.params);
       options?.onSent?.();
-      return { result: await pending };
+      const result = await pending;
+      if (drop && payload.params?.type === drop) {
+        drop = undefined;
+        throw Object.assign(Error('Lost response'), { code: 'TIMEOUT', retryable: true });
+      }
+      return { result };
     };
   });
   // Grant only the ephemeral loopback origin, in memory for this child.
@@ -182,6 +187,7 @@ async function registerHost(cdp, counts, origin) {
   const claim = await call('chrome_tabs', { action: 'claim', tabId: 1 });
   if (cursorOnly) assert.deepEqual(JSON.parse(JSON.stringify(claim)), claim, 'claim must be lossless JSON');
   return {
+    dropReply(type) { drop = type; },
     lastAudit: () => state.audit.at(-1),
     navigateFixture() {
       assert.ok(evalFixture && origin?.startsWith('http://127.0.0.1:'));

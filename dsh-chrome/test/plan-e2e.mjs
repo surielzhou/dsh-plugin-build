@@ -18,6 +18,22 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
   };
   await verifyEditor({host, cdp, evaluate, ref});
   await verifyGuards({host, cdp, evaluate, ref});
+  // The browser received the event. Only the reply to the Host is lost.
+  for (const phase of ['mousePressed','mouseReleased','capture']) {
+    const find = await mount();
+    await page(`window.hits=[0,0,0];send.onpointerdown=e=>{hits[0]++;if(${phase==='capture'}) send.setPointerCapture(e.pointerId)};
+      send.onclick=()=>hits[1]++; show.onclick=()=>hits[2]++; true`);
+    host.dropReply(phase==='capture' ? 'mousePressed' : phase);
+    await assert.rejects(host.act({action:'click',ref:find('Submit','button')}), error =>
+      error.code==='TIMEOUT' && !error.retryable && /do not repeat/.test(error.message));
+    const hits = await page('[...hits,window.sent]');
+    if (phase==='capture') {
+      assert.equal(hits[0],1);
+      assert.equal(hits[2],0);
+      assert.ok(hits[1]<=1 && hits[3]<=1);
+    } else assert.deepEqual(hits,phase==='mousePressed' ? [1,0,0,0] : [1,1,0,1]);
+    console.log('INPUT_LOSS',phase,hits);
+  }
   const field=await mount();
   const first=field('First','textbox'), last=field('Last','textbox'), active=field('Active','checkbox');
   const steps=[

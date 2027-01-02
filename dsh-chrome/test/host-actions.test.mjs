@@ -1796,6 +1796,23 @@ async function batchHost(options) {
   return { ...host, parameters, presses, first, args: { action: 'batch', targets, observe: 'diff' } };
 }
 
+// A previous caller must see the same unbatched surface in every configuration.
+for (const experimentalBatch of [undefined, true, false]) {
+  const { actTool, act, call } = await setup({ experimentalBatch });
+  const schema = installed ? actTool.parameters.properties : actTool.parameters;
+  const singles = 'navigate back forward reload click type setValue replaceText focus selectText paste select choose fill scroll key wait point drag'.split(' ');
+  const batch = experimentalBatch !== false;
+  assert.deepEqual(schema.action.enum, batch ? [...singles, 'batch'] : singles);
+  assert.deepEqual(schema.observe.enum, ['none','diff','full']);
+  if (batch) assert.deepEqual(schema.steps.items.properties.action.enum.toSorted(), [...singles.slice(0,-2),'check'].sort());
+  assert.equal((await act({action:'wait',ms:0})).observation, undefined);
+  const result = await act({action:'click',ref:'e1'});
+  assert.ok(result.autoObserved && result.observation?.snapshotId);
+  assert.equal(result.batch, undefined);
+  assert.equal(await act({action:'click',ref:'e1'}), 'STALE_REF');
+  assert.ok((await call('chrome_snapshot', {})).snapshotId);
+}
+
 // Explicit rollback hides both plan forms from schema and Host.
 {
   const { parameters, act, args, page, actTool } = await batchHost({ experimentalBatch: false });

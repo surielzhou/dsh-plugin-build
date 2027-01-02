@@ -504,7 +504,7 @@ for (const [args, down, up] of [
     const { act, request } = formPage();
     const controller = new AbortController();
     const sent = [];
-    let releases = 0;
+    let releases = 0, releasePoint;
     const press = async (method, payload, options) => {
       if (payload.params?.type !== down) return request(method, payload, options);
       if (phase !== 'before') {
@@ -517,6 +517,7 @@ for (const [args, down, up] of [
     };
     const releaseInput = async (_, payload, options) => {
       releases++;
+      releasePoint = [payload.params.x, payload.params.y];
       assert.equal(options.signal, undefined);
       assert.ok(options.timeoutMs <= 1000);
       if (phase === 'lost') throw Object.assign(Error('Lost'), { code: 'CONNECTION_LOST' });
@@ -524,6 +525,7 @@ for (const [args, down, up] of [
     };
     await assert.rejects(act(args, { request: press, releaseInput, signal: controller.signal }), { code: 'CANCELLED' });
     assert.equal(releases, phase === 'before' ? 0 : 1);
+    if (releases && down === 'mousePressed') assert.deepEqual(releasePoint, [-1,-1]);
     assert.deepEqual(sent, phase === 'before' ? [] : phase === 'lost' ? [down] : [down, up]);
   }
 }
