@@ -6,7 +6,7 @@ Blocked by: 01, 02, 03, 04, 09
 
 ## Question
 
-2027-01-02 已补充[票 10 的比较依据](../../../docs/research/10-team-reference-index.md)。优先核对团队是否需要自动接管，以及是否接受由人裁决重复认领。三个选项仍开放。
+2027-01-02 已补充[票 10 的比较依据](../../../docs/research/10-team-reference-index.md)与[票 11 的三款竞品源码对照](../../../docs/research/14-architecture-comparison.md)。优先核对是否需要接收人在独立环境复测、是否需要自动接管，以及是否接受由人裁决重复认领。三个选项仍开放。
 
 第一个可用版本面向哪种真实部署？
 

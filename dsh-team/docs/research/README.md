@@ -1,11 +1,12 @@
 # dsh-team 调研笔记
 
-> 2027-01-02 · `Research` · 尚无可安装实现。先读[扩展调研总览](10-team-reference-index.md)，再查分项证据。
+> 2027-01-02 · `Research` · 尚无可安装实现。先读[三款 DSH 竞品对比](14-architecture-comparison.md)与[扩展调研总览](10-team-reference-index.md)，再查分项证据。
 
 ## 方法
 
 - 首轮 01–06 于 2026-12-26 核对本机 DSH `0.3.0-rc.5` 的文档、源码和实时服务，外部依据为官方规格、文档和仓库。
 - 07–10 于 2027-01-02 核对论文原文、社区原帖、GitHub 仓库提交和许可，另复查本机 DSH `0.4.0-rc.2` 安装包的 Agent Teams 进程范围。社区报告仅作为故障和实验线索。
+- 11–14 于 2027-01-02 固定三款竞品的提交，沿授权、执行、交付和恢复路径查阅实现与测试断言。相同交接场景用于分析设计，未实际运行。
 - 每条笔记区分「已核对的事实」「推断/建议」「未验证」。研究结论不等于已批准规格；产品与架构决定见 [Wayfinder 地图](../../.scratch/dsh-team-research/map.md)。
 
 ## 索引
@@ -22,11 +23,15 @@
 | 08 | [18 条社区讨论](08-team-community.md) | 10 | 从冲突、重复派单和丢失回执提取可复现的问题 |
 | 09 | [24 个高星开源项目和 7 个对照](09-team-projects.md) | 10 | 对照任务归属、按提交验收及本机权限，区分许可与版本 |
 | 10 | [扩展调研总览](10-team-reference-index.md) | 10 | 用现有 Git 平台作对照，验证独立 Hub 的接管价值 |
+| 11 | [dsh-team-hub 源码](11-dsh-team-hub-source.md) | [11](../../.scratch/dsh-team-research/issues/11-competitor-architecture.md) | 列表、响应和流都复核可见范围，执行环境仍共享 |
+| 12 | [GatherThread 源码](12-gatherthread-source.md) | 11 | 分开管理执行授权、退出确认和 Git 交付 |
+| 13 | [Relay 源码](13-relay-source.md) | 11 | 交接以指定成员接受为准。另行部署的 Runner 可自动修复和复核 |
+| 14 | [架构比较与差异化](14-architecture-comparison.md) | 11 | 先验证接收人独立复测、识别过期证据与断线换人 |
 
 ## 尚未验证（研究阶段限制）
 
 - 没有构建、安装或运行 `dsh-team` 插件；所有 Hub、协议、状态机与 UI 都是候选设计。
 - 没有做故障注入、渗透测试、真实多机/多用户演练或成本测量；相关验收均为待执行清单。
-- 本机未随包交付 LiveShare Relay，未验证真实 Relay 行为；未实测 DSH MCP client 与 MCP `2026-07-28`/Tasks 扩展的兼容性。
+- 首轮未验证 DSH LiveShare 所需的中继服务。它与笔记 13 的 `dsh-relay/relay` 是两个项目。未实测 DSH MCP client 与 MCP `2026-07-28`/Tasks 扩展的兼容性。
 - 未验证目标团队是否有可用的 Git 必需评审/检查/合并队列；若没有，代码门禁需另设计。
 

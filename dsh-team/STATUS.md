@@ -2,15 +2,15 @@
 
 - Last updated: 2027-01-02
 - Stage: `Research`
-- One-liner: 确认前的扩展调研已完成。建议用 Git 平台作对照，验证独立 Hub 的接管收益。部署方式未选定，尚无实现。
+- One-liner: 已完成三款 DSH 竞品的源码与架构对照。建议以已有 PR 验证接收人独立复测、识别过期报告和接管。部署方式未定，尚无实现。
 - Iteration owner: Codex，2027-01-02
 - Wayfinder map: [dsh-team/.scratch/dsh-team-research/map.md](.scratch/dsh-team-research/map.md)
 
 ## Current
 
-无。票 05–08 仍开放。
-
 ## Done
+
+- [x] 2027-01-02 完成[调研票 11](.scratch/dsh-team-research/issues/11-competitor-architecture.md)。对照 [dsh-team-hub 的共享网关](docs/research/11-dsh-team-hub-source.md)、[GatherThread 的跨机执行与代码交付](docs/research/12-gatherthread-source.md)、[Relay 的 Issue 交接及可选 Runner](docs/research/13-relay-source.md)，写明[差异化场景、代价与对照实验](docs/research/14-architecture-comparison.md)。票 05–08 仍开放。
 
 - [x] 2027-01-02 完成[调研票 10](.scratch/dsh-team-research/issues/10-evidence-review.md)。[总览](docs/research/10-team-reference-index.md)收录 [23 篇论文](docs/research/07-team-papers.md)、[18 条社区讨论](docs/research/08-team-community.md)、[24 个高星开源项目和 7 个专项对照](docs/research/09-team-projects.md)。比较了分工、交接、授权、合并验收和断线接管。主拓扑仍待票 05 确定。
 
@@ -22,7 +22,7 @@
 
 ## Next
 
-1. 结合[补充证据](docs/research/10-team-reference-index.md)讨论[票 05 主拓扑与信任边界](.scratch/dsh-team-research/issues/05-topology-and-trust.md)。先明确是否允许人工交接、是否需要自动接管、每位成员需要哪些独立权限。
+1. 结合[竞品源码对照](docs/research/14-architecture-comparison.md)与[外部证据](docs/research/10-team-reference-index.md)讨论[票 05 主拓扑与信任边界](.scratch/dsh-team-research/issues/05-topology-and-trust.md)。先明确哪些检查需要接收人自己的环境、是否接受人工裁决、何时必须自动接管。
 2. 回答 [票 06 v0 场景与验收](.scratch/dsh-team-research/issues/06-v0-scenario-and-acceptance.md) 与 [票 07 事实源与通信协议](.scratch/dsh-team-research/issues/07-truth-and-protocol.md)。
 3. 完成 [票 08 最小验证实验](.scratch/dsh-team-research/issues/08-poc-spike-plan.md) 的设计与执行；通过后写 `docs/specs/dsh-team.md`，再进入 `Spec` → `Building`。
 4. 进入 `Building` 前按 AGENTS §8 建立 baseline 与同口径评测；首个待评审版本安排非主 owner 的 Agent 评审并按规范提 review issue。
@@ -34,6 +34,12 @@
 - **票 08**：先做哪个最小原型以及通过门槛；在决定和实验前不写 bundle、不改 profile。
 
 ## Verification
+
+### 2027-01-02 三款竞品源码
+
+- 用 `gh api graphql` 确认默认分支的完整提交。按提交读取上游源码快照，分别为 dsh-team-hub `64e40ad`、GatherThread `404d14e` 和 Relay `6072a84`。用 `gh api` 读取各提交的 Git 文件树，按 Git blob 标识逐份比对笔记 11–14 引用的 68 个文件（16、24、28）。214 处文件引用均匹配提交且位于有效行范围。3 个固定仓库目录及 4 个 GitHub 文档链接用 `curl -L` 去片段检查，均返回 200。
+- 复核本机 DSH `0.4.0-rc.2` 随包的 Agent Teams、Session Control 和插件开发指引。仅静态阅读竞品源码和上游测试断言，未运行第三方代码、安装插件、连接真实协作账号或修改 profile。未取得实时 `cordis_inspect` 结果。未验证兼容性、两机并发、交接收益或成本。
+- 用 Python 检查本插件 29 份 Markdown 和根索引中指向本插件的链接，共 170 条相对链接和锚点，缺失 0。07–14 表格列数、07–09 条目编号及票据状态核对通过。7 张调研票已解决，另 4 张开放。
 
 ### 2027-01-02 扩展调研
 

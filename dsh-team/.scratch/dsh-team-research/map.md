@@ -1,6 +1,6 @@
 # 地图：dsh-team 团队开发插件可行性调研
 
-> 截至 2027-01-02，10 张票中 6 张调研票已完成。票 05–08 仍开放。先看[扩展调研总览](../../docs/research/10-team-reference-index.md)。
+> 截至 2027-01-02，11 张票中 7 张调研票已完成。票 05–08 仍开放。先看[三款 DSH 竞品对比](../../docs/research/14-architecture-comparison.md)与[扩展调研总览](../../docs/research/10-team-reference-index.md)。
 
 ## Destination
 
@@ -16,6 +16,8 @@
 
 ## Decisions so far
 
+- [竞品源码与架构（11）](issues/11-competitor-architecture.md) 梳理了共享宿主、跨机授权执行、Issue 交接以及可选 Runner。建议用已有 PR 验证接收方能否独立复测，并识别过期结论和未确认停止的旧执行。交给同事复测与转移修复责任分开判断。[三份源码笔记与场景推演](../../docs/research/14-architecture-comparison.md)。
+
 - [确认主拓扑前的外部证据（10）](issues/10-evidence-review.md) 增补论文、社区讨论、高星项目和 DSH 近邻。分工顺序和部署方式须分别比较，C 可用作人工交接基线，B 的增量价值要在抢单及接管失败时验证。[证据与局限](../../docs/research/10-team-reference-index.md)。
 
 - [DSH 原生协作基线（01）](issues/01-dsh-native-baseline.md)：0.3.0-rc.5 原生只有单 Host/单 subagent 树或单 Session 分享；Remote 配对是 owner 权限，LiveShare 未启用且 Relay 不随包交付；跨人跨机的团队事实需要外部权威服务。→ [笔记](../../docs/research/01-dsh-native-collaboration-baseline.md)
@@ -30,7 +32,7 @@
 
 - **[票 05（主拓扑与信任边界）](issues/05-topology-and-trust.md)** 首轮推荐 B。扩展调查建议先比较 C 的人工异步交接与 B 的自动接管，A 作为单 Host 对照。用户尚未选定。
 - **票 06（v0 场景与验收）**：建议先做「两人、两机、同一仓库」的创建→认领→进展/消息→交付引用→人工验收→Git 合并→结单；非目标包括通用工作流平台、自动合并、多团队/跨组织联邦。
-- **票 07（事实源与通信协议）**：建议团队事实归 Hub、代码归 Git、执行归本机 Session；命令幂等 + 事件游标 + 租约/fencing；传输在 HTTP 命令 + SSE/WebSocket 事件流之间选择；插件参与契约首版保持小而稳定。
+- **票 07（事实源与通信协议）**　代码归 Git，执行归本机 Session。团队记录在 C 下可试用平台原帖与人工裁决，B 下由 Hub 统一写入。命令幂等、事件游标、旧执行拒收、传输方式与插件参与契约都待验证。
 - **票 08（最小验证实验）**：验证 H1 多实例闭环、H2 幂等/租约接管、H3 注入与本机授权、H4 离线恢复、H5 成本/回路、H6 DSH 扩展贴合度（详见综合报告 §5.2）。
 - 仍需决定：单团队 v0 的唤醒默认策略（人工启动 vs 显式订阅自动唤醒）、审批人范围、Hub 部署形态、数据保留期与预算默认值。
 

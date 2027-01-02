@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|
 | **dsh-ojingjing** | [`dsh-ojingjing/`](dsh-ojingjing/) | `Testing` | 深海脉冲三栏皮肤与鲸鱼女仆回合反馈 | 0.3.1 已启用，原图与运行素材随包分发。GitHub 干净检出 18/18，已核对双立绘，待验真实运行状态和性能 | 2027-01-02 |
 | **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 上轮 [58/58](dsh-chrome/evals/reports/baseline-v21.md)，#92–#94 已关闭。#95 通过 [L1 13/13](dsh-chrome/evals/reports/smoke-followup-v21-l1.md)，待 dsh 复测与 Gemini 评审 | 2026-12-29 |
-| **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 多人各带 DSH 共同开发，跟踪任务、交接与验收 | [扩展调研](dsh-team/docs/research/10-team-reference-index.md)收录 23 篇论文、18 条社区讨论、24 个高星开源项目及 7 个专项对照。待比较 Git 平台交接与独立 Hub 接管，架构未定 | 2027-01-02 |
+| **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 多人各带 DSH 共同开发，跟踪任务、交接与验收 | 已[对照三款 DSH 竞品源码](dsh-team/docs/research/14-architecture-comparison.md)。建议先验证接收人能否独立复测、识别过期报告，架构未定 | 2027-01-02 |
 | **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件如何从使用记录中提出、验证和评审改进 | [20 篇论文与 20 个讨论串](dsh-rsi/docs/research/11-rsi-evidence-guide.md) · [30 个高星仓库](dsh-rsi/docs/research/12-github-snapshot.md) · 07–10 待定，尚无实现 | 2027-01-02 |
 
 ## 插件详情
@@ -31,7 +31,7 @@
 
 - **功能（规划中）**：让多名开发者使用 DSH 共同开发、推进任务，并定义插件间可验证的通信机制。当前**没有可安装实现**。
 - **当前阶段**：`Research`（2026-12-26 起）。
-- **当前重点**　[确认前的外部证据](dsh-team/docs/research/10-team-reference-index.md)将分工方式与部署选择分开。建议把现有 Git 平台作为异步协作对照，检查独立服务能否减少重复认领和断线重派成本。尚未进行多机实验。
+- **当前重点**　结合[论文、社区与开源项目](dsh-team/docs/research/10-team-reference-index.md)及[竞品源码](dsh-team/docs/research/14-architecture-comparison.md)，建议先比较普通 PR 评论、人工模板与 DSH 辅助复测。若需自动处理争抢或断线接管，再验证独立 Hub。尚未进行多机实验。
 - **下一步**：用户先决定 [票 05 主拓扑与信任边界](dsh-team/.scratch/dsh-team-research/issues/05-topology-and-trust.md)，再定 v0 场景/协议（06/07）并做最小验证（08）；通过后进入 `Spec`，当前不写 bundle、不改 profile。
 - **详情**：[README](dsh-team/README.md) · [STATUS](dsh-team/STATUS.md) · [研究地图](dsh-team/.scratch/dsh-team-research/map.md) · [可行性综合](dsh-team/docs/research/05-feasibility-and-architecture.md)
 
