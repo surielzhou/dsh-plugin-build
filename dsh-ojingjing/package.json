@@ -1,10 +1,12 @@
 {
   "name": "@local/dsh-ojingjing",
-  "version": "0.3.1",
-  "description": "dsh-ojingjing · Ocean Companions / 深海脉冲 · 深海共生",
+  "version": "0.4.0",
+  "description": "dsh-ojingjing · Classic Deep Ocean & Morning Tide / 经典深海与浅海晨曦",
   "private": true,
   "type": "module",
   "engines": { "dsh": "0.4.0-rc.2" },
+  "peerDependencies": { "@deepseek-ai/schemastery": "3.21.0" },
+  "peerDependenciesMeta": { "@deepseek-ai/schemastery": { "optional": true } },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -18,7 +20,7 @@
     "client": {
       "platform": "web",
       "immediately": true,
-      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-chat", "@deepseek-ai/dsh-client-ui-workspace"]
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-chat", "@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-ui-settings"]
     }
   }
 }

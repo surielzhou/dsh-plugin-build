@@ -5,6 +5,18 @@ window.__ModuleLoader__.load({
     const { createElement: el, useEffect, useRef } = React
     const artwork = 'plugins/@local/dsh-ojingjing/assets/maid-a55aea35b179.webp'
 
+    // Reserve the title first. Use extra width for the whale's span and swimming lane.
+    function homeGeometry(w,h,ceiling) {
+      const wide=Math.max(0,Math.min(1,(w-720)/720))
+      const top=Math.min(h*.035,28-20*wide)
+      const floorY=Math.min(ceiling-14,h*.47,top+426+118*wide)
+      const height=Math.max(0,Math.min(floorY-top,w*.62))
+      const span=Math.min(w*.35,height*(.79+.26*wide))
+      const ax=w*.5+span*.5-height*.065
+      const lane=ax-height*(.36+.06*wide)-span*.5
+      return {height,span,ax,lane,ay:floorY-height,floorY}
+    }
+
     // The same two cutouts and articulated poses as the approved Deep Ocean Pulse 2.0 scene.
     function makeRenderer(canvas, original, mode, dark, tide) {
       const {sin,cos,pow,exp,abs,sqrt,min,max,PI,floor,round}=Math,tau=PI*2;
@@ -121,20 +133,24 @@ window.__ModuleLoader__.load({
         seed=12124;
         bg.width=canvas.width;bg.height=canvas.height;cave.setTransform(dpr,0,0,dpr,0,0);
         const g=cave,compact=w<580,Y=compact?35:43;
-        g.fillStyle=gradient(g,0,h,[[0,'#04152a'],[.12,'#073353'],[.3,'#031e3b'],[.6,'#030f23'],[1,'#020815']]);
+        g.fillStyle=gradient(g,0,h,dark
+          ? [[0,'#04152a'],[.12,'#073353'],[.3,'#031e3b'],[.6,'#030f23'],[1,'#020815']]
+          : [[0,'#ffe9cc'],[.065,'#aff2f3'],[.22,'#60c6de'],[.4,'#b3e9f3'],[.62,'#e9f9ff'],[1,'#b6e1f5']]);
         g.fillRect(0,0,w,h);
-        glow(g,w*.46,50,w*.57,330,'#047bbea9');
-        glow(g,w*.29,78,w*.37,240,'#0b99be99');
-        glow(g,w*.73,230,w*.35,245,'#17359a67');
+        const depth=min(h*.55,520);
+        glow(g,w*.46,50,w*.57,depth,dark?'#047bbea9':'#fcfedaab');
+        glow(g,w*.29,78,w*.37,depth*.72,dark?'#0b99be99':'#10a9c878');
+        glow(g,w*.73,230,w*.35,depth*.75,dark?'#17359a67':'#388ddd4a');
+        glow(g,w*.52,h+42,w*.44,h*.23,dark?'#0478bd45':'#fffbe490');
         g.globalCompositeOperation='screen';
         for(let i=0;i<134;i++){
-          const u=rand(),x=w*(.11+.76*u),slope=(u-.57)*1.23-.13,dy=105+rand()*320;
+          const u=rand(),x=w*(.11+.76*u),slope=(u-.57)*1.23-.13,dy=105+rand()*depth*.76;
           const b=rand()**3*19+.2,alpha=(.018+rand()*.09)*sin(u*PI)**2;
           g.save();g.translate(x,Y);g.transform(1,0,slope,1,0,0);
           g.fillStyle=gradient(g,0,dy,[[0,'rgba(75,224,255,'+alpha+')'],[1,'rgba(36,177,252,0)']]);
           g.beginPath();g.moveTo(-b,0);g.lineTo(b,0);g.lineTo(b*3,dy);g.lineTo(-b*3,dy);g.fill();g.restore()
         }
-        glow(g,w*.46,Y+4,w*.31,64,dark?'#43d9ffb5':'#59e3ffce');
+        glow(g,w*.46,Y+4,w*.31,64,dark?'#43d9ffb5':'#ffe098f2');
         for(let i=0;i<3900;i++){
           const a=rand(),xx=w*a,t=rand(),yy=Y-13+68*t*t+5*sin(xx*.026+t*4);
           const b=(2+rand()**2*62)*(1-t*.7);
@@ -144,9 +160,11 @@ window.__ModuleLoader__.load({
         }
         g.globalAlpha=1;g.globalCompositeOperation='source-over';
         const shade=g.createLinearGradient(0,0,w,0);
-        for(const [p,col] of [[0,'#010716c9'],[.23,'#0107160a'],[.58,'#04102000'],[1,'#010617b8']])shade.addColorStop(p,col);
+        for(const [p,col] of (dark?[[0,'#010716c9'],[.23,'#0107160a'],[.58,'#04102000'],[1,'#010617b8']]
+          :[[0,'#217fb757'],[.35,'#32bdd300'],[.67,'#37a8de00'],[1,'#4995d454']]))shade.addColorStop(p,col);
         g.fillStyle=shade;g.fillRect(0,0,w,h);
-        g.fillStyle=gradient(g,0,82,[[0,'#010914f2'],[.45,'#01091485'],[1,'#01091400']]);g.fillRect(0,0,w,82);
+        g.fillStyle=gradient(g,0,82,dark?[[0,'#010914f2'],[.45,'#01091485'],[1,'#01091400']]
+          :[[0,'#ffe2b7a8'],[.48,'#ffebca3a'],[1,'#ffeece00']]);g.fillRect(0,0,w,82);
         for(let i=0;i<21000;i++){
           g.fillStyle=i%2?'#d0f8ff08':'#01091817';
           g.fillRect(rand()*w,rand()*h,.5+rand()*.8,.4+rand()*.8)
@@ -176,7 +194,7 @@ window.__ModuleLoader__.load({
             const side=i>14?1:-1,a=sin(64*i+1),b=sin(34*i+2);
             const f=1.2+(i%5)*.55,x=w*(side<0?.103:.894)+a*51-11*sin(.36*t+i*.03)+side*pointer.x*4;
             const y=(side>0?291:255)+b*23+a*14+sin(t+i)*2;
-            c.save();c.translate(x,y);c.scale(f,f);c.rotate(.07+a*.17);c.fillStyle='#010c1da3';c.beginPath();
+            c.save();c.translate(x,y);c.scale(f,f);c.rotate(.07+a*.17);c.fillStyle=dark?'#010c1da3':'#257ca05e';c.beginPath();
             c.moveTo(-2.6,0);c.quadraticCurveTo(-1,-1.35,1.4,-.12);c.lineTo(2.4,-.74);c.lineTo(2.4,.81);c.lineTo(1.4,.1);c.quadraticCurveTo(-.4,1.27,-2.6,0);c.fill();c.restore()
           }
         }
@@ -572,7 +590,7 @@ window.__ModuleLoader__.load({
         const px=left+frame.pen[0]*k,py=top+frame.pen[1]*k;
         tether(t,wx+402*scale,wy-6*scale,px,py,max(joy,brief,writing*.65));
         c.save();c.translate(left,top);c.scale(k,k);
-        c.shadowBlur=(7+burst*7)*dpr;c.shadowColor='#3ed5ff9c';
+        c.shadowBlur=(7+burst*7)*dpr;c.shadowColor=dark?'#3ed5ff9c':'#1976b972';
         c.drawImage(figure,0,0,768,1024);c.shadowBlur=0;
           c.globalCompositeOperation='screen';
           for(const [x,y,p] of [[400,248,0],[455,151,1],[213,771,2],[482,801,3],[321,818,4],[590,591,5]]){
@@ -596,16 +614,17 @@ window.__ModuleLoader__.load({
       function pool(t,power){
         const {ax,ay,height,floorY}=frame;
         const x=ax-.036*height,y=floorY-.016*height,r=min(.44*height,w*.33);
-        c.save();c.globalCompositeOperation='screen';
-        glow(c,ax,ay+height*.37,.59*height,.71*height,'#1780f246');
-        glow(c,x,y,r*1.52,r*.236,'#0d8bff8c');
-        glow(c,x,y,r*.81,r*.095,'#46e1ff8b');
+        c.save();
+        if(dark)c.globalCompositeOperation='screen';
+        glow(c,ax,ay+height*.37,.59*height,.71*height,dark?'#1780f246':'#fff7d891');
+        glow(c,x,y,r*1.52,r*.236,dark?'#0d8bff8c':'#2589bf85');
+        glow(c,x,y,r*.81,r*.095,dark?'#46e1ff8b':'#defdfaeb');
         c.translate(x,y);c.scale(r,r*.127);
         for(let i=0;i<6;i++){
           const z=(t*.185+i/6)%1,rad=.26+.96*z;
           const a=sin(PI*z)**2;
           c.globalAlpha=a*.48;
-          c.strokeStyle='#66edff';
+          c.strokeStyle=dark?'#66edff':'#f6fffe';
           c.lineWidth=.007;
           c.beginPath();c.ellipse(0,0,rad,rad,0,0,tau);c.stroke();
         }
@@ -639,27 +658,23 @@ window.__ModuleLoader__.load({
         pointer.x+=((tide.x??0)-pointer.x)*follow
         pointer.y+=((tide.y??0)-pointer.y)*follow
         water(t)
-        if (!dark) {
-          c.fillStyle='rgba(219,246,255,.8)'
-          c.fillRect(0,0,w,h)
-        }
-        const top=min(32,h*.04), floorY=min(ceiling-20,h*.41,top+426)
-        const height=min(floorY-top,w*.62)
-        const ax=w*.5+height*.235, ay=floorY-height, span=min(w*.35,height*.79)
-        frame={height,ax,ay,floorY}
+        frame=homeGeometry(w,h,ceiling)
+        const {height,ax,ay,span,lane}=frame
         if (height>=68) {
-          const wx=ax-.678*height+span*(.044*sin(t*.88)+.064*pointer.x+.04*joy)
+          const wx=lane+span*(.04*sin(t*.88)+.05*pointer.x+.025*joy)
           const wy=ay+height*(.45+.038*cos(t*1.33)-joy*.15-.05*writing+.063*pointer.y)
           const angle=.046*sin(t*1.12)+.105*pointer.y+.15*joy*sin(age*3.9)
           const scale=span/840
           pool(t,max(joy,writing*.45))
-          glow(c,wx,wy,scale*606,scale*261,'#021a3c9e')
-          glow(c,wx,wy,scale*419,scale*190,'#00deff4e')
+          const pulse=.5+.5*sin(t*1.3)
+          glow(c,(ax+wx)*.5,wy-height*.14,span,span*.58,dark?'#00aaf037':'#fff2be63')
+          glow(c,wx,wy,span*.78,span*.37,dark?'#062c5c75':'#459dd142')
+          glow(c,wx,wy,span*(.52+.045*pulse),span*.23,dark?'#00deff65':'#ddffffbf')
           c.save();c.translate(wx,wy)
           c.scale(-scale,scale);c.rotate(angle);c.translate(-412,-7)
           whale(t);c.restore()
           if (original.naturalWidth) maiden(t,joy,wx,wy,scale)
-          tide.pose={figure,ax,ay,height,wx,wy,span,angle,t,left:tide.box.left,top:tide.box.top}
+          tide.pose={figure,ax,ay,height,lane,wx,wy,span,angle,t,left:tide.box.left,top:tide.box.top}
         } else tide.pose=null
         c.save()
         c.globalCompositeOperation='screen'
@@ -735,6 +750,7 @@ window.__ModuleLoader__.load({
     function InputLight(p) {
       const tide = React.useContext(Tide)
       const line = useRef(null)
+      const card = useRef(null)
       const revision = p.useInput(s => s.draftRev)
       const links = p.useInput(s => s.occurrences.length + s.attachmentIds.length)
       const phase = p.useInput(s => s.phase)
@@ -744,7 +760,7 @@ window.__ModuleLoader__.load({
       const previous = useRef({ id:p.sessionId, revision, links })
       useLayoutEffect(() => {
         if (!tide) return
-        const entry = { actions:p.inputActions, phase, hasDraft, line:line.current }
+        const entry = { actions:p.inputActions, phase, hasDraft, line:line.current, card:card.current }
         tide.entry = entry
         return () => { if (tide.entry === entry) tide.entry = null }
       }, [tide,p.inputActions,phase,hasDraft])
@@ -762,8 +778,9 @@ window.__ModuleLoader__.load({
           if (links > old.links) tide.notice = tide.time
         }
       }, [tide,p.sessionId,revision,links,phase,hasDraft])
-      return el('span', { ref:line, className:'ojingjing-input', 'aria-hidden':true,
-        'data-state':pending ? 'waiting' : running || phase === 'sending' ? 'busy' : hasDraft ? 'draft' : 'idle' })
+      return el('span',{ref:card,'aria-hidden':true,style:{position:'absolute',inset:0,pointerEvents:'none'}},
+        el('span', { ref:line, className:'ojingjing-input',
+          'data-state':pending ? 'waiting' : running || phase === 'sending' ? 'busy' : hasDraft ? 'draft' : 'idle' }))
     }
 
     // Preserve any selected range. The public insertion API checks the draft revision.
@@ -872,7 +889,7 @@ window.__ModuleLoader__.load({
         const canvas=surface.current
         const media=matchMedia(reduceQuery)
         const original=new Image()
-        let visible=true,disposed=false,draw,raf,last=-Infinity,elapsed=0,previous,geometry,painted
+        let visible=true,disposed=false,draw,raf,last=-Infinity,elapsed=0,previous,geometry,painted,clipBottom=Infinity
         const interval=1000/(home?30:small?(large?24:20):24)
         const render=()=>{
           const time=media.matches?1.62:elapsed
@@ -889,13 +906,17 @@ window.__ModuleLoader__.load({
             tide.box=box
             const title=tide.title.current?.getBoundingClientRect()
             const limit=title?.top>box.top ? title.top-box.top : box.height/2-156
+            const card=tide.entry?.card?.getBoundingClientRect()
+            const viewport=window.visualViewport
+            const bottom=Math.min(box.bottom,clipBottom,viewport?viewport.offsetTop+viewport.height:window.innerHeight)
+            const dock=card?.height>0 ? dockGeometry(box.width,box.bottom-bottom,bottom-card.bottom) : null
             const ratio=Math.min(devicePixelRatio,2,Math.sqrt(6000000/(box.width*box.height)))
             const show=draw(time,box.width,box.height,ratio,limit)
             if(painted!==show){painted=show;setIllustrated(show)}
-            const size=[box.width,box.height,Math.round(limit),show].join('/')
+            const size=[box.width,box.height,Math.round(limit),show,dock?.bottom,dock?.compact].join('/')
             if(geometry!==size){
               geometry=size
-              onLayout({limit, width:box.width, pose:show ? tide.pose : null})
+              onLayout({dock, pose:show ? tide.pose : null})
             }
           } else if(small) {
             const c=canvas.getContext('2d')
@@ -949,8 +970,16 @@ window.__ModuleLoader__.load({
         const resize=new ResizeObserver(refresh)
         resize.observe(canvas)
         if(home&&tide.title.current)resize.observe(tide.title.current)
-        const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;refresh()})
+        if(home&&tide.entry?.card)resize.observe(tide.entry.card)
+        const observer=new IntersectionObserver(([entry])=>{
+          visible=entry.isIntersecting
+          // Viewport clipping is recomputed above, even when the intersection ratio stays below one.
+          const edge=entry.intersectionRect.bottom
+          clipBottom=edge<Math.min(entry.boundingClientRect.bottom,entry.rootBounds?.bottom??Infinity)-1?edge:Infinity
+          refresh()
+        },{threshold:[0,1]})
         observer.observe(canvas)
+        if(home)window.visualViewport?.addEventListener('resize',refresh)
         document.addEventListener('visibilitychange',refresh)
         media.addEventListener('change',refresh)
         return ()=>{
@@ -959,6 +988,7 @@ window.__ModuleLoader__.load({
           original.onload=original.onerror=null
           resize.disconnect()
           observer.disconnect()
+          if(home)window.visualViewport?.removeEventListener('resize',refresh)
           document.removeEventListener('visibilitychange',refresh)
           media.removeEventListener('change',refresh)
         }
@@ -1017,13 +1047,22 @@ window.__ModuleLoader__.load({
       return Math.exp(-distance*distance*.91)
     }
 
+    function dockGeometry(width,clipped,gap) {
+      // Keep the magnified icon, its tooltip and the whole tray below the composer.
+      if(width<255 || gap<116)return null
+      const compact=gap<152 || width<380
+      const reserve=compact?104:136
+      const inset=Math.min(compact?36:84,Math.round(gap*.23),Math.floor(gap-reserve))
+      return {width,compact,bottom:Math.ceil(clipped)+inset}
+    }
+
     function QuickDock({t, tide, layout}) {
       const icons=useRef([]), tray=useRef(null)
       const [result, setResult]=useState(null)
       const timer=useRef()
       useEffect(()=>()=>clearTimeout(timer.current),[])
       function aim(position) {
-        const strength=Math.max(.36,clamp01((layout.width-285)/135))
+        const strength=layout.compact ? .32 : Math.max(.36,clamp01((layout.width-285)/135))
         const weights=tasks.map((_,i)=>position===null||reduced()?0:strength*taskScale(position-i))
         let shift=-8*weights.reduce((a,b)=>a+b,0)
         if(tray.current)tray.current.style.setProperty('--spread',1-2*shift/Math.max(1,tray.current.offsetWidth))
@@ -1045,9 +1084,8 @@ window.__ModuleLoader__.load({
         setResult(status)
         timer.current=setTimeout(()=>setResult(null),2200)
       }
-      if(layout.limit<88||layout.width<255)return null
-      const bottom=Math.max(8,Math.min(24,layout.limit-80))
-      return el('div',{ref:tray,className:'ojingjing-quick',style:{bottom,'--task-width':Math.min(60, (layout.width-34)/5)+'px'},role:'group','aria-label':t('tasks'),
+      return el('div',{ref:tray,className:'ojingjing-quick','data-compact':layout.compact,
+        style:{bottom:layout.bottom,'--task-width':Math.min(layout.compact?48:64, (layout.width-38)/5)+'px'},role:'group','aria-label':t('tasks'),
         onPointerMove:e=>{
           if(e.pointerType==='touch')return
           const box=e.currentTarget.getBoundingClientRect()
@@ -1092,7 +1130,7 @@ window.__ModuleLoader__.load({
       }
       return el('button',{ref:petRef,type:'button',className:pose?'ojingjing-hit':large?'ojingjing-report':'ojingjing-pet',
         'aria-label':large?t('report')+' · '+t('play'):t('summon'),title:t('summon'),onClick:greet,
-        style:pose && {left:pose.ax-1.1*pose.height,top:pose.ay+.21*pose.height,width:pose.span*1.05,height:pose.height*.47}},
+        style:pose && {left:pose.lane-pose.span*.55,top:pose.ay+.45*pose.height-pose.span*.26,width:pose.span*1.1,height:pose.span*.52}},
         large&&el('svg',{className:'ojingjing-sound',viewBox:'0 0 500 100',preserveAspectRatio:'none','aria-hidden':true},
           [0,1,2,3,4,5,6].map(i=>el('path',{key:i,style:{animationDelay:(-.65*i)+'s'},
             d:'M-20 '+(78+i*4)+' Q110 '+(45-i*5)+' 220 '+(72+i*2)+' T540 '+(46+i*5)}))),
@@ -1126,7 +1164,7 @@ window.__ModuleLoader__.load({
             style:{left:pose.ax-pose.height*.28,top:pose.ay,width:pose.height*.57,height:pose.height},
             'aria-haspopup':'dialog',onPointerEnter:notice,onPointerLeave:leave,onFocus:notice,onBlur:leave,
             onClick:()=>{leave();setOpen(true)}}),
-          layout&&el(QuickDock,{t,tide,layout})),
+          layout?.dock&&el(QuickDock,{key:String(layout.dock.compact),t,tide,layout:layout.dock})),
         open&&el(Gallery,{t,small:false,close:()=>setOpen(false)}))
     }
 
@@ -1141,7 +1179,8 @@ window.__ModuleLoader__.load({
       const tide=React.useMemo(()=>({
         title:React.createRef(),time:0,notice:-30,pen:-30,splash:-30,notes:0,trail:[],rings:[],crew:makeCrew(),
       }),[])
-      const dark=useTheme(s=>s.active.colorScheme==='dark')
+      // The host preference may differ. Read our own marker from the same published layer.
+      const dark=useTheme(s=>s.active.tokens['--dsw-ojingjing-scheme']!=='light')
       function aim(e){
         if(reduced())return
         const line=tide.entry?.line
@@ -1517,6 +1556,7 @@ window.__ModuleLoader__.load({
       .ojingjing-quick:before {
         content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;
         transform:scaleX(var(--spread,1));transition:transform .36s cubic-bezier(.18,1.55,.34,1);
+        border:1px solid var(--rim);
         background:radial-gradient(ellipse 70% 80% at 38% -12%,var(--rim),transparent),
           linear-gradient(153deg,var(--rim),transparent 65%),color-mix(in srgb,var(--dsw-alias-bg-layer-1) 72%,transparent);
         box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 2px var(--rim),0 9px 34px var(--haze);
@@ -1547,7 +1587,11 @@ window.__ModuleLoader__.load({
         color:var(--dsw-alias-label-primary);font:500 12px/1.4 system-ui}
       .ojingjing-tip {bottom:calc(100% + 27px);opacity:0;translate:0 6px;transition:.2s opacity,.2s translate}
       .ojingjing-tool:is(:hover,:focus-visible) .ojingjing-tip {opacity:1;translate:0 0}
-      .ojingjing-result {bottom:calc(100% + 24px);z-index:4;max-width:95%;white-space:normal}
+      .ojingjing-result {bottom:calc(100% + 24px);z-index:4;max-width:95%;overflow:hidden;text-overflow:ellipsis}
+      .ojingjing-quick[data-compact=true] {padding:6px 10px;border-radius:19px}
+      .ojingjing-quick[data-compact=true] .ojingjing-tool {height:40px;position:static}
+      .ojingjing-quick[data-compact=true] .ojingjing-app {width:32px}
+      .ojingjing-quick[data-compact=true] :is(.ojingjing-tip,.ojingjing-result) {bottom:calc(100% + 12px);left:50%;translate:-50% 0}
       .ojingjing-quick:has(.ojingjing-result) .ojingjing-tip {display:none}
       .ojingjing-input {
         position:absolute;z-index:1;top:0;left:2%;width:96%;height:1.5px;pointer-events:none;
@@ -1612,7 +1656,6 @@ window.__ModuleLoader__.load({
         .ojingjing-status {height:29px;padding-right:6px;gap:0}
         .ojingjing-buddy,.ojingjing-pet {width:32px;height:28px}
         .ojingjing-chibi,.ojingjing-spirit {width:34px;height:auto}
-        .ojingjing-tool {width:43px}
       }
       @media(prefers-reduced-motion:reduce) {
         .ojingjing-depth,.ojingjing-depth:before,.ojingjing-depth i,.ojingjing-sound path,.ojingjing-report,.ojingjing-report .ojingjing-spirit,
@@ -1625,27 +1668,60 @@ window.__ModuleLoader__.load({
 
     const pair = (light, dark) => ({ light, dark })
     const palette = {
+      '--dsw-ojingjing-scheme': pair('light', 'dark'),
       '--dsw-alias-bg-base': pair('#eef8ff', '#071426'),
       '--dsw-alias-bg-layer-1': pair('#f8fcff', '#0a1b30'),
       '--dsw-alias-bg-layer-2': pair('#ffffff', '#10253e'),
       '--dsw-alias-bg-layer-3': pair('#e6f5ff', '#163451'),
       '--dsw-alias-bg-overlay': pair('#fafdff', '#0e223a'),
+      '--dsw-alias-bg-module-platform': pair('#e1f2fd', '#0a1b30'),
+      '--dsw-alias-bg-multi-select': pair('#dbf1fc', '#112e46'),
       '--dsw-alias-border-l1': pair('#16497725', '#89d7ff27'),
       '--dsw-alias-border-l2': pair('#16497740', '#82dcff45'),
+      '--dsw-alias-border-l3': pair('#16497755', '#82dcff60'),
+      '--dsw-alias-border-l4': pair('#16497770', '#82dcff80'),
       '--dsw-alias-label-primary': pair('#08283c', '#e8f6ff'),
+      '--dsw-alias-label-primary-dimmed': pair('#133952', '#d6edff'),
+      '--dsw-alias-label-primary-bluish': pair('#173c64', '#d7f2ff'),
+      '--dsw-alias-label-primary-foreground': pair('#ffffff', '#041930'),
+      '--dsw-alias-label-primary-inverted': pair('#ffffff', '#071426'),
+      '--dsw-alias-label-caption': pair('#4f6a80', '#96b4d0'),
+      '--dsw-alias-label-dimmed': pair('#6c899f', '#7094b5'),
       '--dsw-alias-label-secondary': pair('#305777', '#b3cee5'),
       '--dsw-alias-label-tertiary': pair('#506f87', '#91b2ce'),
+      '--dsw-alias-link': pair('#005e91', '#86deff'),
+      '--dsw-alias-menu-icon': pair('#133952', '#d6edff'),
+      '--dsw-alias-menu-group-header-fill': pair('#e6f5ff', '#163451'),
+      '--dsw-alias-card-fill': pair('#f8fcff', '#10253e'),
+      '--dsw-alias-card-fill-hover': pair('#e1f2fd', '#173853'),
+      '--dsw-alias-card-tile-fill': pair('#ffffff', '#10253e'),
+      '--dsw-alias-markdown-citation': pair('#d7edf9', '#18334c'),
+      '--dsw-alias-markdown-inline-code': pair('#e1f2fd', '#153451'),
+      '--dsw-alias-markdown-tag': pair('#e1f2fd', '#153451'),
+      '--dsw-alias-markdown-code-block-banner': pair('#e1f2fd', '#10253e'),
       '--dsw-alias-interactive-bg-hover': pair('#1389bc16', '#54caff1d'),
+      '--dsw-alias-interactive-bg-hover-solid': pair('#d7edf9', '#173853'),
       '--dsw-alias-interactive-bg-active': pair('#1389bc28', '#54caff2e'),
       '--dsw-alias-state-business-primary': pair('#066b99', '#66e6ff'),
+      '--dsw-alias-state-business-tertiary': pair('#d1effd', '#103855'),
+      '--dsw-alias-appearance-selected-fill': pair('#d1effd', '#103855'),
+      '--dsw-alias-appearance-selected-border': pair('#066b99', '#66e6ff'),
       '--dsw-alias-button-info-fill': pair('#09679a', '#08699c'),
       '--dsw-alias-button-info-hover': pair('#065783', '#06769e'),
+      '--dsw-alias-button-elevated-fill': pair('#ffffff', '#163451'),
+      '--dsw-alias-button-floating-fill': pair('#f8fcff', '#10253e'),
       '--dsw-alias-button-floating-hover': pair('#cfebfa', '#193e5c'),
+      '--dsw-alias-button-ghost-active-fill': pair('#d7edf9', '#18334c'),
       '--dsw-alias-button-ghost-active-hover': pair('#bde8fc', '#1e4866'),
       '--dsw-alias-interactive-bg-hover-accent': pair('#126da72c', '#64dfff40'),
       '--dsw-alias-button-primary-fill': pair('#075a99', '#76e7fb'),
       '--dsw-alias-button-primary-hover': pair('#044779', '#a1f3ff'),
       '--dsw-specific-input-major': pair('#fcfeff', '#0d223b'),
+      '--dsw-specific-bubble': pair('#d7edf9', '#132f4d'),
+      '--dsw-specific-bubble-highlight': pair('#bde8fc', '#194466'),
+      '--dsw-specific-menu': pair('#fafdfff5', '#0e223af5'),
+      '--dsw-specific-selector': pair('#e6f5ff', '#163451'),
+      '--dsw-specific-sidebar-nav-item-active-accent': pair('#caedff', '#174663'),
       '--dsw-specific-sidebar-fill': pair('#e1f2fd', '#061326'),
       '--dsw-specific-sidebar-nav-item-active': pair('#c4e8fc', '#143954'),
       '--dsw-specific-sidebar-glass-fill': pair('#f5fcff99', '#0c21387f'),
@@ -1655,8 +1731,83 @@ window.__ModuleLoader__.load({
       '--dsw-specific-sidebar-wash-bottom': pair('#e8f5ff', '#061222'),
     }
 
+    const appearances = ['deep','dawn','system']
+
+    function skinScheme(mode, systemDark) {
+      return mode==='dawn' || (mode==='system' && !systemDark) ? 'light' : 'dark'
+    }
+
+    function followAppearance(theme,form) {
+      const media=matchMedia('(prefers-color-scheme: dark)')
+      let applied, remove
+      function sync(){
+        const scheme=skinScheme(form.getSnapshot().value?.appearance, media.matches)
+        if(applied===scheme)return
+        // Pin both sides of each override. Replacing our layer never writes ui-theme.
+        const tokens=Object.fromEntries(Object.entries(palette).map(([key,colors])=>
+          [key,pair(colors[scheme],colors[scheme])]))
+        remove=theme.overrideTokens('@local/dsh-ojingjing',tokens)
+        applied=scheme
+      }
+      sync()
+      const unsubscribe=form.subscribe(sync)
+      media.addEventListener('change',sync)
+      return ()=>{
+        media.removeEventListener('change',sync)
+        unsubscribe()
+        remove()
+      }
+    }
+
+    function Appearance({t,form}) {
+      const snapshot=React.useSyncExternalStore(fn=>form.subscribe(fn),()=>form.getSnapshot())
+      const [saving,setSaving]=useState(false)
+      const [failed,setFailed]=useState(false)
+      const selected=snapshot.value?.appearance ?? 'deep'
+      const ready=snapshot.status==='ready' && snapshot.writable
+      async function choose(mode){
+        if(!ready || saving || mode===selected)return
+        setSaving(true)
+        setFailed(false)
+        try { setFailed(!await form.set('appearance',mode)) }
+        catch { setFailed(true) }
+        finally { setSaving(false) }
+      }
+      return el('div',{className:'ojingjing-settings',role:'group','aria-label':t('appearance')},
+        el('style',null,`
+          .ojingjing-settings {container-type:inline-size;padding:16px 0;border-bottom:1px solid var(--dsw-alias-border-l2);
+            color:var(--dsw-alias-label-primary);font-size:14px;line-height:22px}
+          .ojingjing-settings section {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}
+          .ojingjing-settings button {display:flex;align-items:center;justify-content:center;gap:7px;min-height:50px;padding:7px;
+            font:inherit;font-size:13px;cursor:pointer;border-radius:12px;color:inherit;border:1px solid var(--dsw-alias-border-l2);
+            background:var(--dsw-alias-bg-layer-1);transition:background .2s,border-color .2s}
+          .ojingjing-settings button:hover {background:var(--dsw-alias-interactive-bg-hover)}
+          .ojingjing-settings button[aria-pressed=true] {border-color:var(--dsw-alias-appearance-selected-border);
+            background:var(--dsw-alias-appearance-selected-fill);font-weight:600}
+          .ojingjing-settings button:focus-visible {outline:2px solid var(--dsw-alias-state-business-primary);outline-offset:2px}
+          .ojingjing-settings button:disabled {cursor:default;opacity:.72}
+          @media(prefers-reduced-motion:reduce){.ojingjing-settings button{transition:none}}
+          .ojingjing-settings small {display:block;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+          @container (max-width:390px){.ojingjing-settings section{grid-template-columns:1fr}}
+        `),
+        t('appearance'),
+        el('section',null,appearances.map((mode,i)=>el('button',{type:'button',key:mode,
+          disabled:!ready || saving,'aria-pressed':selected===mode,onClick:()=>choose(mode)},
+          el('svg',{'aria-hidden':true,width:24,height:24,viewBox:'0 0 24 24'},
+            el('circle',{cx:12,cy:12,r:11,fill:i===1?'#a0edff':'#064072'}),
+            i===2&&el('path',{d:'M12 1a11 11 0 0 1 0 22Z',fill:'#a0edff'}),
+            el('circle',{cx:12,cy:10,r:4,fill:i===1?'#fff0b3':'#efffff'}),
+            el('path',{d:'M2 14Q7 11 12 14T22 14Q18 23 12 23T2 14',fill:'#1278a6'}),
+            el('path',{d:'M2 14Q7 11 12 14T22 14',stroke:'#c3ffff',fill:'none'})),
+          t(mode),selected===mode&&el('span',{'aria-hidden':true},'✓')))),
+        el('small',{role:'status'},t(failed?'unsaved':snapshot.status==='loading'?'loading':!ready?'readonly':'skinHint')))
+    }
+
     const messages = {
       zh: {
+        appearance:'深海脉冲 · 皮肤外观', deep:'经典深海', dawn:'浅海晨曦', system:'跟随系统',
+        skinHint:'皮肤独立于上方的外观设置。停用时恢复 DSH 配色。', loading:'正在读取皮肤设置…',
+        unsaved:'未能保存，已保留原配色。请重试。', readonly:'当前无法修改皮肤设置。',
         report:'本轮已完成', play:'与鲸灵互动', compact:'压缩中',
         tasks: '快捷任务', hint: '插入草稿，确认后发送', browse: '浏览网页', reviewCode: '检查代码', test: '运行测试', organize: '整理项目', design: '设计主题',
         browsePrompt: '请浏览以下网页，提炼关键内容并标明来源。网址为 ',
@@ -1668,6 +1819,9 @@ window.__ModuleLoader__.load({
         summon: '逗一逗鲸灵', hello: '鲸灵向你问好', portrait: '查看鲸鱼女仆立绘', smallPortrait: '查看 Q 版鲸鱼女仆立绘', close: '关闭立绘',
         companion: '鲸鱼女仆', scene: '深海脉冲，鲸灵游在鲸鱼女仆身旁', idle: '待命', running: '运行中', approval: '待审批', question: '等你回答', review: '待审计划', done: '已完成', stopped: '已中断', error: '出错了' },
       en: {
+        appearance:'Deep Ocean Pulse · Skin', deep:'Classic Deep Ocean', dawn:'Morning Tide', system:'System',
+        skinHint:'The skin has its own palette. Disable it to restore the DSH colors.', loading:'Loading skin settings…',
+        unsaved:'Could not save your choice. Please try again.', readonly:'Skin settings are read-only.',
         report:'Turn complete', play:'Play with the whale', compact:'Compacting',
         tasks: 'Quick tasks', hint: 'Insert into your draft for review', browse: 'Browse a page', reviewCode: 'Review code', test: 'Run tests', organize: 'Organize project', design: 'Design a theme',
         browsePrompt: 'Please summarize this page and cite the sources. URL ',
@@ -1681,15 +1835,17 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'theme', 'locale', 'uiSession:sessionStatus', 'uiConversation'],
+      inject: ['slots', 'theme', 'locale', 'configForms', 'uiSession:sessionStatus', 'uiConversation'],
       apply(ctx) {
         ctx.effect(() => clearPose, 'ojingjing: release transition')
-        ctx.effect(() => ctx.theme.overrideTokens('@local/dsh-ojingjing', palette), 'ojingjing: colors')
+        const form=ctx.configForms.get('dsh-ojingjing')
+        ctx.effect(() => followAppearance(ctx.theme,form), 'ojingjing: colors')
         ctx.effect(() => ctx.locale.register('ojingjing', messages), 'ojingjing: messages')
         function add(name, id, component, order = 5) {
           ctx.slots.inject(name, () => ctx.slots.register({ name, id, order, locale: 'ojingjing' }, component))
         }
         add('shell.overlay', 'ojingjing-surface', SurfaceLight)
+        add('settings.general.item', 'ojingjing-appearance', props=>el(Appearance,{t:props.t,form}), 10.5)
         add('conversation.hero.frame', 'ojingjing-ocean', Sea)
         add('conversation.hero.headline', 'ojingjing-title', HeroTitle)
         add('sidebar.session.action', 'ojingjing-new', NewSession)

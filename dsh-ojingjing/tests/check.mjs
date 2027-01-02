@@ -11,7 +11,7 @@ const code = read('client.js').toString()
 
 test('bundle identity, entry points and both detail pages', () => {
   assert.equal(manifest.name, '@local/dsh-ojingjing')
-  assert.equal(manifest.version, '0.3.1')
+  assert.equal(manifest.version, '0.4.0')
   assert.equal(manifest.engines.dsh, '0.4.0-rc.2')
   const patch = read(manifest.dsh.bundle.patch).toString()
   assert.match(patch, /- id: dsh-ojingjing\s/)
@@ -47,14 +47,21 @@ test('DSH asset export resolves to the approved 1536 × 1024 WebP with its exact
   assert.equal(name, 'maid-' + createHash('sha1').update(bytes).digest('hex').slice(0,12) + '.webp')
 })
 
-test('zero tool, network and profile writes; only host React and slot contributions', () => {
+test('no tools, external requests or host preference writes, one skin setting', () => {
   assert.deepEqual([...code.matchAll(/require\('([^']+)'\)/g)].map(m => m[1]), ['react'])
   assert.doesNotMatch(code, /fetch\(|WebSocket|XMLHttpRequest|localStorage|sessionStorage|document\.(body|querySelector|createElement)|setTheme\(/)
   assert.equal(manifest.dependencies, undefined)
   assert.equal(manifest.scripts, undefined)
-  assert.match(read('index.js').toString(), /export function apply\(\) \{\}\s*$/)
-  const slots = [...code.matchAll(/add\('((?:conversation|sidebar|shell)\.[^']+)'/g)].map(m=>m[1])
-  assert.equal(new Set(slots).size,10)
+  const host=read('index.js').toString()
+  assert.match(host, /export function apply\(\) \{\}\s*$/)
+  assert.match(host,/appearance: z.union\(\['deep', 'dawn', 'system'\]\).default\('deep'\).volatile\(\)/)
+  assert.ok(manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
+  assert.equal(manifest.peerDependencies['@deepseek-ai/schemastery'],'3.21.0')
+  assert.match(code,/configForms.get\('dsh-ojingjing'\)/)
+  assert.deepEqual([...code.matchAll(/form\.set\(([^)]+)\)/g)].map(m=>m[1]),["'appearance',mode"])
+  const slots = [...code.matchAll(/add\('((?:conversation|sidebar|shell|settings)\.[^']+)'/g)].map(m=>m[1])
+  assert.equal(new Set(slots).size,11)
+  assert.ok(slots.includes('settings.general.item'))
   assert.ok(slots.includes('conversation.chat.turnTail') && slots.includes('shell.overlay'))
 })
 
@@ -67,6 +74,81 @@ function selector(name) {
 }
 const phaseFor = selector('phaseFor')
 const latestReason = selector('latestReason')
+
+test('deep is the default on any host, only system tracks OS color changes',()=>{
+  const resolve=selector('skinScheme')
+  for(const dark of [false,true]){
+    for(const mode of [undefined,null,'unknown','deep'])assert.equal(resolve(mode,dark),'dark')
+    assert.equal(resolve('dawn',dark),'light')
+    assert.equal(resolve('system',dark),dark?'dark':'light')
+  }
+})
+
+test('the skin layer pins both host modes, updates once and is disposed with listeners',()=>{
+  let appearance, changed, systemChanged, layer, revisions=0
+  const media={matches:false,addEventListener(_,fn){systemChanged=fn},removeEventListener(_,fn){
+    assert.equal(fn,systemChanged);systemChanged=null
+  }}
+  const form={getSnapshot:()=>({value:{appearance}}),subscribe(fn){changed=fn;return ()=>{changed=null}}}
+  const theme={overrideTokens(id,tokens){
+    assert.equal(id,manifest.name)
+    revisions++
+    layer=tokens
+    return ()=>{if(layer===tokens)layer=null}
+  }}
+  const watch=runInNewContext(code.slice(code.indexOf('const pair ='),code.indexOf('function Appearance('))+
+    '\n;followAppearance',{matchMedia:q=>{assert.equal(q,'(prefers-color-scheme: dark)');return media}})
+  const dispose=watch(theme,form)
+  const check=(scheme,sidebar)=>{
+    for(const pair of Object.values(layer))assert.equal(pair.light,pair.dark)
+    assert.equal(layer['--dsw-ojingjing-scheme'].light,scheme)
+    assert.equal(layer['--dsw-specific-sidebar-fill'].dark,sidebar)
+  }
+  check('dark','#061326')
+  appearance='dawn';changed();check('light','#e1f2fd')
+  media.matches=true;systemChanged();assert.equal(revisions,2)
+  appearance='system';changed();changed();check('dark','#061326')
+  media.matches=false;systemChanged();check('light','#e1f2fd')
+  assert.equal(revisions,4)
+  dispose()
+  assert.deepEqual([changed,systemChanged,layer],[null,null,null])
+})
+
+test('artwork fits its own slot and clears the headline across aspect ratios',()=>{
+  const calc=selector('homeGeometry')
+  const wide=calc(1615,950,359)
+  assert.equal(wide.height,337)
+  assert.ok(wide.span>350 && wide.span<360)
+  for(const width of [255,345,600,720,800,975,1120,1440,1615,2560]){
+    for(const height of [420,558,906,1440,2100]){
+      const ceiling=height*.38
+      const g=calc(width,height,ceiling)
+      assert.ok(g.ay>=0 && g.ay+g.height<=ceiling-13)
+      assert.ok(g.ax+g.height*.32<width)
+      assert.ok(g.lane-g.span*.6>=0)
+      assert.ok(g.lane+g.span*.55<=g.ax-g.height*.28)
+    }
+  }
+  assert.equal(calc(900,500,9).height,0)
+  assert.doesNotMatch(code,/rgba\(219,246,255,\.8\)|#021a3c9e/)
+})
+
+test('dock keeps its hover area below the input and above the clipped viewport edge',()=>{
+  const dock=selector('dockGeometry')
+  assert.equal(dock(254,0,300),null)
+  assert.equal(dock(970,0,115),null)
+  for(const width of [255,345,380,960,1615]){
+    for(const gap of [116,130,151,152,195,342,660]){
+      for(const clipped of [0,44,73.5]){
+        const d=dock(width,clipped,gap)
+        assert.ok(d.bottom>=clipped+12)
+        assert.ok(d.bottom-clipped+(d.compact?103:135)<=gap)
+        assert.equal(d.compact,gap<152||width<380)
+      }
+    }
+  }
+  assert.equal(dock(1615,44,342).bottom,123)
+})
 
 test('pending interaction wins over running, sending and any old result', () => {
   for (const [kind, expected] of [['approval','approval'], ['question','question'], ['plan-review','review']]) {
@@ -125,6 +207,9 @@ test('five shortcuts have paired localized drafts and symmetric magnetic falloff
   const tasks = runInNewContext(code.match(/const tasks=(\[.*\])/)[1])
   const messages = runInNewContext('(' + code.split('const messages = ')[1].split('\n    return {')[0] + ')')
   assert.equal(new Set(tasks).size, 5)
+  for(const locale of ['zh','en'])for(const key of ['appearance','deep','dawn','system','skinHint','unsaved','loading','readonly']){
+    assert.ok(messages[locale][key])
+  }
   for (const locale of ['zh','en']) for (const task of tasks) {
     assert.ok(messages[locale][task])
     assert.ok(messages[locale][task + 'Prompt'])
