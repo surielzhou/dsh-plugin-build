@@ -13,7 +13,7 @@
 | **dsh-ojingjing** | [`dsh-ojingjing/`](dsh-ojingjing/) | `Testing` | 深海脉冲三栏皮肤与鲸鱼女仆回合反馈 | 0.3.1 已启用，原图与运行素材随包分发。GitHub 干净检出 18/18，已核对双立绘，待验真实运行状态和性能 | 2027-01-02 |
 | **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [PR #42](https://github.com/surielzhou/dsh-plugin-build/pull/42) 上轮 [58/58](dsh-chrome/evals/reports/baseline-v21.md)，#92–#94 已关闭。#95 通过 [L1 13/13](dsh-chrome/evals/reports/smoke-followup-v21-l1.md)，待 dsh 复测与 Gemini 评审 | 2026-12-29 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
-| **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件自改进基底：基于 DSH 机制的证据→候选→评测→独立评审→受控发布闭环 | 六条一手调研与架构建议（提案）完成；新增 [RSI 参考总索引](dsh-rsi/docs/research/10-rsi-reference-index.md)（16 高星工程 / 15 高关注文章 / 18+1 论文）；待用户决定 07–10 票（尚无实现） | 2026-12-30 |
+| **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件如何从使用记录中提出、验证和评审改进 | [20 篇论文与 20 个讨论串](dsh-rsi/docs/research/11-rsi-evidence-guide.md) · [30 个高星仓库](dsh-rsi/docs/research/12-github-snapshot.md) · 07–10 待定，尚无实现 | 2027-01-02 |
 
 ## 插件详情
 
@@ -39,7 +39,7 @@
 
 - **功能（规划中）**：基于 DSH 机制的插件自改进控制面——证据采集、候选账本、隔离评测、独立评审、人工发布门禁、回滚与元改进。当前**没有可安装实现**。
 - **当前阶段**：`Research`（2026-12-26 起）。
-- **当前重点**：完成 DSH 0.3.0-rc.5 机制、RSI 先例、评测/生命周期、安全治理、其它 harness 与现有 DSH 生态六条调研；2026-12-30 补充外部参考：[总索引](dsh-rsi/docs/research/10-rsi-reference-index.md) 汇总 16 个 ≥1k stars 工程、15 篇高关注文章（13 篇 HN 强证据 + 2 篇官方补充）与 18+1 篇论文（只读核验，未安装/复现）。建议做 Host-only 改进控制面（Git 账本 + session 证据 + 隔离评测 + 独立评审 + 人工发布，元改进默认禁止自动）；评测可评估适配 `dsh-eval@0.5.41`（未安装验证）。
+- **当前重点**　[本轮导读](dsh-rsi/docs/research/11-rsi-evidence-guide.md)对读论文、社区争论与源码，分别考察等预算重试、经验迁移和改进流程本身的收益。[仓库快照](dsh-rsi/docs/research/12-github-snapshot.md)新增 14 项，复核 16 项。未运行第三方项目。
 - **下一步**：用户决定 [07 定位与自治](dsh-rsi/.scratch/dsh-rsi-research/issues/07-positioning-and-autonomy.md)、[08 事实源与隐私](dsh-rsi/.scratch/dsh-rsi-research/issues/08-truth-and-storage.md)、[09 MVP 与验收](dsh-rsi/.scratch/dsh-rsi-research/issues/09-mvp-and-acceptance.md)、[10 评测引擎复用 vs 自研](dsh-rsi/.scratch/dsh-rsi-research/issues/10-eval-engine-build-vs-adopt.md) 后进入 `Spec`；当前不写 bundle、不安装、不改 profile。
 - **详情**：[README](dsh-rsi/README.md) · [STATUS](dsh-rsi/STATUS.md) · [研究地图](dsh-rsi/.scratch/dsh-rsi-research/map.md) · [综合建议（提案）](dsh-rsi/docs/research/00-synthesis.md) · [参考总索引](dsh-rsi/docs/research/10-rsi-reference-index.md) · [调研笔记](dsh-rsi/docs/research/)
 

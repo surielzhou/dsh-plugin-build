@@ -1,16 +1,18 @@
 # dsh-rsi — Status
 
-- Last updated: 2026-12-30
+- Last updated: 2027-01-02
 - Stage: `Research`
-- One-liner: 已建立 `dsh-rsi` 调研基地，完成六条一手调研与架构建议，并补充 RSI 外部参考总索引（16 个高星工程 / 15 篇高关注文章 / 18+1 篇论文）；等待用户决定 `07`–`10` 号票，尚无实现。
-- Iteration owner: 本会话（lead），2026-12-26；参考清单增量 2026-12-30
+- One-liner: 已对读 20 篇论文与 20 个社区讨论串，核对 30 个高星仓库。07–10 号票仍待决定，尚无实现。
+- Iteration owner: Codex，2027-01-02 调研增量
 - Wayfinder map: [dsh-rsi/.scratch/dsh-rsi-research/map.md](.scratch/dsh-rsi-research/map.md)
 
 ## Current
 
-无（调研与外部参考清单增量已收口；按用户要求**先不实现**，等待决定 `07`–`10` 号票后再进入 `Spec`）。
+无。按用户要求先做调研，未进入规格或实现阶段。
 
 ## Done
+
+- [x] 2027-01-02 完成 [12 证据复查](.scratch/dsh-rsi-research/issues/12-evidence-review.md)，产出[对读导引](docs/research/11-rsi-evidence-guide.md)和[仓库快照](docs/research/12-github-snapshot.md)。新增 14 个高星仓库，更新上轮 16 个仓库的元数据。讨论取自 GitHub、HN、LINUX DO、V2EX 和 LessWrong。重点区分多次重试、跨任务迁移和改进流程本身的收益。
 
 - [x] 2026-12-26：建立 `dsh-rsi/` 目录、README、STATUS；登记根 [PLUGINS.md](../PLUGINS.md) 索引；建立研究地图与 01–06 research、07–10 decision 票。
 - [x] 完成六条一手调研并落盘：
@@ -43,6 +45,10 @@
 - `10`：评测引擎复用 `dsh-eval@0.5.41`（需审计/隔离 spike）还是自研最小 runner；第三方依赖/许可边界。
 
 ## Verification
+
+- 2027-01-02 执行 `git diff --cached --check` 和 Node 只读断言，核对导读的 20 个论文链接、归并回复后的 20 个主帖、30 个不同仓库的固定提交和表内元数据。主线索引及插件文档的 141 个本地链接、研究底稿的 5 个本地链接均有目标。底稿的固定提交可读，07–10 仍为 open。外链做了格式核对，未对历史外链逐条重测可用性。
+- 2027-01-02 通过 `gh api graphql` 核对 30 个仓库的星数、分叉、归档状态、推送时间和默认分支提交。对 7 个许可标识缺失或未识别的仓库复查根目录及可定位的许可文本。27 个仓库或所读子目录有 MIT、Apache-2.0 或 GPL-3.0 标识，1 个有非商用限制，2 个根目录未见许可文件。
+- 2027-01-02 读取 Desktop 随包的 `dsh-doc` 与 `@deepseek-ai/dsh/package.json`，安装清单为 `0.4.0-rc.2`。下列 `0.3.0-rc.5` 是历史核验。本轮未用 `cordis_inspect` 验证运行态，未安装软件、修改 profile、复跑论文或试用第三方项目。
 
 - 运行时版本：`cordis_inspect` Host `Runtime.getVersion` → `0.3.0-rc.5`；安装 manifest（`$DSH_INSTALL_DIR/package.json`）→ `@deepseek-ai/dsh@0.3.0-rc.5`（2026-12-26 本次会话核验）。
 - 已读本机安装版 DSH 文档/源码/包 README 并以 `cordis_inspect` 只读核对 Host Service / Event / Config / Tool 目录；运行时目录、已挂载服务与模型可见工具按 01 的区分标注，具体 PoC 未做。

@@ -26,6 +26,13 @@
 
 详细论证、路线与风险见 [综合建议](docs/research/00-synthesis.md)；尚未决定的事项见 [07 定位与自治](.scratch/dsh-rsi-research/issues/07-positioning-and-autonomy.md)、[08 事实源与隐私](.scratch/dsh-rsi-research/issues/08-truth-and-storage.md)、[09 MVP 与验收](.scratch/dsh-rsi-research/issues/09-mvp-and-acceptance.md)、[10 评测引擎复用 vs 自研](.scratch/dsh-rsi-research/issues/10-eval-engine-build-vs-adopt.md)。
 
+## 从哪里开始读
+
+- [自改进效果与争议](docs/research/11-rsi-evidence-guide.md)对读 20 篇论文和 5 个平台的 20 个讨论串。先分清当前任务能否完成、经验能否迁移、改进方法本身能否持续变好。文末用本仓库长表单评测举例。
+- [30 个高星仓库的版本快照](docs/research/12-github-snapshot.md)收录新增 14 项和上轮 16 项，区分许可范围、固定源码版本与实际运行证据。
+
+以上为 2027-01-02 的调研。论文中的结果尚未在本项目复现，07–10 号票仍然开放。
+
 ## 外部参考清单（2026-12-30 补充，不进入实现）
 
 按用户要求先补充业界参考材料，**当前仍不写实现**：

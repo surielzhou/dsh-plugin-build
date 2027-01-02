@@ -1,6 +1,6 @@
 # 地图：dsh-rsi 自改进基底插件调研
 
-> 状态：六条调研完成，等待 `07`–`10` 号票的用户决定（2026-12-26）；不进入实现。
+> 状态　2027-01-02 完成 [12 外部证据复查](issues/12-evidence-review.md)。`07`–`10` 号票待用户决定，尚未进入实现。
 
 ## Destination
 
@@ -9,13 +9,15 @@
 ## Notes
 
 - 目标目录：`dsh-rsi/`（仓库根，独立插件项目）；调研笔记在 `dsh-rsi/docs/research/`。
-- 运行版事实以本机 Desktop profile 的 DSH `0.3.0-rc.5` 为准：随安装版 docs、源码与 `cordis_inspect`。不修改用户 profile。
+- DSH `0.3.0-rc.5` 是 2026-12-26 的历史基线。本轮本机 Desktop 安装清单为 `0.4.0-rc.2`，尚未复验运行时契约。
 - 调研日期：2026-12-26；外部资料以可访问的一手页面为准，固定版本/访问日期，区分论文主张、工程实践与推断。
 - 六条调研线并行：DSH 机制基线、RSI 先例与证据、评测与生命周期、安全治理、其它 Agent harness 对照、现有 DSH 自改进/评测生态；由 lead 汇总架构建议。
 - 2026-12-30 追加外部参考清单（用户要求先不实现）：高星开源工程 16 个、高关注工程文章 15 篇（13 篇 HN 强证据 + 2 篇官方补充）、权威论文 18+1 篇；见 [10 参考总索引](../../docs/research/10-rsi-reference-index.md)。
 - 硬约束：遵守工作区 [AGENTS.md](../../../AGENTS.md)（session log 是唯一事实来源、不新增 Session 事件类型、敏感信息不入库、写操作需确认、版本评测与 review issue 闭环）。这些约束用于评估候选架构，尚未进入实现。
 
 ## Decisions so far
+
+- [自改进效果与争议](issues/12-evidence-review.md)　[20 篇论文与 20 个讨论串](../../docs/research/11-rsi-evidence-guide.md)区分了重试、经验迁移和流程改进的证据。[30 个高星仓库](../../docs/research/12-github-snapshot.md)按版本与许可分类。未决定自治级别或引入依赖。
 
 - [DSH 机制基线与硬边界](issues/01-dsh-mechanisms.md)：session log 是会话事实源，外部插件不新增事件/不调 `appendPluginRecord`；`sessionQuery` 无 per-plugin ACL 且 FTS 默认关闭；`storageDomain` 只做可重建索引，权威账本落 Git；子代理不能审批；goals/jobs/schedule 非评测权威；安装/HMR 无自动回滚；Host 代码在沙箱外运行。
 - [RSI 先例与证据](issues/02-rsi-prior-art.md)：无界自改与在线自评自批不可取；可迁移的是版本化候选档案 + 离线评测 + 独立评审 + 人工批准；DGM objective hacking、作者自报与独立重评估说明评测器与基线必须受保护。
