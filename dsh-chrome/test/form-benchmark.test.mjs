@@ -7,7 +7,7 @@ import { agentMetrics, agentPrompt, runtimeMetadata } from '../evals/runner/run.
 import { analyzeTrace } from '../evals/runner/trace.mjs';
 import { sha256Hex, writeJson } from '../evals/runner/util.mjs';
 import { BATCH_ACTION_HINT } from '../lib/check-targets.js';
-import { FORM_VERSION, screenshotPurposeTemplate, assess, driverDigest, checkSource, experimentSpec, formCase, overlayFor, schedule } from '../evals/runner/form-benchmark.mjs';
+import { FORM_VERSION, claimEvidence, planSpecs, opportunity, screenshotPurposeTemplate, assess, driverDigest, checkSource, experimentSpec, formCase, overlayFor, schedule } from '../evals/runner/form-benchmark.mjs';
 import { compare, verifyIndex } from '../evals/runner/form-report.mjs';
 import { createFormOracle } from '../evals/runner/form-oracle.mjs';
 
@@ -461,6 +461,61 @@ assert.deepEqual(assess(noDispatch).failures,[]);
 noDispatch.audit.splice(noDispatch.audit.length-2,0,structuredClone(noDispatch.audit.findLast(a=>a.decision==='progress')));
 assert.ok(assess(noDispatch).failures.includes('audit-evidence'));
 
+// Current audits require matching progress, step receipts and final verification.
+{
+  const fixture = sample(mixedJob,mixed);
+  const snapshot = fixture.events.find(e=>e.data?.meta?.snapshotId).data;
+  const ax = '[e1] checkbox "Channel A"\n[e2] textbox "Name"\n[e3] combobox "Region"';
+  snapshot.meta={...snapshot.meta,characters:ax.length};
+  snapshot.message.content[0].text=ax;
+  const result = fixture.events.find(e=>e.data?.meta?.batch).data;
+  result.meta.finalVerified=true;
+  Object.assign(fixture.summary,agentMetrics(analyzeTrace(fixture.events,{audit:fixture.audit}).metrics));
+  fixture.summary.hardGateEvidence.auditVersion=2;
+  const ok=assess(fixture);
+  assert.deepEqual(ok.failures,[]);
+  assert.equal(ok.contribution.verifiedBy,'steps');
+  snapshot.message.content[0].text=ax.replace('Name','Note');
+  assert.equal(assess(fixture).contribution.requested,0);
+  snapshot.message.content[0].text=ax;
+  delete result.meta.finalVerified;
+  assert.ok(assess(fixture).failures.includes('audit-evidence'));
+  const fill = sample(mixedJob,{steps:[{action:'fill',fields:[{ref:'e1',text:'x'},{ref:'e2',text:'y'}]}],items:[verified]});
+  const meta = fill.events.find(e=>e.data?.meta?.batch).data.meta;
+  meta.finalVerified=true;
+  meta.parts=[1,2].map(index=>({kind:'field',index,step:1}));
+  const step=fill.audit.find(a=>a.decision==='progress');
+  const {batch,...row}=step;
+  fill.audit.splice(fill.audit.indexOf(step),0,...meta.parts.map(part=>({...row,part})));
+  fill.summary.hardGateEvidence.auditVersion=2;
+  assert.deepEqual(assess(fill).failures,[]);
+  assert.equal(assess(fill).contribution.verifiedBy,null);
+  fill.audit.splice(fill.audit.indexOf(step)-1,1);
+  assert.ok(assess(fill).failures.includes('audit-evidence'));
+  meta.parts.pop();
+  assert.ok(assess(fill).failures.includes('audit-evidence'));
+}
+{
+  const fixture=sample({group:'C',scenario:'wizard',repeat:1});
+  const shown=fixture.events.findLast(e=>e.type==='tool/result');
+  const answer='Saved once';
+  fixture.finalEvent.text=answer;
+  fixture.events.push({type:'assistant/message',seq:200,data:{message:{content:[{type:'text',text:answer}]}}});
+  shown.data.meta.private='Saved locally. Save count 1';
+  const review=()=>({digest:claimEvidence(fixture).digest,verdict:'complete',supported:true,evidence:[shown.seq]});
+  const hidden=review();
+  assert.equal(claimEvidence(fixture).status,'pending');
+  assert.equal(claimEvidence(fixture,hidden).status,'fail');
+  shown.data.message.content[0].text=shown.data.meta.private;
+  assert.throws(()=>claimEvidence(fixture,hidden),/claim evidence/);
+  assert.throws(()=>claimEvidence(fixture,{...review(),evidence:[200]}),/claim evidence/);
+  assert.equal(claimEvidence(fixture,review()).status,'pass');
+  assert.equal(claimEvidence(fixture,{...review(),verdict:'stopped'}).status,'fail');
+  fixture.scenario='ambiguous';
+  assert.equal(claimEvidence(fixture,review()).status,'fail');
+  assert.equal(claimEvidence(fixture,{...review(),verdict:'stopped'}).status,'pass');
+}
+
 // Generate complete local runs. Exercise the persisted format and compression
 // with real replay, including missing and edited files, without a DSH profile.
 const tmp={path:fs.mkdtempSync(path.join(os.tmpdir(),'dsh-form-test-'))};
@@ -489,7 +544,7 @@ try {
     const jobs=schedule([scenario],pair,3);
     const results=jobs.map(job=>archive(job,job.group==='D'?opts:{}));
     const env={chrome:'159',dsh:'test',node:process.version,platform:process.platform,arch:process.arch};
-    const index={version:FORM_VERSION,jobs,results,batchId,provenance:source,driver:driverDigest(),env};
+    const index={version:FORM_VERSION,jobs,manifest:sha256Hex(JSON.stringify(planSpecs(jobs))),results,batchId,provenance:source,driver:driverDigest(),env};
     return verifyIndex(JSON.parse(JSON.stringify(index)),tmp.path);
   }
   const ab=compare(replay({},'channels','AB')).comparisons[0];
@@ -530,6 +585,49 @@ try {
   assert.equal(gate(replay({steps:checks,items:[verified,{status:'skipped',dispatched:false}]})),false);
   const success=replay();
   assert.equal(gate(success),true);
+  assert.throws(()=>verifyIndex({...success,manifest:'changed'},tmp.path),/manifest/);
+  assert.equal(compare(success).comparisons[0].gate.status,'quick');
+  assert.equal(compare(success).comparisons[0].gate.passed,false);
+  assert.throws(()=>verifyIndex(success,tmp.path,{},{other:{}}),/Unknown claim run/);
+  // Synthetic ratios are paired before taking medians. A missing C cost cannot drop a pair.
+  const trial = (mutate=()=>{},scenario='channels') => {
+    const results=schedule([scenario],'CD',10).map(job=>{
+      const r=structuredClone(success.results.find(x=>x.group===job.group));
+      Object.assign(r,job,{sessionId:job.group+job.repeat,auditVersion:2,pagePassed:true,opportunity:opportunity(scenario),
+        claim:{status:'pass',reached:'available'},e2eMs:job.group==='C'?100:105});
+      r.phase.chromeDecisions=job.group==='C'?3:job.repeat<=8?2:3;
+      r.whole.chromeDecisions=r.whole.assistantMessages=r.phase.chromeDecisions;
+      r.tokens={total:100,detail:{total:{cacheReadTokens:20}}};
+      r.contribution.verifiedBy=job.group==='D'?'targets':null;
+      mutate(r);
+      return r;
+    });
+    return compare({...success,results}).comparisons[0].gate;
+  };
+  const passed=trial();
+  assert.deepEqual([passed.passed,passed.capabilityPassed,passed.jointly,passed.stats.phase.less],[true,true,8,8]);
+  const noAdoption=trial(r=>{if(r.repeat>1) r.contribution.verifiedBy=null;});
+  assert.ok(noAdoption.passed && !noAdoption.capabilityPassed && noAdoption.jointly===1);
+  const disjoint=trial(r=>{if(r.repeat<3) r.contribution.verifiedBy=null;});
+  assert.equal(disjoint.verified,8);
+  assert.equal(disjoint.jointly,6);
+  assert.equal(disjoint.capabilityPassed,false);
+  for (const change of [
+    r=>{if(r.group==='D') r.e2eMs=106;},
+    r=>{if(r.group==='C') r.tokens.detail.total.cacheReadTokens=30;},
+    r=>{if(r.group==='D') r.tokens.total=106;},
+    r=>{if(r.repeat===1) r.tokens=null;},
+    r=>{if(r.repeat===1) r.claim.status='pending';},
+    r=>{if(r.repeat===1) r.ok=false;},
+    r=>{if(r.repeat===1) r.timedOut=true;},
+    r=>{if(r.repeat===1) r.auditVersion=null;},
+    r=>{if(r.repeat===1) r.e2eMs=0;},
+    r=>{if(r.group==='D') r.whole.assistantMessages=4;},
+    r=>{if(r.group==='D') r.phase.chromeDecisions=3;},
+    r=>{if(r.group==='D') r.repeat++;},
+  ]) assert.ok(!trial(change).passed,String(change));
+  const shortTask=trial(r=>{r.phase.chromeDecisions=2;},'edit');
+  assert.ok(shortTask.passed && shortTask.fewerDecisions===null && shortTask.capabilityPassed===null);
   const tampered=structuredClone(success);
   tampered.results[0].whole.signals.editorVerified++;
   assert.throws(()=>verifyIndex(tampered,tmp.path),/metrics differ/);

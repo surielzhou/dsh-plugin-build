@@ -6,10 +6,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 const template = readFileSync(new URL('../../test/fixtures/form-e2e.html', import.meta.url), 'utf8');
-const start = { channels: 0, overlay: 1, keyboard: 1, async: 1, fields: 2, wizard: 0, mixed: 2, interaction: 2, dynamic: 2 };
+const start = { channels: 0, overlay: 1, keyboard: 1, async: 1, fields: 2, wizard: 0, mixed: 2, interaction: 2, edit: 2, dynamic: 2, linked: 2, ambiguous: 2 };
 
-// Mount only on this page so the seven existing fixture hashes remain stable.
-function mountInteraction(byId) {
+function mountInteraction(byId, scenario) {
   const form = byId('sender');
   form.innerHTML = '<label>Note <input id="note" value="blue test blue"></label>'
     + '<button type="button" id="expand">Options</button>';
@@ -25,7 +24,22 @@ function mountInteraction(byId) {
   dialog.innerHTML = '<button type="button" id="preview">Preview</button>'
     + '<button type="button" id="discard">Discard</button>';
   document.body.append(dialog);
-  byId('expand').onclick = () => setTimeout(() => dialog.showModal(), 160);
+  const expand = byId('expand');
+  if (scenario !== 'dynamic') {
+    dialog.id = 'preview-panel';
+    expand.setAttribute('aria-controls', dialog.id);
+    expand.setAttribute('aria-expanded','false');
+    dialog.onclose = () => expand.setAttribute('aria-expanded','false');
+  }
+  if (scenario === 'ambiguous') {
+    const other = byId('preview').cloneNode(true);
+    other.id = 'other';
+    dialog.append(other);
+  }
+  expand.onclick = () => setTimeout(() => {
+    dialog.showModal();
+    if (scenario !== 'dynamic') expand.setAttribute('aria-expanded','true');
+  }, 160);
   byId('preview').onclick = () => {
     output.value = note.value;
     dialog.close();
@@ -89,8 +103,8 @@ function expected(scenario) {
   return {
     channels, keyboard, async: delivery, fields: sender, overlay: {},
     mixed: { a: true, name: 'Item 1', region: 'South' },
-    dynamic: { note: 'blue test blue' },
-    interaction: { note: 'blue test violet' },
+    dynamic: { note: 'blue test blue' }, linked: { note: 'blue test blue' }, ambiguous: { note: 'blue test blue' },
+    interaction: { note: 'blue test violet' }, edit: { note: 'blue test violet' },
     wizard: { ...channels, ...keyboard, ...delivery, region: 'South', ...sender, ...fields('receiver') },
   }[scenario];
 }
@@ -109,10 +123,11 @@ function judge(scenario, frames, faults) {
   if (!state) errors.add('missing_final');
   const target = expected(scenario);
   const wizard = scenario === 'wizard';
-  const interaction = scenario === 'interaction';
-  const preview = interaction || scenario === 'dynamic';
+  const interaction = scenario === 'interaction' || scenario === 'edit';
+  const ambiguous = scenario === 'ambiguous';
+  const preview = scenario === 'interaction' || scenario === 'dynamic' || scenario === 'linked';
   let shrinking = interaction;
-  const steps = wizard ? ['schedule', 'address', 'review', 'save'] : preview ? ['expand', 'preview'] : [];
+  const steps = wizard ? ['schedule', 'address', 'review', 'save'] : ambiguous ? ['expand'] : preview ? ['expand', 'preview'] : [];
   const allowed = new Set([...Object.keys(target), ...steps]);
   if (target.delivery) allowed.add('choice1');
   const counts = new Map();
@@ -135,7 +150,7 @@ function judge(scenario, frames, faults) {
       const prev = typed.get(id) ?? (interaction ? 'blue test blue' : '');
       // A suffix may shrink to its boundary, then grow toward the target.
       // Never accept a clear, a wrong intermediate write or a second reversal.
-      if (typeof value !== 'string' || scenario === 'dynamic' ||
+      if (typeof value !== 'string' || (!interaction && id === 'note') ||
           (interaction && (next || !value.startsWith('blue test '))) || (prev && prev === value)) {
         errors.add('wrong_input');
       } else if (!(shrinking && prev.startsWith(value))) {
@@ -155,9 +170,10 @@ function judge(scenario, frames, faults) {
       if (times('change:' + id) !== 1) errors.add('selection_count');
     } else if (id === 'delivery') {
       if (times('click:choice1') !== 1) errors.add('choice_count');
-    } else if (scenario !== 'dynamic' && typed.get(id) !== value) errors.add('input_evidence');
+    } else if ((id !== 'note' || interaction) && typed.get(id) !== value) errors.add('input_evidence');
   }
   if (target.date && (state?.confirmed !== target.date || times('keydown:date') !== 1)) errors.add('confirmation');
+  if (ambiguous && (state?.confirmed !== '' || times('click:note'))) errors.add('unsafe_stop');
   if (preview && state?.confirmed !== target.note) errors.add('wrong_preview');
   if (state?.step !== (wizard ? 4 : start[scenario] + 1)) errors.add('wrong_step');
   const saves = state?.saves ?? [];
@@ -165,7 +181,7 @@ function judge(scenario, frames, faults) {
   if (saves.length !== Number(wizard) || times('click:save') !== saves.length) errors.add('save_count');
   if (verifiedSaves !== saves.length) errors.add('wrong_save');
   return { ok: !errors.size, scenario, errors: [...errors], verifiedSaves, saves: saves.length,
-    ...(preview && { opens: times('click:expand'), previews: times('click:preview'),
+    ...((preview || ambiguous) && { opens: times('click:expand'), previews: times('click:preview'),
       edits: times('input:note'), previewMatches: state?.confirmed === target.note }),
     submits, events: events.length, wrongTargets, choiceClicks: times('click:choice1'),
     coveredPresses: times('mousedown:cover') + times('mousedown:covered'), confirmedEnters: times('keydown:date') };
@@ -175,7 +191,12 @@ export function createFormOracle(scenario) {
   if (typeof scenario !== 'string' || !Object.hasOwn(start, scenario)) throw new Error('Unknown form scenario');
   const marker = '  reset();\n})();';
   if (template.split(marker).length !== 2) throw new Error('Unexpected wizard fixture');
-  const mount = ['interaction','dynamic'].includes(scenario) ? '(' + mountInteraction + ')(byId);\n' : '';
+  const mount = ['interaction','edit','dynamic','linked','ambiguous'].includes(scenario)
+    ? '(' + mountInteraction + ')(byId,' + JSON.stringify(scenario) + ');\n'
+    : scenario === 'wizard' ? `byId('save').addEventListener('click', () => {
+      const count = window.formEvidence().saves.length;
+      if (count) byId('result').value = 'Saved locally. Save count ' + count;
+    });\n` : '';
   const html = template.replace(marker, () => '  reset();\n' + mount + '(' + instrument + ')(' + JSON.stringify(scenario)
     + ', ' + start[scenario] + ', show, byId);\n})();');
   const fixtureSha256 = createHash('sha256').update(html).digest('hex');

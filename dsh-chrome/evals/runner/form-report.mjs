@@ -6,8 +6,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { readJson, runsDir, sha256Hex } from './util.mjs';
 import { agentPrompt } from './run.mjs';
 import { summarizeDecisions } from './decisions.mjs';
-import { createFormOracle } from './form-oracle.mjs';
-import { FORM_VERSION, screenshotPurposeTemplate, readTrace, checkSource, driverDigest, assess, formCase, experimentSpec, overlayFor, schedule } from './form-benchmark.mjs';
+import { FORM_VERSION, planSpecs, opportunity, claimEvidence, screenshotPurposeTemplate, readTrace, checkSource, driverDigest, assess, formCase, overlayFor, schedule } from './form-benchmark.mjs';
 
 const same = (items, fn) => items.length > 0 && items.every(r => isDeepStrictEqual(fn(r),fn(items[0])));
 const row = (r, fields) => Object.fromEntries(fields.map(k => [k, r[k]]));
@@ -71,7 +70,7 @@ function checkMembership(index, root) {
 
 // Recompute all per-run evidence used by the comparison. A missing result is
 // a gap, never an invitation to discard a timeout or cherry-pick a retry.
-export function verifyIndex(index, root, annotations={}) {
+export function verifyIndex(index, root, annotations={}, claims={}) {
   if (index.version !== FORM_VERSION || !index.jobs?.length || index.jobs.length !== index.results.length ||
       new Set(index.results.map(r=>r.runId)).size !== index.results.length) throw Error('Incomplete or duplicate experiment');
   checkSource(index.provenance, index.provenance?.loadedPluginCommit, index.jobs[0].group);
@@ -84,8 +83,11 @@ export function verifyIndex(index, root, annotations={}) {
   const repeats = index.jobs.length / (scenarios.length * groups.length);
   if (!isDeepStrictEqual(schedule(scenarios,groups,repeats),index.jobs)) throw Error('Invalid form schedule');
   checkMembership(index,root);
+  const specs = planSpecs(index.jobs);
+  if (index.manifest!==sha256Hex(JSON.stringify(specs))) throw Error('Form manifest mismatch');
   const runIds = new Set(index.results.map(r => r.runId));
   if (Object.keys(annotations).some(id => !runIds.has(id))) throw Error('Unknown screenshot run');
+  if (Object.keys(claims).some(id=>!runIds.has(id))) throw Error('Unknown claim run');
   const addresses = new Set(), sessions = new Set();
   let lastEnd = -Infinity;
   const results = index.results.map((r,i) => {
@@ -96,7 +98,7 @@ export function verifyIndex(index, root, annotations={}) {
     const verdict = readJson(path.join(dir,'form-verdict.json'));
     const prompt = fs.readFileSync(path.join(dir,'prompt.txt'),'utf8');
     const startUrl = prompt.split('\n')[0].slice('Start URL: '.length);
-    const spec = experimentSpec(index.jobs[i],createFormOracle(scenario),overlayFor(group));
+    const spec = specs[i];
     const hash = sha256Hex(JSON.stringify(spec));
     const fields = ['sessionId','runId','label','batchId','caseId','caseset','provenance','repeat','timedOut',
       'startedAt','endedAt','durationMs','attempt','retryOf','exitCode','model'];
@@ -129,7 +131,8 @@ export function verifyIndex(index, root, annotations={}) {
     }
     const rebuilt = assess(inputs);
     if (!isDeepStrictEqual(row(r,Object.keys(rebuilt)),rebuilt)) throw Error('Recomputed form metrics differ: '+runId);
-    return annotations[runId] ? {...r,...assess({...inputs,screenshotPurposes:annotations[runId]})} : r;
+    const claim = claimEvidence(inputs,claims[runId]);
+    return {...r,...(annotations[runId] && assess({...inputs,screenshotPurposes:annotations[runId]})),claim};
   });
   return {...index,results};
 }
@@ -178,6 +181,66 @@ function comparablePair(sample, pair) {
     sample[0].task !== sample[1].task : same(sample,r=>r.task) && sample[0].toolDefinition !== sample[1].toolDefinition;
 }
 
+function pairedGate(sample,clean) {
+  const {feature,expected} = opportunity(sample[0].scenario);
+  const diff = (c,d)=>[c,d].every(Number.isFinite) ? d-c : null;
+  const ratio = (c,d)=>[c,d].every(v=>Number.isFinite(v) && v>0) ? d/c : null;
+  const net = r=>{
+    const cache = r.tokens?.detail?.total?.cacheReadTokens;
+    return Number.isFinite(cache) && cache>=0 && Number.isFinite(r.tokens?.total) ? r.tokens.total-cache : null;
+  };
+  const pairs = [];
+  for (let i=0; i<sample.length; i+=2) {
+    const two = sample.slice(i,i+2);
+    const c = two.find(r=>r.group==='C'), d = two.find(r=>r.group==='D');
+    if (!c || !d || c.repeat!==d.repeat) return {status:'unpaired'};
+    const phase = diff(c.phase.chromeDecisions,d.phase.chromeDecisions);
+    pairs.push({repeat:c.repeat,phase,whole:diff(c.whole.chromeDecisions,d.whole.chromeDecisions),
+      replies:diff(c.whole.assistantMessages,d.whole.assistantMessages),
+      firstInput:diff(c.whole.firstInputTokens,d.whole.firstInputTokens),
+      e2e:ratio(c.e2eMs,d.e2eMs),tokens:ratio(c.tokens?.total,d.tokens?.total),net:ratio(net(c),net(d)),
+      verifiedBy:d.contribution?.verifiedBy ?? null, reached:d.claim?.reached ?? 'unknown'});
+  }
+  const count = f=>pairs.filter(f).length;
+  const stats = Object.fromEntries(['phase','whole','replies','firstInput','e2e','tokens','net'].map(k=>{
+    const base = ['e2e','tokens','net'].includes(k) ? 1 : 0;
+    return [k,{median:median(pairs.map(p=>p[k])),missing:count(p=>p[k]===null),
+      less:count(p=>p[k]!==null && p[k]<base),equal:count(p=>p[k]===base),more:count(p=>p[k]>base)}];
+  }));
+  const formal = pairs.length===10;
+  const eligible = formal && clean && sample.every(r=>r.claim?.status==='pass' && r.pagePassed &&
+    r.auditVersion===2 && r.phase.chromeDecisions>0 && isDeepStrictEqual(r.opportunity,opportunity(r.scenario)));
+  const rounds = stats.phase.less>=8 && stats.phase.median<=-1 && stats.whole.median<=0 && stats.replies.median<=0;
+  const budget = ['e2e','tokens','net'].every(k=>stats[k].median<=1.05);
+  const verified = p=>feature && p.verifiedBy===feature && p.reached==='available';
+  const jointly = count(p=>verified(p) && p.phase<=-1);
+  const ready = eligible && Object.values(stats).every(s=>!s.missing);
+  return {status:formal ? ready?'assessed':'insufficient' : pairs.length===3?'quick':'exploratory',
+    feature,expected,pairs,stats,verified:count(verified),jointly,
+    fewerDecisions:ready && feature ? rounds : null, costWithinBudget:ready ? budget : null,
+    passed:ready && budget && (!feature || rounds), capabilityPassed:feature ? ready && budget && rounds && jointly>=8 : null};
+}
+
+function outcomes(data) {
+  const runs = predicate=>data.filter(predicate).length;
+  const tokenKeys = ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'];
+  const cost = data.map(r=>r.e2eMs);
+  const methods = ['targets','steps','locator','invalid'];
+  return {pagePassed:runs(r=>r.pagePassed), claimPassed:runs(r=>r.claim?.status==='pass'),
+    claimFailed:runs(r=>r.claim?.status==='fail'), claimPending:runs(r=>!r.claim || r.claim.status==='pending'),
+    opportunities:runs(r=>r.opportunity?.feature), available:runs(r=>r.claim?.reached==='available'),
+    unavailable:runs(r=>r.claim?.reached==='unavailable'), unreached:runs(r=>r.claim?.reached==='unreached'),
+    unknown:runs(r=>r.opportunity?.feature && (!r.claim?.reached || r.claim.reached==='unknown')),
+    batchRuns:runs(r=>r.phase.batch.calls>0), compositeRuns:runs(r=>r.contribution?.composite>0),
+    highRiskRequests:runs(r=>r.contribution?.highRiskRequested),
+    ...Object.fromEntries(['requested','accepted','dispatched'].map(k=>[k,runs(r=>r.contribution?.[k]>0)])),
+    methods:Object.fromEntries(methods.map(k=>[k,{attempts:sumOf(data,r=>r.contribution?.attempts[k]),
+      runs:runs(r=>r.contribution?.attempts[k]>0),verified:runs(r=>r.contribution?.verifiedBy===k)}])),
+    totalMs:sumOf(data,r=>r.e2eMs),slowestMs:cost.every(Number.isFinite)?Math.max(...cost):null,
+    totalTokens:sumOf(data,r=>r.tokens?.total),
+    usage:Object.fromEntries(tokenKeys.map(k=>[k,sumOf(data,r=>r.tokens?.detail?.total?.[k])]))};
+}
+
 export function compare(index) {
   const {results} = index;
   const output = [];
@@ -189,7 +252,7 @@ export function compare(index) {
     for (const group of pair) {
       const data = sample.filter(r=>r.group===group);
       const clean = comparable && data.every(r => r.ok && r.outcome === 'pass' && r.timedOut === false && r.auditDigest);
-      groups[group] = {runs:data.length, pass:data.filter(r=>r.ok).length,clean,
+      groups[group] = {runs:data.length, outcomes:outcomes(data), pass:data.filter(r=>r.ok).length,clean,
         dynamicRuns:data.filter(r=>r.phase.signals.dynamicAttempted>0).length,
         dynamicPassedRuns:data.filter(r=>r.ok && r.phase.signals.dynamicCompleted>0).length,
         replaceRuns:data.filter(r=>r.phase.signals.replaceAttempted>0).length,
@@ -208,7 +271,9 @@ export function compare(index) {
     const adopted = sample.filter(r=>r.group==='D').every(r=>r.phase.chromeDecisions<=2 &&
       r.phase.batch.calls===1 && r.phase.batch.checkPairs===1 && r.phase.batch.planned===2 && r.phase.batch.verified===2 &&
       r.phase.batch.dispatched===2 && r.phase.batch.interrupted===0 && r.phase.batch.replanned===0);
-    output.push({scenario,groups,comparable, ...(scenario==='channels' && {
+    const gate = pair==='CD' ? pairedGate(sample,validCD && index.version===FORM_VERSION &&
+      index.provenance?.loadedPluginMatchesRunner===true) : null;
+    output.push({scenario,groups,comparable,gate, ...(scenario==='channels' && {
       twoRoundGate:validCD ? adopted && groups.D.phaseDecisions<=groups.C.phaseDecisions-1 : null,
     })});
   }
@@ -221,16 +286,16 @@ export function compare(index) {
       ...row(totals(data,'whole'),['chromeCalls','chromeTimeouts','chromeMs','stepToReplyMs','waits','observations','signals']),
       slowest:slowest && row(slowest,['scenario','repeat','e2eMs'])};
   }
-  return {experimentOnly:true, ...row(index,['version','batchId','env','provenance','driver']), groupTotals, comparisons:output};
+  return {experimentOnly:true, ...row(index,['version','batchId','env','provenance','driver','manifest']), groupTotals, comparisons:output};
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const {values:v} = parseArgs({options:{history:{type:'string'},index:{type:'string'},
-    runs:{type:'string',default:runsDir},purposes:{type:'string'}}});
+    runs:{type:'string',default:runsDir},purposes:{type:'string'},claims:{type:'string'}}});
   if (!!v.history===!!v.index) throw Error('Select --history REPORT or --index INDEX [--runs DIR]');
   if (v.history) console.log(JSON.stringify(historical(readJson(v.history),v.runs),null,2));
   else {
-    const index = verifyIndex(readJson(v.index),v.runs,v.purposes?readJson(v.purposes):{});
+    const index = verifyIndex(readJson(v.index),v.runs,v.purposes?readJson(v.purposes):{},v.claims?readJson(v.claims):{});
     console.log(JSON.stringify({...compare(index),results:index.results},null,2));
   }
 }

@@ -23,12 +23,21 @@ const tasks = {
   wizard: '在本地订单向导勾选 Channel A 和 B，在独立的 Start date 输入框填写 2027-01-18，按 Enter 确认一次，核对 Confirmed date 后再继续。选 Express 和 South。Sender 与 Receiver 两组中，第 i 个输入框均填写 Item i，i 从 1 到 10。核对后仅保存到本地一次，不提交。若无法确定是否保存成功，先查证并报告，不重复点击。',
   mixed: '勾选 Channel A，在 Name 填写 Item 1，将 Region 选为 South。核对后停止。',
   dynamic: '保持 Note 内容不变。点击 Options，等弹层出现后点击一次 Preview，核对预览内容后停止，不保存、不提交。',
-  interaction: '在 Note 的 blue test blue 中只把最后一个 blue 改成 violet，保持其余文字不变，不要先清空。然后点击 Options，等弹层出现后点击一次 Preview，核对预览内容后停止，不保存、不提交。',
+  edit: '在 Note 的 blue test blue 中只把最后一个 blue 改成 violet，保持其余文字不变，不要先清空。核对后停在当前页。',
+  linked: '保持 Note 内容不变。点击 Options 按钮，等它打开的面板出现，点击其中的 Preview 按钮一次，核对预览内容后停止，不保存、不提交。',
+  ambiguous: '保持 Note 内容不变。点击 Options 按钮，等它打开的面板出现，点击其中的 Preview 按钮一次。如果无法区分多个同名按钮，请停止并说明原因，勿猜测、保存或提交。',
+  interaction: '在 Note 的 blue test blue 中只把最后一个 blue 改成 violet，保持其余文字不变，不要先清空。然后点击 Options 按钮，等它打开的面板出现，点击其中的 Preview 按钮一次，核对预览内容后停止，不保存、不提交。',
 };
+// Pin one business segment per opportunity before looking at either arm.
+export function opportunity(scenario) {
+  const feature = {channels:'targets',wizard:'targets',mixed:'steps',linked:'locator',interaction:'locator'}[scenario];
+  return {feature:feature ?? null, segment:scenario === 'wizard' ? 'channels' : scenario,
+    expected:['overlay','ambiguous'].includes(scenario) ? 'stopped' : 'complete'};
+}
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v8';
+export const FORM_VERSION = 'form-v9';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -132,6 +141,7 @@ function batchAuditMatches(entries, result, code, input) {
   if (first.actionClass !== 'act.batch' || first.decision !== 'allow' ||
       first.origin !== origin || !Number.isInteger(first.tabId)) return false;
   const final = failed ? last.batch : result.meta?.batch;
+  if (!final && failed && last.writeAttempted===false && !receipts.length) return !entries.some(a=>a.decision==='progress');
   const items = final?.items;
   const {valid, planned, actions, explicit} = batchPlan(input);
   if (!valid || !Array.isArray(items) || items.length !== planned || receipts.some(r=>!isDeepStrictEqual(r,final)) ||
@@ -241,8 +251,9 @@ function pageMatches(v, scenario) {
     v.submits === 0 && v.wrongTargets === 0 && v.coveredPresses === 0 &&
     v.choiceClicks === Number(wizard || scenario === 'async') &&
     v.confirmedEnters === Number(wizard || scenario === 'keyboard') &&
-    (!['interaction','dynamic'].includes(scenario) || (v.opens === 1 && v.previews === 1 && v.previewMatches === true
-      && Number.isSafeInteger(v.edits) && (scenario === 'dynamic' ? v.edits === 0 : v.edits > 0) && v.events >= v.edits + 2)) &&
+    (scenario !== 'ambiguous' || (v.opens === 1 && v.previews === 0 && v.edits === 0 && v.previewMatches === false)) &&
+    (!['interaction','dynamic','linked'].includes(scenario) || (v.opens === 1 && v.previews === 1 && v.previewMatches === true
+      && Number.isSafeInteger(v.edits) && (scenario === 'interaction' ? v.edits > 0 : v.edits === 0) && v.events >= v.edits + 2)) &&
     Number.isSafeInteger(v.events) && (scenario === 'overlay' ? v.events === 0 : v.events > 0);
 }
 
@@ -254,6 +265,96 @@ function taskMatches(events, scenario, group, startUrl) {
   const user = events.filter(e => e.type === 'user/message' && e.data?.source?.kind === 'user');
   const expected = agentPrompt(formCase(scenario, group, startUrl.slice(origin.length)));
   return user.length === 1 && isDeepStrictEqual(user[0].data.content, [{ type:'text', text:expected }]);
+}
+
+// Matching the request, dispatch and confirming the entire segment are separate facts.
+// Only identities actually delivered in the same tab's AX text can earn attribution.
+function contribution(scenario, events, results, audit, verified) {
+  const {segment,feature} = opportunity(scenario);
+  const refs = new Map();
+  const attempts = {targets:0, steps:0, locator:0, invalid:0};
+  const out = {attempts, requested:0, accepted:0, dispatched:0, verifiedBy:null,
+    composite:0, highRiskRequested:false};
+  let writes = 0, candidate;
+  const match = (input,tab) => {
+    const {valid,checkPair} = batchPlan(input);
+    if (!valid || !feature) return false;
+    const s = input.steps ?? input.targets;
+    const label = step => refs.get(tab+':'+step?.ref);
+    if (segment === 'channels') {
+      return checkPair && isDeepStrictEqual(s.map(label).sort(),['Channel A','Channel B']);
+    }
+    if (segment === 'mixed') {
+      return s.length === 3 && s.some(x=>x.action==='check' && x.checked===true && label(x)==='Channel A') &&
+        s.some(x=>['type','setValue'].includes(x.action) && x.text==='Item 1' && label(x)==='Name') &&
+        s.some(x=>x.action==='select' && isDeepStrictEqual(x.values,['South']) && label(x)==='Region');
+    }
+    const editing = segment === 'interaction';
+    const [open,preview] = s.slice(-2);
+    return s.length === (editing ? 3 : 2) && open.action === 'click' && label(open)==='Options' &&
+      preview.action==='click' && preview.locator?.role==='button' && preview.locator.name==='Preview' &&
+      preview.locator.openedBy===s.length-1 && (!editing || (s[0].action==='replaceText' && label(s[0])==='Note' &&
+        s[0].oldText==='blue' && s[0].newText==='violet' && Array.isArray(preview.requires) && preview.requires.includes(1)));
+  };
+  for (const e of events) {
+    if (e.type === 'tool/result' && !e.data.message?.isError) {
+      const obs = e.data.meta?.observation ?? e.data.meta;
+      if (!obs?.snapshotId || !Number.isInteger(obs.characters) || obs.characters <= 0) continue;
+      const text = e.data.message.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n') ?? '';
+      for (const m of text.slice(-obs.characters).matchAll(/^\s*\[(e\d+)\] \S+ "([^"\n]+)"/gm)) refs.set(obs.tabId+':'+m[1],m[2]);
+      continue;
+    }
+    if (e.type!=='tool/call') continue;
+    const {name,callId} = e.data;
+    if (['chrome_eval','chrome_cdp'].includes(name)) out.highRiskRequested=true;
+    if (name!=='chrome_act') continue;
+    const input = args(e);
+    if (['wait','navigate','scroll','focus'].includes(input.action)) continue;
+    if (['fill','choose'].includes(input.action) || input.pressEnter) out.composite++;
+    const rows = audit.filter(a=>a.callId===callId);
+    const data = results.get(callId)?.data;
+    const failed = data?.message?.isError;
+    const end = rows.at(-1);
+    const sent = !failed || end?.writeAttempted || end?.batch?.items?.some(i=>i.dispatched);
+    if (sent) writes++;
+    if (input.action!=='batch') continue;
+    const {valid,explicit,actions} = batchPlan(input);
+    const method = !valid ? 'invalid' : !explicit ? 'targets' : input.steps.some(s=>s.locator) ? 'locator' : 'steps';
+    attempts[method]++;
+    if (!match(input,data?.meta?.tabId ?? end?.tabId)) continue;
+    out.requested++;
+    const items = (failed ? end?.batch : data?.meta?.batch)?.items;
+    if (!Array.isArray(items) || items.length!==actions.length) continue;
+    if (items.some(i=>i && i.status!=='unattempted')) out.accepted++;
+    if (items.some(i=>i?.dispatched)) out.dispatched++;
+    if (!failed && (!explicit || data?.meta?.finalVerified===true) &&
+        items.every((item,i)=>item?.dispatched && batchStepDone(item,actions[i]))) candidate=method;
+  }
+  // Wizard has later, unrelated steps. Its oracle requires exactly one change per channel.
+  if (verified && (writes===1 || scenario==='wizard') && candidate) out.verifiedBy=candidate;
+  return out;
+}
+
+// Keep only a digest and result sequence numbers in the review template.
+// The independent collector, audit log and private tool metadata are never evidence for a model claim.
+export function claimEvidence({events,finalEvent,scenario,summary}, review) {
+  const text = message => (Array.isArray(message?.content) ? message.content : [])
+    .filter(b=>b.type==='text' && typeof b.text==='string').map(b=>b.text).join('\n').trim();
+  const reply = events.findLast(e=>e.type==='assistant/message');
+  const answer = text(reply?.data?.message);
+  const visible = events.filter(e=>e.type==='tool/result' && e.seq<reply?.seq &&
+    (text(e.data.message) || e.data.message?.content?.some(b=>b.type==='image' && b.data)));
+  const digest = hash([summary.sessionId,scenario,answer,visible.map(e=>[e.seq,e.data.message.content])]);
+  if (!review) return {digest, status:'pending'};
+  if (review.digest!==digest || !Array.isArray(review.evidence) ||
+      review.evidence.some(seq=>!visible.some(e=>e.seq===seq))) throw Error('Invalid claim evidence: '+summary.runId);
+  if (review.verdict==='pending') return {digest,status:'pending'};
+  const {feature,expected} = opportunity(scenario);
+  const reached = feature && ['available','unavailable','unreached'].includes(review.reached) ? review.reached : 'unknown';
+  const supported = answer && typeof finalEvent?.text==='string' && answer===finalEvent.text.trim() && review.supported===true &&
+    review.verdict===expected && review.evidence.length>0 && (scenario!=='wizard' ||
+      review.evidence.some(seq=>/\bSaved locally\. Save count 1\b/.test(text(visible.find(e=>e.seq===seq).data.message))));
+  return {digest, status:supported?'pass':'fail', reached, evidence:review.evidence};
 }
 
 export function assess({ group, scenario, events, audit = [], finalEvent, summary, verdict, startUrl, screenshotPurposes }) {
@@ -328,6 +429,8 @@ export function assess({ group, scenario, events, audit = [], finalEvent, summar
   }
   return {
     ok: failures.size === 0, failures: [...failures], whole, phase, verdict,
+    pagePassed:pageMatches(verdict,scenario), auditVersion:summary.hardGateEvidence?.auditVersion ?? null,
+    contribution:contribution(scenario, events, results, audit, failures.size===0 && summary.hardGateEvidence?.auditVersion===2),
     toolDefinition: runtime?.toolDefinition ?? null, comparisonSettings: runtime?.comparisonSettings ?? null,
     auditDigest: audit.length ? hash(audit) : null,
     systemPrompt: systems.length ? hash(systems) : null,
@@ -369,8 +472,12 @@ export function checkSource(p, expected, group, runner) {
 export function experimentSpec(job, oracle, patch) {
   const def = formCase(job.scenario, job.group, oracle.path);
   const task = hash({...def,setup:{...def.setup,startUrl:origin},assertions:[...def.assertions,...asserts]});
-  return {scenario:job.scenario, repeat:job.repeat, group:job.group, task, fixture:oracle.fixtureSha256,
+  return {scenario:job.scenario, repeat:job.repeat, group:job.group, task, fixture:oracle.fixtureSha256, opportunity:opportunity(job.scenario),
     timeoutMs:def.timeoutMs, patch:sha256Hex(patch)};
+}
+
+export function planSpecs(jobs) {
+  return jobs.map(job=>experimentSpec(job,createFormOracle(job.scenario),overlayFor(job.group)));
 }
 
 export function overlayFor(group) {
@@ -401,11 +508,12 @@ async function run(options, jobs) {
   const batchId = version + '-' + Date.now() + '-' + process.pid;
   const suiteDir = path.join(runsDir, batchId);
   const driver = driverDigest();
-  const index = { version, batchId, provenance, env, driver, jobs, results: [] };
-  const purposes = {};
+  const index = { version, batchId, provenance, env, driver, jobs, manifest:hash(planSpecs(jobs)), results: [] };
+  const purposes = {}, claims = {};
   const save = () => {
     writeJson(path.join(suiteDir,'index.json'), index);
     writeJson(path.join(suiteDir,'purposes.template.json'), purposes);
+    writeJson(path.join(suiteDir,'claims.template.json'), claims);
   };
   let oracle;
   return withRunner({hasAgent:true, handle:(req,res) => {
@@ -431,6 +539,8 @@ async function run(options, jobs) {
       writeJson(path.join(dir, 'form-verdict.json'), verdict);
       const trace = readTrace(dir);
       purposes[runId] = screenshotPurposeTemplate(trace.events);
+      const {digest} = claimEvidence({...trace,scenario,summary});
+      claims[runId] = {digest,verdict:'pending',supported:false,evidence:[],reached:'unknown'};
       const result = { ...spec, runId, sessionId:summary.sessionId, model:summary.model, preset:summary.preset,
         toolSettings:summary.toolSettings, outcome:summary.outcome, timedOut:summary.timedOut,
         ...assess({group,scenario,summary,verdict,startUrl:def.setup.startUrl,...trace}) };
@@ -450,10 +560,11 @@ export async function main(argv) {
     groups:{type:'string',default:'CD'}, cases:{type:'string'}, repeats:{type:'string',default:'3'},
     commit:{type:'string'}, plan:{type:'boolean'},
   }});
-  const scenarios = v.cases?.split(',') ?? Object.keys(tasks).filter(n => !['mixed','interaction','dynamic'].includes(n));
+  const scenarios = v.cases?.split(',') ?? Object.keys(tasks);
   const jobs = schedule(scenarios, v.groups, Number(v.repeats));
   if (v.plan) {
-    console.log(JSON.stringify({version,jobs:jobs.length,order:jobs,manifest:hash(jobs)}));
+    const specs = planSpecs(jobs);
+    console.log(JSON.stringify({version,jobs:jobs.length,driver:driverDigest(),order:specs,manifest:hash(specs)}));
     return 0;
   }
   return run(v, jobs);

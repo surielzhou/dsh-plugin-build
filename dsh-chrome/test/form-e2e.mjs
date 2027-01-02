@@ -565,14 +565,14 @@ async function verifyLocal(cdp, counts) {
     } else {
       const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
       for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save',
-        'mixed-plan', 'mixed', 'interaction-plan', 'interaction', 'interaction-clear', 'dynamic', 'dynamic-plan']) {
+        'mixed-plan', 'mixed', 'interaction-plan', 'interaction', 'interaction-clear', 'dynamic', 'dynamic-plan','edit','linked','linked-plan','ambiguous-plan']) {
         const scenario = test.endsWith('-save') ? 'wizard' : test.replace(/-(plan|clear)$/, '');
         oracle = createFormOracle(scenario);
         await open(oracle.path);
         await exerciseOracle(host, cdp, counts, test.endsWith('-save') ? scenario : test);
         if (test === 'bad-save') {
           await evaluate(cdp, 'formEvidence().saves[0].sender2 = "inconsistent"');
-          assert.equal(await evaluate(cdp, 'document.getElementById("result").value'), 'Saved locally');
+          assert.equal(await evaluate(cdp, 'document.getElementById("result").value'), 'Saved locally. Save count 1');
         }
         if (test === 'repeat-save') {
           const page = await host.snapshot({ interactiveOnly: true });
@@ -611,17 +611,22 @@ async function exerciseOracle(host, cdp, counts, scenario) {
       ref: ref(view, 'sender ' + (i + 1), 'textbox'), text: 'Item ' + (i + 1), clear: true,
     }));
     await host.act({ action: 'fill', fields });
-  } else if (scenario.startsWith('interaction') || scenario.startsWith('dynamic')) {
+  } else if (/^(interaction|dynamic|edit|linked|ambiguous)/.test(scenario)) {
     const view = await host.snapshot({ interactiveOnly: true });
     const note = ref(view, 'Note', 'textbox');
     const edit = {action:'replaceText',ref:note,oldText:'blue',newText:'violet',prefix:'test '};
     const editing = scenario.startsWith('interaction');
+    if (scenario==='edit') return host.act(edit);
     if (scenario.endsWith('-plan')) {
-      const result = await host.act({ action: 'batch', steps: [
+      const openedBy = scenario.startsWith('dynamic') ? {} : {openedBy:editing?2:1};
+      const plan = host.act({ action: 'batch', steps: [
         ...(editing ? [edit] : []),
         {action:'click', ref:ref(view, 'Options', 'button')},
-        {action:'click', locator:{role:'button', name:'Preview'}},
+        {action:'click', locator:{role:'button', name:'Preview', ...openedBy}, ...(editing && {requires:[1]})},
       ] });
+      if (scenario==='ambiguous-plan') return assert.rejects(plan,e=>e.batch?.items[1].dispatched===false);
+      const result = await plan;
+      assert.equal(result.finalVerified,true);
       assert.deepEqual(result.batch.items.map(item => item.status), [...(editing ? ['verified'] : []),'completed','completed']);
     } else {
       if (scenario === 'interaction-clear') {

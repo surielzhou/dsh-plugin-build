@@ -1,5 +1,6 @@
 import zlib from 'node:zlib';
-import { isPreflightDenial } from './decisions.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { batchPlan, batchStepDone, isPreflightDenial } from './decisions.mjs';
 
 export function decompressSession(file) {
   const raw = zlib.zstdDecompressSync(file).toString('utf8');
@@ -126,6 +127,41 @@ export function schemaRejection(data, entries, kind) {
       && !row.writeAttempted && !row.batch && !row.reasonCode && !row.snapshotInvalidated);
 }
 
+function progressMatches(input, data, rows) {
+  const progress = rows.filter(r=>r.decision === 'progress');
+  const parts = progress.filter(r=>r.part).map(r=>r.part);
+  const batches = progress.filter(r=>!r.part).map(r=>r.batch);
+  const failed = data.message?.isError;
+  const receipt = failed ? rows.at(-1) : data.meta;
+  if (failed ? parts.length !== (receipt.partCount ?? 0) : !isDeepStrictEqual(parts,receipt?.parts ?? [])) return false;
+  if (input?.action === 'batch') {
+    const {actions, valid, explicit} = batchPlan(input);
+    const items = receipt?.batch?.items;
+    if (!items && failed) return !progress.length && receipt.writeAttempted===false;
+    if (!valid || !Array.isArray(items) || items.length !== actions.length) return false;
+    const attempts = items.filter(x=>x?.status !== 'unattempted').length;
+    if (batches.length !== attempts && !(failed && !explicit && batches.length === attempts+1)) return false;
+    if (batches.length && !isDeepStrictEqual(batches.at(-1),receipt.batch)) return false;
+    if (!failed && ((explicit && receipt.finalVerified !== true) ||
+        !items.every((item,i)=>batchStepDone(item, actions[i])))) return false;
+  } else if (batches.length) return false;
+  const steps = input?.action === 'batch' ? input.steps ?? [] : [input];
+  if (!Array.isArray(steps)) return false;
+  const expected = [];
+  for (const [i,s] of steps.entries()) {
+    const part = (kind,index)=>({kind,index,step:i+1});
+    if (s?.action === 'fill' && Array.isArray(s.fields)) {
+      expected.push(...s.fields.map((_,n)=>part('field',n+1)));
+    } else if (s?.action === 'choose') {
+      // Opening an already open list and choosing an existing value can both be skipped.
+      for (const [kind,index] of [['open',1],['option',2]]) {
+        if (parts.some(p=>p.step===i+1 && p.kind===kind)) expected.push(part(kind,index));
+      }
+    } else if (s?.pressEnter) expected.push(part('edit',1));
+  }
+  return isDeepStrictEqual(parts,failed ? expected.slice(0,parts.length) : expected);
+}
+
 function terminalEvidence(call, data, rows, sessionId) {
   const kind = auditClass(call.name, call.args?.action);
   if (!kind || !data || !rows?.length || !sessionId || rows.some(row => row.sessionId !== sessionId || row.tool !== call.name ||
@@ -138,6 +174,7 @@ function terminalEvidence(call, data, rows, sessionId) {
     return !rows.some(a=>a.writeAttempted) && isPreflightDenial(rows, code, call.name, kind);
   }
   if (!rows.some(a => a.actionClass === kind && ALLOW_DECISIONS.has(a.decision))) return false;
+  if (call.name === 'chrome_act' && !progressMatches(call.args, data, rows)) return false;
   const grants = data.message?.isError ? rows.slice(0,-1) : rows;
   if (grants.some(row => !ALLOW_DECISIONS.has(row.decision) && row.decision !== 'progress')) return false;
   if (data.message?.isError && (!code || last.decision !== 'error' || last.actionClass !== kind || last.reasonCode !== code)) return false;

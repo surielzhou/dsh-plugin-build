@@ -803,7 +803,7 @@ export function apply(ctx, config) {
       connectionLost: binding?.connectionLost || undefined,
       claimChanged: binding?.claimChanged || undefined,
       snapshotInvalidated: binding?.shouldReportInvalidation || undefined,
-      ...(fields.decision === 'error' && context?.binding && {writeAttempted: !!context.writeAttempted, delivery:context.delivery}),
+      ...(fields.decision === 'error' && context?.binding && {writeAttempted: !!context.writeAttempted, delivery:context.delivery, partCount:context.parts?.length}),
       part:fields.part, valueMatched:fields.valueMatched,
       batch: fields.batch,
     });

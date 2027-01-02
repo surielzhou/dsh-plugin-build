@@ -94,6 +94,14 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
+## 表单专项（form-v9）
+
+[场景与判定流程](FORM-BENCHMARK.md)沿用主会话按回复计决策。每场景独立验收，不混合快检、正式盲测与脚本。分列自动核查、页面事实、可见证据支持的模型声明和单次计划贡献。缺声明复核不能通过验收。
+
+- `groups.*.outcomes` 保留全部会话、机会到达情况、请求方式、派发、实际核实、复合单步与高风险请求。工具定义核对由 `verifyIndex` 与 `comparable` 完成。
+- `gate.pairs` 按原序号保存操作阶段、全程 Chrome、全部回复与首轮输入的 D−C，以及耗时、总 token、扣除缓存读的 token 的 D/C。缺项记 null，`stats` 列出少、平、多和缺项。分开查看 `passed` 和 `capabilityPassed`。
+- `observations` 新增 fullMs、partialMs、settleMs、textMs、untimed 和 supplementalTimeouts。仅汇总明确回传的观测计时，未回传记缺失。子项进度与终检必须匹配同一调用的回执。权限、错误和审计缺口照计，已证实的终值不替代授权或提交凭证。
+
 ## 表单专项（form-v8）
 
 单独跑 `--cases interaction` 六次，核对修改、延迟展开与预览。统计 `signals.autoObserved`（默认观察实际交付）、`textVerified`（单步输入读回）、`dynamicAttempted` 与 `dynamicCompleted`（按角色与名称定位的已尝试及完成步骤）、`visualDispatched`（成功派发的点按或拖拽）。最后一项不代表业务成功。每步按 `batchSteps` 另计，点按与拖拽仅单步。报告不含选区、粘贴文本或截图令牌。
@@ -102,7 +110,7 @@
 - `replaceAttempted` 统计单步调用与已尝试的批内替换。`replaceVerified` 要求单步成功且有 `verified:true`，或批内该步为 `verified`。`replaceRuns / dynamicRuns` 按操作阶段实际尝试的运行去重，`replacePassedRuns / dynamicPassedRuns` 还要求相应读回或动态步骤完成且整例通过。`wrongTargets` 累加页面误操作数，`wrongInputRuns` 统计曾错误输入的运行。
 - 分场景查看 `formByAction`、`formRefetches`、`formRecoveryDecisions`、`batch.preflightRejected / replanned` 和 `signals.rejectedEnterPlans`。最后一项限含 Enter 或 `pressEnter:true` 且因 `INVALID_ARGS` 被预检拒绝的计划。不以采用率代替正确率、轮次、工具调用、令牌和耗时。
 
-本轮 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 使用清单 v32 和 form-v8，正式新基线为 `baseline-v33`。同一提交内 C 显式关闭批次，D 保持默认。六场景、`mixed`、`interaction`、`dynamic` 分批交替，每组每场景三次。A/B 仅改变任务指引。所有版本均用采集时的驱动回放。
+此前 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 使用清单 v32 和 form-v8，正式新基线为 `baseline-v33`。同一提交内 C 显式关闭批次，D 保持默认。六场景、`mixed`、`interaction`、`dynamic` 分批交替，每组每场景三次。A/B 仅改变任务指引。所有版本均用采集时的驱动回放。
 
 ### 盲测反馈的观测指标
 

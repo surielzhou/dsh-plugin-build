@@ -8,7 +8,7 @@
 
 ## Current
 
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft，基线 `1d7f592`。按[冻结规格](docs/specs/dsh-chrome-actions.md)与[开发计划](docs/action-implementation-plan.md)推进。T9 冻结新版盲测的场景、模型声明证据、片段归因和配对成本。T10 待同一提交复测与评审。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft，基线 `1d7f592`。按[冻结规格](docs/specs/dsh-chrome-actions.md)与[开发计划](docs/action-implementation-plan.md)推进。T10 在 PR #98 干净候选运行脚本和跨组件对照，dsh 对同一提交复测，Gemini 独立复核，人工另验授权。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
 ## 历史进展
@@ -31,6 +31,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] T9 冻结 form-v9 业务片段与配对验收。[form-v9](evals/FORM-BENCHMARK.md) 预登记 12 个场景，分开核对页面、声明、整段合批与操作成本。原来的 form-v8 按采集提交回放。
 
 - [x] T5–T8 计划预检、目标归属、联合终检与交回。`steps` 支持 `requires` 与 `locator.openedBy`。在首写前检查已知冲突，按字段保留最终目标，核对步骤前提和批末状态。写后异常只在原授权和预算内读回，允许时附上新观察，`none` 不附页面内容。回执区分子项、终检和读取耗时。
 
@@ -162,7 +164,7 @@
 
 ## Next
 
-1. T9 冻结新版盲测的场景、模型声明证据、片段归因和配对成本。T10 待同一提交复测与评审。
+1. T10 在 PR #98 干净候选运行脚本和跨组件对照，dsh 对同一提交复测，Gemini 独立复核，人工另验授权。
 2. Codex 按[切换顺序](docs/specs/dsh-chrome-actions.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](docs/specs/dsh-chrome-actions.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -188,6 +190,10 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### T9 冻结 form-v9 业务片段与配对验收（2027-01-02）
+
+- `node --test test/*.test.mjs` 18/18，安装版 DSH 0.4.0-rc.2 `test/host-actions.test.mjs --installed-dsh` 通过。清单 v32 校验 33 项。隔离 Chrome `--oracle`、`--cursor`、`--control` 通过。两处同名按钮时 1 次展开、0 次预览、0 次编辑。回放测试覆盖错误归因、未交付次数、缺失子操作、配对错位、未采用及缺失或超预算成本。快检 72、正式 240 均为计划次数，未采集自然盲测。
 
 ### T5–T8 计划预检、目标归属、联合终检与交回（2027-01-02）
 

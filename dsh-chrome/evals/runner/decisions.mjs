@@ -64,6 +64,11 @@ function addObservation(stats, kind, obs, message, gaps) {
   stats[kind]++;
   stats[kind + 'Chars'] += n;
   for (const key of counters) stats[key] += obs.reads[key];
+  const costs = ['fullMs','partialMs','settleMs','textMs'];
+  if (!obs.timing) stats.untimed++;
+  else if (costs.every(k=>isCount(obs.timing[k]))) {
+    for (const k of costs) stats[k]+=obs.timing[k];
+  } else gaps.add('invalid_observation');
   if (timeout) stats.partialTimeouts++;
   if (settle) stats[{ quiet:'settleQuiet', widen:'settleWiden', busy:'settleBusy' }[settle]]++;
   if (obs.continued) stats.continued++;
@@ -206,6 +211,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       planFixed: 0, planFixedRequestedMs: 0, planCondition: 0, planEmbedded: 0,
       timeouts: 0, fixedTimeouts: 0, conditionTimeouts: 0, embeddedTimeouts: 0 },
     observations: { explicit: 0, embedded: 0, explicitChars: 0, embeddedChars: 0,
+      fullMs:0, partialMs:0, settleMs:0, textMs:0, untimed:0, supplementalTimeouts:0,
       settleQuiet: 0, settleWiden: 0, settleBusy: 0,
       continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, partialTimeouts: 0, text: 0 },
     signals: { chooseSucceeded: 0, chooseFailed: 0, chooseUnknown: 0,
@@ -349,7 +355,11 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     const mode = args?.observe ?? (automatic || action === 'batch' && Array.isArray(args.steps) ? 'diff' : 'none');
     summary.observe[['diff', 'full', 'none'].includes(mode) ? mode : 'other']++;
     if (!failed && result) {
-      if (Boolean(meta?.observation) !== ['diff', 'full'].includes(mode)) gaps.add('mismatched_observation');
+      const requested = ['diff','full'].includes(mode);
+      const lost = meta?.observationError === 'TIMEOUT' && requested && !meta.observation &&
+        (meta.verified || meta.batch || action === 'fill' && meta.parts?.length);
+      if (lost) summary.observations.supplementalTimeouts++;
+      else if (meta?.observationError || Boolean(meta?.observation) !== requested) gaps.add('mismatched_observation');
       if (meta?.observation) addObservation(summary.observations, 'embedded', meta.observation, message, gaps);
     }
     const wait = action === 'wait' ? 'explicit' : args?.waitFor ? 'embedded' : null;

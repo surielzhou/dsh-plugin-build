@@ -77,7 +77,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
     message(1, a), a, result(3, 'a', { text: 'AX', meta: { characters: 2, continued: true, truncated: true,
       reads: { full: 0, partial: 0, text: 0 } } }),
     message(4, b), b, result(6, 'b', { text: 'private page title\nDiff!', meta: { observation: {
-      characters: 5, settleState:'busy', reads: { full: 1, partial: 1, partialTimeout: 'Accessibility.queryAXTree', text: 0 },
+      characters: 5, timing:{fullMs:3,partialMs:4,settleMs:8,textMs:0}, settleState:'busy', reads: { full: 1, partial: 1, partialTimeout: 'Accessibility.queryAXTree', text: 0 },
     } } }),
     message(7, c, d), c, d, result(10, 'd'), result(11, 'c', { code: 'TIMEOUT' }),
     message(12, e), e, result(14, 'e'), message(15, f), f, result(17, 'f'),
@@ -87,6 +87,7 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   assert.deepEqual(s.observe, { none: 2, diff: 1, full: 0, other: 0 });
   assert.deepEqual(s.observations, { explicit: 1, embedded: 1, explicitChars: 2, embeddedChars: 5,
     settleQuiet: 0, settleWiden: 0, settleBusy: 1,
+    fullMs:3, partialMs:4, settleMs:8, textMs:0, untimed:1, supplementalTimeouts:0,
     continued: 1, truncated: 1, retruncated: 1, full: 1, partial: 1, partialTimeouts: 1, text: 0 });
   assert.deepEqual(s.waits, { explicit: 2, embedded: 1, explicitMs: 300, embeddedMs: 100,
     fixed: 1, condition: 1, fixedMs: 300, conditionMs: 100, fixedRequestedMs: 10,

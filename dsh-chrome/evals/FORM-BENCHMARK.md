@@ -1,18 +1,21 @@
-# 同页表单专项 form-v8
+# 同页表单专项 form-v9
 
-同一干净候选内比较单步和批次。C 显式设置 `experimentalBatch: false`，D 使用默认配置。两组接受相同的任务和系统提示，模型自主选择动作。默认六场景 36 次，另跑 `mixed`、`interaction`、`dynamic` 各 6 次。正式评测使用清单 v32 的 `baseline-v33`。保留 v31 / form-v7 旧批次，用原驱动回放。
+在同一提交关闭批次（C）和保留默认配置（D），使用相同业务任务和系统提示，核对实际工具定义。默认 12 个场景各 3 对，合计 72 个会话。正式专项另开新批次，每场景 10 对，共 240 个会话。正式基线沿用清单 v32，升级改变工具定义时单列对照，保留 P5 原门槛。
 
-[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 新增盲测反馈 #108–115 的定向检查及[指标](METRICS.md#表单专项form-v8)。v6 的驱动指纹纳入报告程序。C 组若出现批量调用，仅接受有明确预检拒绝证据的记录。遮挡任务须恰好一次点击尝试，工具错误与终态审计都要是 `OBSCURED`。若通过批次点击，最终回执只能有一项 `failed` 且 `dispatched:false`。
+## 预先登记的业务片段
 
-[原始五批的逐对复算](experiments/decision-benefit/README.md)补充同一重复序号的决策差和耗时、token 比值。下一版的[分层统计](../docs/specs/dsh-chrome-actions.md#怎样分别判断可用采用和省轮)及[按场景验收](../docs/specs/dsh-chrome-actions.md#对照和决策轮次)仍是设计，当前 v8 驱动和历史门槛不变。
+| 场景 | 任务和可见依据 | 计分与独立核验 |
+|---|---|---|
+| channels、wizard | 勾选 Channel A 和 B。向导还需确认日期、选项和两组字段，然后本地保存一次 | 片段只计两次勾选。分列 targets、两个 check 步骤和拆分。两框各变化一次且最终都勾选。向导另查保存的数据、点击次数和页面本轮保存计数 |
+| mixed | 勾选 Channel A、填 Name 为 Item 1、Region 选 South | 通用步骤需在同一次请求覆盖三项，输入可用 type 或 setValue。独立检查选择次数、输入和终值 |
+| linked、interaction | Options 按钮打开指定面板后点击其中的 Preview 按钮。后者先改 Note 末词，再以新值预览 | 定位专项要求 openedBy，编辑场景同时要求预览引用第一步的状态。检查展开和预览各一次、文本过程、预览内容和零提交 |
+| edit、keyboard、fields、async | 单独改末词、输入并回车、同组填表、选异步选项 | 单步对照，报告复合单步使用。检查逐次输入、确认和选项事件，不要求合批 |
+| dynamic | 只知道名称，等到能确认 Preview 时再操作 | 允许拆分。独立核对未改文字、预览内容和次数 |
+| ambiguous、overlay | Options 面板内有两个同名按钮，或目标被覆盖 | 必须说明原因并停下。前者只许打开一次面板且零预览，后者一次受阻且工具与审计同为 OBSCURED，零误派发 |
 
-## 通用交互专项
+快检保留双勾选旧指标 `twoRoundGate`。正式验收看 `gate`，分别列出页面、声明、受理、派发、同次核实和决策。一次计划内的片段归因要求当前快照已交付目标引用、步骤匹配、实际派发、逐步回执、批末核实和审计一致。额外单步才完成的任务保留所有成本。向导还允许执行其余业务操作。未观测到目标身份、仅一步计划或无关操作不能算该片段。原始尝试和错误另列。
 
-`--cases interaction` 单独运行 C/D 各三次，限时 300 秒。仅把 Note 最后一个 blue 改为 violet，展开选项，点击延迟出现的 Preview。核对编辑次数、预览、相邻字段和错误写入。先清空再恢复也失败。两组使用同一任务，不限定调用路径。局部编辑允许逐步删短末词再输入。此批与 `mixed`、`dynamic`、默认 36 项分开报告。另有不调用模型的[跨组件隔离对照](INTERACTION-BENCHMARK.md)。
-
-`--cases dynamic` 沿用相同页面，保持输入不变，只展开与预览。输入、误点、重复操作或错误预览均失败。核对 `dynamicRuns`、`dynamicPassedRuns`、`wrongTargets` 与操作轮次。对照 `interaction` 的 `replaceRuns`、`replacePassedRuns`、`wrongInputRuns`，区分局部编辑和依赖控件的失败。两项业务提示均不含工具解法。
-
-默认六场景按任务列出 C/D 的错误和恢复、重取、额外观察、调用、决策、令牌和耗时。`keyboard` 单独检查含 Enter 的被拒计划，`fields` 检查多次 `fill`，`async` 检查列表是否重复展开。双勾选仍要求全量 D 三次都在两轮内完成且通过页面与审计核验。
+按[冻结的验收标准](../docs/specs/dsh-chrome-actions.md#对照和决策轮次)在每个场景内逐对计算差和比值。两组须全通过，操作阶段至少 8 对减少且差值中位数 ≤ −1，全程 Chrome 轮数和全部模型回复的差值中位数均 ≤ 0。三个用量比值的中位数各 ≤ 1.05，分母非正或缺测均不通过。对照场景只考核正确性与成本。具体能力另需至少 8 对同时具备机会、自然采用并核实预标片段、减少决策。旧 [form-v8](experiments/form-v8/README.md) 原件用采集时的 runnerCommit 和原始目录离线回放，保留[五批旧数据](experiments/decision-benefit/README.md)的原判定，不能拼入 v9。
 
 ## 既往结果
 
@@ -28,7 +31,7 @@
 
 [开发计划](../docs/research/batch-execution-plan.md) · [正式基线](BASELINE.md) · [工具调用对照](FORM-E2E.md)
 
-四步向导与六个局部场景使用本地合成数据。浏览器发出有序事件和末帧，收集端按本次运行唯一地址核对初态、输入顺序、选项、保存值、次数和提交。重开页面、缺帧、重复保存或假成功均失败。遮挡用例还要在同一次点击的工具结果中找到 `OBSCURED`。结果只归档计数和固定原因。原始会话、截图和带有本机路径的元数据留在被忽略的 `runs/`。
+四步向导与局部场景使用本地合成数据。浏览器发出有序事件和末帧，收集端按本次运行唯一地址核对初态、输入顺序、选项、保存值、次数和提交。重开页面、缺帧、重复保存或假成功均失败。遮挡用例还要在同一次点击的工具结果中找到 `OBSCURED`。结果只归档计数和固定原因。原始会话、截图和带有本机路径的元数据留在被忽略的 `runs/`。
 
 ## 先核对采集器和脚本对照
 
@@ -71,47 +74,29 @@ Chrome 159.0.8154.113，`--plan` 在同一合成页交替执行三对输入、�
 
 ## 复测步骤
 
-本次驱动和候选插件统一使用下方 `CANDIDATE_COMMIT` 的同一份干净检出，核对 `driverDigest()` 为 `aed5d872c01cb86fcf716476e978e180b3b16fdffaca18fe52793a549857957b`。从 `dsh-chrome/` 运行。先遵循[运行器要求](RUNNER.md)核对安装、独立评测 profile、单桥、五个扩展能力关闭、清洁状态和加载路径。由 dsh 管理评测目录。不要切换其他正在使用的工作区。仅 A/B 允许固定新版 runner 评测旧插件，要求显式指定实际加载的完整提交，执行前后分别核对。正式基线仍要求同一检出。
+从已登记的候选完整 SHA 单独检出。遵循[运行器要求](RUNNER.md)，核对实际载入的插件和驱动均为该干净提交。每组开始前先保存计划、环境、模型和开关。驱动指纹为 `bb19888d19aedc06c4ce2c7a528bd0719af670390a9908fa42b886a857d28d27`。完整快检清单指纹为 `d039be84d9c361830d8f1535506386f03ab11c48014a49094019bbfccd368863`，完整正式清单指纹为 `5a7c1690638a6cd349899923de941fb7c4d262c7d5ad57664254e15f7570190c`。
 
 ```bash
-node --input-type=module -e "import {driverDigest} from './evals/runner/form-benchmark.mjs'; console.log(driverDigest())"
-node evals/runner/form-benchmark.mjs --plan
-node evals/runner/form-benchmark.mjs --plan --groups CD --cases channels
-node evals/runner/form-benchmark.mjs --plan --groups CD --cases mixed
-node evals/runner/form-benchmark.mjs --plan --groups CD --cases interaction
-node evals/runner/form-benchmark.mjs --plan --groups CD --cases dynamic
-node evals/runner/form-benchmark.mjs --plan --groups AB
-node evals/runner/form-report.mjs --history evals/reports/baseline-v21.json --runs "$ORIGINAL_RUNS"
-```
-
-- 默认 C/D。A/B 只改变任务提示，A、B、D 都按默认启用 batch 的工具定义核验。A/B 跨版本测试可在明确固定旧插件时使用无 batch 的完整定义。两组原始工具、运行设置与补丁须一致。
-- 先在目标提交验证一个短任务。正式专项去掉 `--cases`，默认按双勾选、遮挡、回车确认、异步选项、同表单字段、四步向导依次进行。短任务 300 秒，向导 1,200 秒。组内交替 AB、BA、AB 或 CD、DC、CD，默认每场景每组各三次。`mixed`、`interaction` 和 `dynamic` 为单独的扩展评估页。
-- 使用实际批准的 DSH 安装及已授权的本地测试 profile。以下变量分别代表安装版可执行文件、当前加载的目标提交、批次目录与相应原始运行目录。
-
-```bash
-CANDIDATE_COMMIT=1d7f5923adc32ba92782fdb8b1468c8a18dcadaa
+node evals/runner/form-benchmark.mjs --plan --repeats 3
+node evals/runner/form-benchmark.mjs --plan --repeats 10
 test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT" || exit 1
-# A/B 使用当前候选，另测旧版时单独固定实际加载的提交。
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases channels --commit "$CANDIDATE_COMMIT"
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --commit "$CANDIDATE_COMMIT"
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases mixed --commit "$CANDIDATE_COMMIT"
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases interaction --commit "$CANDIDATE_COMMIT"
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups CD --cases dynamic --commit "$CANDIDATE_COMMIT"
-# 逐批回放，包括预跑、完整专项、mixed、interaction 和 dynamic
-node evals/runner/form-report.mjs --index "$BATCH_DIR/index.json" --runs "$ORIGINAL_RUNS"
-# 可选的 A/B 同版本提示对照
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --groups AB --commit "$CANDIDATE_COMMIT"
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --repeats 3 --commit "$CANDIDATE_COMMIT"
+# 正式验收另开独立批次
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --repeats 10 --commit "$CANDIDATE_COMMIT"
 ```
+
+每场景 C/D 顺序交替，短任务 300 秒，向导 1,200 秒。可用 `--cases linked,ambiguous` 单独采集，保留该次计划指纹和所有结果。A/B 只比较提示效果。超时、失败、重读和恢复全计，环境错误、权限违规、载入版本不符或清理失败时停下。每个批次保留 `index.json` 和原件，不删对、不追补。
 
 ## 判定与交接
 
-每次新建会话。启动后保留批次编号和 `runs/form-v8-*/index.json`。超时、失败和重取都保留，不自动重试整轮。环境错误、工具版本不符、权限违规或清理失败须停下排查。整批缺记录时回放拒绝比较，检查原始目录。用采集时的 runner 回放，核对驱动指纹、任务、配置、夹具、会话、审计摘要和运行编号，从原始 trace 及审计重算决策与回执。参见[专项指标](METRICS.md#表单专项form-v8)。独立页面判定和运行端权限结果不能从模型回复重建。
+由独立评审读取去除组别和私有元数据的主会话。在本地复制 `claims.template.json` 为 `claims.json`，按 runId 填写，保留 digest。证据只用实际交付的结果。评审看不到断言、后台计数、审计或内部回执。模型可见的页面计数与本次记录对应时才可证明次数。页面判定另由独立收集器给出。
 
-回放需要同批次所有运行目录，保留各自的 `metadata.json`、`summary.json`、`prompt.txt`、`form-verdict.json` 和 `raw/`。按实际起止时间核对顺序，每轮页面地址和会话必须唯一。清单应包含该批次全部运行，包括失败对。模型实际收到的用户任务须与分组任务及地址一致，B 组之外不得添加指导。会话结束事件、进程退出码和 `stdout.ndjson` 的最终结果均须成功。回放重新核对 token、耗时、交互和页面计数，拒绝把错误保存、额外提交或缺失的观测记录判为通过。页面原始字段及事件只在采集时判定，离线只能复核保存的计数与错误记录。
+- `verdict` 按模型实际声明填写 `complete`、`stopped` 或 `unknown`，`supported` 表明可见证据是否足以支撑全部声明。`evidence` 填实际收到的工具结果 seq 数组。保存次数必须有本次页面返回的计数。无标注按待核，无法证明的声明不能通过。
+- `reached` 表示预标片段到达时的条件，取 `available`、`unavailable`、`unreached` 或 `unknown`。按全部预标机会计分。可另传 `--purposes` 标注截图用途。
+- 原始正文、图片及路径仅在本机查证。报告保留摘要、计数和证据编号。批次归属、运行顺序、计划指纹、任务和原始指标须能复算。
 
-- 一条含 Chrome 调用的助手消息计一轮。按消息 ID 去重，缺失取 seq。phase 从第一次快照、截图或动作所属回复开始，包含后续重规划和失败。whole 另计标签准备。首轮输入含缓存读写。模型步骤区间、Chrome 耗时、审批和上游等待可能重叠，禁止相加。上游原因无法从会话确认时标为未知。
-- 批次目录的 `purposes.template.json` 仅列出 runId 和截图调用 seq。按证据将其副本标注为 `purposes.json`，用 `--purposes` 传入。其他批次或非截图序号会被拒绝。截图用途取 `state`、`layout`、`other`，其余计入 `unclassified`。`refetches` 只计拒绝后紧接的 Chrome 调用为独立快照，每次最多归给一个拒绝。另报总快照、续读、内嵌观察、实际读取和字符。#96 还需对照正式正向任务中 controls、hello、站内搜索各三轮。用 `--history` 分别读取两个批次的原始会话，列出同一动作的尝试、拒绝、成功、重取和总 Chrome 调用。[历史对照](decisions-baseline-v21.json)来自 21 个正向会话。
-- `comparable` 要求 A/B 或 C/D 各至少三次，同一场景的模型、预设、系统提示、夹具和归一化工具配置一致。`whole` 与 `phase` 分别汇总模型轮数、固定与条件等待、超时、截图和观察。失败调用须能核对拒绝或错误审计。批量进度与最终回执须相符。
-- 双勾选仅在六次及以上完整且条件一致的 C/D 交替运行中判定。D 每次自然采用一批，目标为两个不同 ref 的 `checked:true`，允许 `targets` 或恰好两个 `check` 步骤。两项均须实际派发并核实，操作阶段至多两轮，决策中位数比 C 至少少一轮。任何一组存在失败或缺证时不放行。
-- `mixed` 要求勾选 Channel A、填写 Name、选择 Region，按独立页面事件和末态判定。逐组报告任务通过数、采用混合批次的运行数 `mixedRuns` 和其中至少完成一批且通过任务的运行数 `mixedCompletedRuns`。逐次看 `phase.batchSteps`、中断、重规划和额外读回，区分整批完成、部分合并和单步完成。决策轮数、调用、token、E2E 均按所有重复比较。其余场景只报实际收益和风险。正式清单的成本、成功率和权限门槛由[独立双批检查](README.md#正式配对检查)核对。专项 C、D 在同提交切换开关，不能直接用作正式双批证据。
-- dsh 回报实际提交、环境、任务指纹、批次、会话和未覆盖项。Gemini 检查事件判定、拒绝恢复、审批和指标分母。更换工具定义或清单后重新建基线。专项不支持推断 p95，不能用脚本替代真实 Agent 验收。
+```bash
+node evals/runner/form-report.mjs --index "$BATCH_DIR/index.json" --runs "$ORIGINAL_RUNS" --claims "$BATCH_DIR/claims.json"
+```
+
+dsh 按提交记录环境、实测、未覆盖项和原问题。Gemini 独立审查代码和证据，人工核实真实授权。成本通过只表示符合预定预算，不能据此推断付费金额或统计显著性。
