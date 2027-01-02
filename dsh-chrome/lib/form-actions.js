@@ -8,13 +8,43 @@ function invalid(message) {
 
 function checkKeys(value, allowed, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) {
-    invalid(`Invalid ${label}. Allowed keys: ${allowed.join(', ')}.`);
+    invalid(`No write sent. Invalid ${label}. Allowed keys are ${allowed.join(', ')}.`);
   }
 }
 
-export function validateFormArgs({ action, waitFor, pressEnter, option, fields, text, ref }) {
+export function validateFormArgs(args) {
+  const { action, waitFor, pressEnter, option, fields, text, ref, prefix, suffix, selectionType } = args;
+  if (args.expectedSelection !== undefined && (action !== 'paste' ||
+    typeof args.expectedSelection !== 'string' || args.expectedSelection.length > 2048)) {
+    invalid('Only paste accepts expectedSelection, at most 2048 characters.');
+  }
+  const replace = action === 'replaceText';
+  if (!replace && (args.oldText !== undefined || args.newText !== undefined)) invalid('Only replaceText accepts oldText and newText.');
+  if (replace || ['focus', 'setValue', 'selectText', 'paste'].includes(action)) {
+    const allowed = ['action', 'ref', 'tabId', 'observe'];
+    if (replace) {
+      allowed.push('oldText', 'newText', 'waitFor');
+      if ([args.oldText, args.newText].some(s => typeof s !== 'string' || !s.length || s.length > 2048)) {
+        invalid('For replaceText provide oldText and newText of 1–2048 characters each.');
+      }
+    } else if (action !== 'focus') {
+      allowed.push('text');
+      if (typeof text !== 'string' || (action !== 'setValue' && !text.length)) invalid('Supply text for this editing action.');
+    }
+    if (action === 'paste' || action === 'setValue') allowed.push('waitFor');
+    if (action === 'paste') allowed.push('expectedSelection');
+    if (replace || action === 'selectText') {
+      allowed.push('prefix', 'suffix');
+      if (!replace) allowed.push('selectionType');
+      if ([prefix, suffix].some(s => s !== undefined && (typeof s !== 'string' || s.length > 2048))
+        || (selectionType !== undefined && !['select', 'before', 'after'].includes(selectionType))) invalid('Invalid selection context or mode.');
+    }
+    checkKeys(args, allowed, action);
+  } else if (prefix !== undefined || suffix !== undefined || selectionType !== undefined) {
+    invalid('Use selectText for selections or replaceText with prefix/suffix for a unique match.');
+  }
   if (waitFor !== undefined) {
-    if (!['click', 'type', 'key', 'select', 'choose', 'fill'].includes(action)) invalid('This action does not support waitFor.');
+    if (!['click', 'type', 'setValue', 'replaceText', 'paste', 'key', 'select', 'choose', 'fill'].includes(action)) invalid('This action does not support waitFor.');
     checkKeys(waitFor, ['text', 'selector', 'quiet', 'timeoutMs'], 'waitFor');
     if (['text', 'selector', 'quiet'].filter(k => waitFor[k] !== undefined).length !== 1) {
       invalid('waitFor requires exactly one of text, selector or quiet.');
@@ -31,25 +61,25 @@ export function validateFormArgs({ action, waitFor, pressEnter, option, fields, 
     if (waitFor.quiet >= (waitFor.timeoutMs ?? 5000)) invalid('quiet must be shorter than timeoutMs.');
   }
   if (pressEnter !== undefined && (action !== 'type' || typeof pressEnter !== 'boolean' || typeof text !== 'string')) {
-    invalid('Only type with text supports boolean pressEnter.');
+    invalid('No write sent. Only type with text supports boolean pressEnter. Omit pressEnter unless a standalone text/search input is confirmed.');
   }
   if (action === 'choose') {
-    if (typeof option !== 'string' || !option.trim() || option.length > 512) invalid('choose requires exact option text (1–512 characters).');
-  } else if (option !== undefined) invalid('Only choose accepts option.');
+    if (typeof option !== 'string' || !option.trim() || option.length > 512) invalid('No write sent. For an associated ARIA list use choose with exact option text (1–512 characters). For a native select use select with values.');
+  } else if (option !== undefined) invalid('No write sent. Only choose accepts option. Use values for native select.');
   if (action === 'fill') {
     if (ref !== undefined || !Array.isArray(fields) || fields.length < 1 || fields.length > 10) {
-      invalid('fill accepts 1–10 fields with individual refs.');
+      invalid('No write sent. For one input use type with ref and text. For fill pass 1–10 text fields of one form with fields[].ref and fields[].text, no top-level ref.');
     }
     const seen = new Set();
     for (const field of fields) {
       checkKeys(field, ['ref', 'text', 'clear'], 'field');
       if (typeof field.ref !== 'string' || !/^e\d+$/.test(field.ref) || seen.has(field.ref)
         || typeof field.text !== 'string' || (field.clear !== undefined && typeof field.clear !== 'boolean')) {
-        invalid('Each field requires a unique ref, text and an optional clear boolean.');
+        invalid('No write sent. Each field requires a unique ref, text and an optional clear boolean.');
       }
       seen.add(field.ref);
     }
-  } else if (fields !== undefined) invalid('Only fill accepts fields.');
+  } else if (fields !== undefined) invalid('No write sent. Only fill accepts fields. For one input use type with ref and text.');
 }
 
 function timeoutError() {
@@ -81,7 +111,7 @@ function readWithin(read, deadline, signal) {
   });
 }
 
-async function poll(read, deadline, signal) {
+export async function poll(read, deadline, signal) {
   for (;;) {
     const result = await readWithin(read, deadline, signal);
     const left = remaining(deadline, signal);
@@ -168,10 +198,10 @@ export async function waitForCondition({ call, currentPage, before, waitFor, dea
 }
 
 // Called on the actual resolved DOM node before hover and before every press.
-export function hitTest(x, y) {
+export function hitTest(x, y, findVisiblePoint = false) {
   const target = this.nodeType === 3 ? this.parentElement : this;
   if (!target?.isConnected || target.ownerDocument !== document || window !== window.top) return { stale: true };
-  if (target.matches(':disabled,[aria-disabled="true"]')) return { disabled: true };
+  if (target.closest(':disabled,[aria-disabled="true"],[inert],[hidden],[aria-hidden=true]')) return { disabled: true };
   let hit = document.elementFromPoint(x, y);
   while (hit?.shadowRoot?.elementFromPoint) {
     const child = hit.shadowRoot.elementFromPoint(x, y);
@@ -179,7 +209,7 @@ export function hitTest(x, y) {
     hit = child;
   }
   const role = hit?.getAttribute('role') || hit?.localName;
-  const independent = 'a[href],button,input,select,textarea,summary,[contenteditable=true],[role=button],[role=link],[role=option],[role=checkbox],[role=radio],[role=combobox],[role=switch],[role=menuitem]';
+  const independent = 'a[href],button,input,select,textarea,summary,[contenteditable]:not([contenteditable=false]),[role=button],[role=link],[role=option],[role=checkbox],[role=radio],[role=combobox],[role=switch],[role=menuitem]';
   // Follow the composed path through slots and open shadow roots. Stop at
   // an independent control before accepting an enclosing host as the hit.
   for (let node = hit; node; node = node.assignedSlot || node.parentElement || node.getRootNode?.().host) {
@@ -188,7 +218,38 @@ export function hitTest(x, y) {
       const rect = target.getBoundingClientRect();
       return { ok: true, bounds: [rect.left, rect.top, rect.width, rect.height] };
     }
+    // Only the sole editing surface of a linked picker can receive its press.
+    // Still walk the composed path so a button, link or slot can block it.
+    if (node === hit && node.localName === 'input' && target.getAttribute('role') === 'combobox'
+      && (target.getAttribute('aria-controls')?.trim() || target.getAttribute('aria-owns')?.trim()) && target.contains(node)
+      && ['text', 'search'].includes(node.type) && !node.readOnly
+      && [null, 'textbox', 'searchbox'].includes(node.getAttribute('role'))
+      && !node.closest(':disabled,[aria-disabled=true],[aria-hidden=true],[inert],a[href],button,[list]')
+      && !node.matches('[aria-controls],[aria-owns],[form]')
+      && target.querySelectorAll('input:not([type=hidden]),textarea,[contenteditable]:not([contenteditable=false])').length === 1) continue;
     if (node.matches(independent) || (node.localName === 'label' && node.control)) break;
+  }
+  // A badge can cover the centre without covering the whole control.
+  // Never move to another point after hover or bypass a nested control.
+  if (findVisiblePoint && hit && !target.contains(hit) && !hit.closest(independent + ',iframe,[aria-modal=true],dialog,[role=dialog],[role=alertdialog]')
+      && !document.querySelector('dialog[open],[aria-modal=true]')) {
+    const rect = target.getBoundingClientRect();
+    // Do not click around a loading mask. Recheck the original point.
+    const busy = hit.closest('[aria-busy=true],[role=progressbar],progress');
+    if (busy && !busy.contains(target) && !busy.querySelector(independent + ',iframe,[tabindex]') &&
+        !busy.matches('[tabindex]') && hit.getRootNode() === document) {
+      return { role, waiting:true, bounds:[rect.left, rect.top, rect.width, rect.height] };
+    }
+    if (busy) return { role };
+    const left = Math.max(rect.left, 0), top = Math.max(rect.top, 0);
+    const w = Math.min(innerWidth, rect.right) - left, h = Math.min(innerHeight, rect.bottom) - top;
+    if (w >= 6 && h >= 6) {
+      for (const [u,v] of [[.25,.5],[.75,.5],[.5,.25],[.5,.75],[.25,.25],[.75,.75],[.75,.25],[.25,.75]]) {
+        const point = { x: left + u*w, y: top + v*h };
+        const candidate = hitTest.call(this, point.x, point.y);
+        if (candidate.ok) return { ...candidate, point };
+      }
+    }
   }
   return { role };
 }
@@ -205,7 +266,7 @@ async function invoke(call, objectId, fn, args, timeout, { remote = false, onSen
 
 // Pin the exact option node. Re-evaluate ownership, visibility and uniqueness
 // against the same combobox before sending a press, including after hover.
-function findOption(mode, wanted, expectedRole, pinned, unchanged) {
+export function findOption(mode, wanted, expectedRole, pinned, before) {
   if (!this.isConnected || this.ownerDocument !== document || window !== window.top) return 'stale';
   const unsafe = node => {
     if (node.closest('a[href],:disabled,[aria-disabled=true],[inert]')) return true;
@@ -217,7 +278,8 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
   const role = this.getAttribute('role');
   if (expectedRole && role !== expectedRole) return 'stale';
   const direct = role === 'listbox';
-  if ((!direct && role !== 'combobox') || this.localName === 'select' || unsafe(this)) return 'unsupported';
+  if (this.localName === 'select') return 'native-select';
+  if ((!direct && role !== 'combobox') || unsafe(this)) return 'unsupported';
   const label = value => String(value ?? '').trim().replace(/\s+/g, ' ');
   const visible = node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible'
     && !node.closest('[aria-hidden=true],[inert]');
@@ -243,7 +305,36 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
   }
   if (matches.length > 1) return 'ambiguous';
   const option = matches[0];
-  const displayed = !direct && (label(this.value) === wanted || label(this.innerText) === wanted);
+  const wrapped = !direct && this.localName !== 'input';
+  const editors = wrapped ? this.querySelectorAll('input:not([type=hidden]),textarea,[contenteditable]:not([contenteditable=false])') : [];
+  const editor = wrapped ? editors[0] : direct ? null : this;
+  const search = editor && (editor.type === 'search' || editor.getAttribute('role') === 'searchbox'
+    || [editor, this].some(node => ['list', 'both', 'inline'].includes(node.getAttribute('aria-autocomplete'))));
+  const displayed = editor ? editors.length <= 1 && editor.localName === 'input' && ['text', 'search'].includes(editor.type)
+    && visible(editor) && label(editor.value) === wanted : !direct && label(this.innerText) === wanted;
+  // Read only labels inside passive wrappers. Do not include a chip's remove
+  // button, a live status message, the filter input or an inline popup.
+  const tags = () => {
+    const labels = [];
+    const walk = (node, depth) => {
+      if (depth > 12) return false;
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3 && depth) {
+          const text = label(child.textContent);
+          if (text) labels.push(text);
+        } else if (child.nodeType === 1 && child.matches('span,div,ul,ol,li') && !child.hasAttribute('aria-live')
+          && [null, 'list', 'listitem', 'group', 'presentation', 'none'].includes(child.getAttribute('role'))
+          && !child.isContentEditable && visible(child) && child.checkVisibility({ checkOpacity: true })) {
+          if (!walk(child, depth + 1)) return false;
+        }
+      }
+      return true;
+    };
+    return walk(this, 0) ? labels : null;
+  };
+  if (mode === 'proof') return {verify: () => pinned
+    ? findOption.call(this,'verify',wanted,expectedRole,pinned,before) === true
+    : findOption.call(this,'find',wanted,expectedRole) === 'selected'};
   if (mode === 'verify') {
     // The search text may already equal the requested label. It cannot
     // prove that this option was actually selected. A virtual list can
@@ -252,7 +343,21 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
       && pinned.getAttribute('aria-selected') === 'true') {
       return label(pinned.innerText || pinned.getAttribute('aria-label')) === wanted ? true : 'stale';
     }
-    return !unchanged && displayed;
+    if (before?.tags) {
+      if (pinned.isConnected || ![null,'false'].includes(this.getAttribute('aria-expanded')) || option) return false;
+      const after = tags();
+      const expected = new Set([...before.tags, wanted]);
+      return expected.size === before.tags.length + 1 && after?.length === expected.size
+        && after.every(tag => expected.delete(tag));
+    }
+    if (before?.editor) {
+      // A search field may merely echo the suggestion while the list closes.
+      // A nested input needs a newly rendered display, or selection evidence
+      // from the original option above. A true input combobox owns its value.
+      if (before.search || search || before.displayed || !displayed) return false;
+      return !wrapped || (!before.editor.isConnected && !pinned.isConnected && this.getAttribute('aria-expanded') === 'false');
+    }
+    return !before && !editor && displayed;
   }
   if (mode === 'open') {
     if (direct) return 'listbox';
@@ -262,28 +367,47 @@ function findOption(mode, wanted, expectedRole, pinned, unchanged) {
   if (unsafe(option)) return 'disabled';
   if (mode === 'check') {
     if (option !== pinned || option.getAttribute('aria-selected') === 'true') return 'stale';
+    // Keep the pre-click labels inside this CDP object group, never in the response.
+    if (!direct && option.closest('[role=listbox]').getAttribute('aria-multiselectable') === 'true') return { tags: tags() };
+    if (editor) return { editor, search, displayed };
     return displayed ? 'same-label' : 'match';
   }
   if (option.getAttribute('aria-selected') === 'true') return 'selected';
   return option;
 }
 
-export async function chooseOption({ call, click, objectId, option, signal }) {
+export async function chooseOption({ call, click, objectId, option, signal, onReadback, retainProof, onPart }) {
   const deadline = Date.now() + 5000;
   const wanted = option.trim().replace(/\s+/g, ' ');
   let pinned;
-  let unchanged;
+  let before;
   let expectedRole = null;
   async function inspect(mode) {
     const args = [{ value: mode }, { value: wanted }, { value: expectedRole }];
-    if (pinned) args.push({ objectId: pinned }, { value: unchanged === true });
+    if (pinned) args.push({ objectId: pinned }, before ?? { value: false });
     const result = await invoke(call, objectId, findOption, args, remaining(deadline, signal), { remote: true });
     switch (result.value) {
-      case 'unsupported': throw new ChromeBridgeError('INVALID_ACTION', 'Expected an enabled ARIA combobox or listbox without a submit or navigation action.');
+      case 'native-select': throw new ChromeBridgeError('INVALID_ACTION', 'No press sent. Native dropdown detected. Refresh refs with chrome_snapshot and use select with values.');
+      case 'unsupported': throw new ChromeBridgeError('INVALID_ACTION',
+        (mode === 'open' ? 'No press sent. ' : '') + 'choose requires an enabled ARIA combobox with an associated list or a listbox without a submit or navigation action. Inspect a fresh snapshot.');
       case 'disabled': throw new ChromeBridgeError('INVALID_ACTION', 'The matching option is disabled.');
       case 'ambiguous': throw new ChromeBridgeError('AMBIGUOUS_OPTION', 'More than one visible option matches. Inspect the list.');
       case 'stale': throw new ChromeBridgeError('STALE_REF', 'The combobox or option changed.');
       default: return result;
+    }
+  }
+  async function wait(mode) {
+    try {
+      return await poll(async () => {
+        const result = await inspect(mode);
+        if (mode === 'verify') return result.value === true;
+        return result.objectId || result.value === 'selected' ? result : null;
+      }, deadline, signal);
+    } catch (error) {
+      if (error?.code !== 'TIMEOUT') throw error;
+      throw new ChromeBridgeError('TIMEOUT', mode === 'verify'
+        ? 'Option pressed but selection not confirmed. Read the current value before another action.'
+        : 'No option pressed. Inspect the linked list for a visible matching option.', { cause: error });
     }
   }
   const initial = (await inspect('open')).value;
@@ -292,49 +416,70 @@ export async function chooseOption({ call, click, objectId, option, signal }) {
     await click(objectId, async () => {
       if ((await inspect('open')).value !== 'closed') throw new ChromeBridgeError('STALE_REF', 'Combobox changed before opening.');
     });
+    await onPart?.('open',1);
   }
-  const match = await poll(async () => {
-    const result = await inspect('find');
-    return result.objectId || result.value === 'selected' ? result : null;
-  }, deadline, signal);
+  const match = await wait('find');
   if (match.objectId) {
     pinned = match.objectId;
     await click(pinned, async () => {
-      const status = (await inspect('check')).value;
-      if (status !== 'match' && status !== 'same-label') throw new ChromeBridgeError('STALE_REF', 'Option no longer available.');
-      unchanged = status === 'same-label';
+      const status = await inspect('check');
+      if (status.objectId) before = { objectId: status.objectId };
+      else if (status.value === 'match' || status.value === 'same-label') before = { value: status.value === 'same-label' };
+      else throw new ChromeBridgeError('STALE_REF', 'Option no longer available.');
     });
-    await poll(async () => (await inspect('verify')).value === true, deadline, signal);
+    await onPart?.('option',2);
+    onReadback?.();
+    await wait('verify');
   }
-  return { selected: wanted };
+  if (retainProof) retainProof((await inspect('proof')).objectId);
+  return { selected: wanted, verified: true };
 }
 
 // The plan stays in the original execution context. No previous field value
 // crosses the bridge. Reject unsupported controls before the first write.
-function prepareFields(...nodes) {
+export function prepareFields(...nodes) {
   const fields = [this, ...nodes];
   const formOf = node => node.form || node.closest('[role=form]');
   const form = formOf(this);
-  if (!form || window !== window.top || new Set(fields).size !== fields.length) return false;
+  if (window !== window.top || new Set(fields).size !== fields.length) return false;
+  if (!form || fields.some(node => formOf(node) !== form)) return 'no-shared-form';
   const plan = fields.map(node => ({ node, type: node.type, name: node.name, id: node.id }));
+  // An input proxy can accept a value without changing its editor's document.
+  // Recheck on focus and between fields, including an editor mounted mid-fill.
+  function plain(node) {
+    const style = getComputedStyle(node);
+    const rect = node.getBoundingClientRect();
+    if (node.editContext || style.visibility !== 'visible' || rect.width <= 2 || rect.height <= 2
+      || parseFloat(style.width) <= 2 || parseFloat(style.height) <= 2
+      || node.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false) return false;
+    if (node.localName !== 'textarea') return true;
+    for (let root = node.parentElement; root; root = root.parentElement) {
+      if (root.CodeMirror?.getInputField?.() === node) return false;
+    }
+    const views = window.monaco?.editor?.getEditors?.();
+    if (Array.isArray(views) && views.some(view => view.getDomNode()?.contains(node))) return false;
+    const EditorView = window.CodeMirror?.EditorView ?? window.EditorView;
+    return !EditorView?.findFromDOM?.(node)?.contentDOM?.contains(node);
+  }
   function current(field) {
     const node = field.node;
     return form.isConnected && node.isConnected && node.ownerDocument === document && formOf(node) === form
       && (node.localName === 'textarea' || (node.localName === 'input' && ['text', 'email', 'search', 'url', 'tel'].includes(node.type)))
       && node.type === field.type && node.name === field.name && node.id === field.id && !node.readOnly
-      && !node.closest(':disabled,[aria-disabled=true],[inert],[role=combobox],[list]') && node.getClientRects().length
-      && getComputedStyle(node).visibility === 'visible';
+      && !node.closest(':disabled,[aria-disabled=true],[aria-readonly=true],[hidden],[aria-hidden=true],[inert],[role=combobox],[list]')
+      && node.getClientRects().length && plain(node);
   }
   return plan.every(current) && { plan, current };
 }
 
-function fillOne(index, text, clear) {
+function fillOne(index, text, clear, ...requirements) {
   const field = this.plan[index];
   const { node } = field;
   const ready = () => this.current(field) && document.activeElement === node;
-  if (!this.current(field)) return false;
+  const allowed = () => requirements.every(p=>p.verify() === true);
+  if (!this.current(field) || !allowed()) return false;
   node.focus();
-  if (!ready()) return false;
+  if (!ready() || !allowed()) return false;
   const expected = (clear ? '' : node.value) + text;
   const proto = node.localName === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
@@ -350,28 +495,45 @@ function verifyFields() {
   return this.plan.map(field => this.current(field) && field.node.value === field.expected);
 }
 
-export function fillFailure(error, results) {
+export function fillFailure(error, results, refusal) {
   const summary = results.map(({ ref, status }) => ref + '=' + status).join(', ');
+  // Describe only our local preflight decisions. Never interpolate a remote
+  // exception or suggest another input after any write may have been sent.
+  let next = 'Check the form before another write. Do not replay the fill.';
+  if (results.every(item => item.status === 'unattempted')) {
+    next = refusal === 'no-shared-form'
+      ? 'No write sent. fill requires one shared form. Use type for a single editable input. Take a new chrome_snapshot if the page changed.'
+      : refusal === 'unsupported'
+        ? 'No write sent. fill requires distinct visible editable plain text fields in one form. Check the controls with chrome_snapshot.'
+        : 'No write sent. Could not prepare the form. Refresh refs with chrome_snapshot and check the fields.';
+  }
   const failure = new ChromeBridgeError(error.code ?? 'ACTION_FAILED',
-    `fill stopped. ${summary}. Check the form before another write.`,
+    `fill stopped. ${summary}. ${next}`,
     { cause: error, hint: error.hint, retryable: error.retryable });
   failure.fields = results;
   return failure;
 }
 
-export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch }) {
+export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, onReadback, verifyField, onPart, requirements=[] }) {
   const results = fields.map(({ ref }) => ({ ref, status: 'unattempted' }));
+  let refusal;
   try {
     const nodes = [];
     for (const field of fields) {
       remaining(deadline, signal);
       nodes.push({ objectId: (await resolve(field.ref)).objectId });
     }
-    const plan = (await invoke(call, nodes[0].objectId, prepareFields, nodes.slice(1), remaining(deadline, signal), { remote: true })).objectId;
-    if (!plan) throw new ChromeBridgeError('INVALID_ACTION', 'fill requires distinct visible editable text fields in the same form.');
+    const prepared = await invoke(call, nodes[0].objectId, prepareFields, nodes.slice(1), remaining(deadline, signal), { remote: true });
+    const plan = prepared.objectId;
+    if (!plan) {
+      refusal = prepared.value === 'no-shared-form' ? prepared.value : 'unsupported';
+      throw new ChromeBridgeError('INVALID_ACTION', 'fill requires distinct visible editable text fields in the same form.');
+    }
     for (const [i, field] of fields.entries()) {
+      await verifyField?.(i);
       const left = remaining(deadline, signal);
       const args = [i, field.text, field.clear !== false].map(value => ({ value }));
+      args.push(...requirements.map(objectId=>({objectId})));
       const result = await invoke(call, plan, fillOne, args, left, {
         onSent() {
           // The final document/ref check can still refuse this field.
@@ -382,12 +544,14 @@ export async function fillFields({ call, resolve, fields, signal, deadline, onDi
       });
       if (result.value !== true) throw new ChromeBridgeError('STALE_REF', 'Field changed, lost focus or did not accept the value.');
       results[i].status = 'completed';
+      await onPart?.('field',i+1);
     }
+    onReadback?.();
     const verified = (await invoke(call, plan, verifyFields, [], remaining(deadline, signal))).value;
     for (const [i, result] of results.entries()) if (verified?.[i] !== true) result.status = 'failed';
     if (results.some(result => result.status === 'failed')) throw new ChromeBridgeError('STALE_REF', 'One or more fields changed after input.');
     return { fields: results };
   } catch (error) {
-    throw fillFailure(error, results);
+    throw fillFailure(error, results, refusal);
   }
 }

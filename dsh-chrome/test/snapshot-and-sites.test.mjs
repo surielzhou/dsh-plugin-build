@@ -10,6 +10,24 @@ const nodes = [
   { nodeId: '4', ignored: false, role: { value: 'StaticText' }, name: { value: 'Hello there' }, childIds: [] },
 ];
 
+// Only a typed checkbox property can corroborate a final readback.
+for (const [value, expected] of [[true,true], ['true',true], [false,false], ['false',false], ['mixed',undefined], [null,undefined]]) {
+  const page = compressAxTree([{ nodeId: 'x', backendDOMNodeId: 1, role: { value: 'checkbox' },
+    name: {value: 'untrusted [checked]'}, properties: [{name:'checked', value:{value}}] }]);
+  assert.equal(page.refs.get('e1').checked, expected);
+}
+// Chrome exposes both native and editable dropdowns as combobox. Preserve
+// their AX distinctions without inferring a native tag or an ARIA linkage.
+const choices = compressAxTree([
+  {nodeId:'root',role:{value:'RootWebArea'},childIds:['a','b','c']},
+  {nodeId:'a', role:{value:'combobox'}, properties:[
+    {name:'editable',value:{value:'plaintext'}},{name:'hasPopup',value:{value:'listbox'}}]},
+  {nodeId:'b', role:{value:'combobox'}, properties:[{name:'hasPopup',value:{value:'menu'}}]},
+  {nodeId:'c', role:{value:'combobox'}, properties:[{name:'hasPopup',value:{value:'untrusted'}}]},
+]);
+assert.match(choices.text, /\[editable\] \[popup=listbox\]/);
+assert.match(choices.text, /\[popup=menu\]/);
+assert.doesNotMatch(choices.text, /untrusted/);
 const snap = compressAxTree(nodes, { maxNodes: 4, maxChars: 1000 });
 assert.match(snap.text, /\[e1\] RootWebArea "Example"/);
 assert.match(snap.text, /\[e2\] heading "Welcome"/);
@@ -86,7 +104,40 @@ for (const line of [
 ]) assert.ok(panel.text.includes(line), line);
 assert.doesNotMatch(JSON.stringify(panel), /private/);
 
+// A conditional hint may only use a fresh, visible, enabled trigger, with batch access.
+{
+  const button = field(12, 'button', 'Open', {expanded:false});
+  const hint = (nodes, batch=true, maxChars=12000) => renderPage(prepareAx(nodes, {batch,partial:true}), {maxChars}).text;
+  assert.match(hint([button]), /"ref":"e1".*"openedBy":1/);
+  assert.doesNotMatch(hint([button],false), /openedBy/);
+  assert.doesNotMatch(hint([button],true,100), /openedBy/);
+  assert.doesNotMatch(hint([field(12,'button','Open',{expanded:false,disabled:true})]), /openedBy/);
+  assert.doesNotMatch(hint([button,field(13,'button','Other',{expanded:false})]), /openedBy/);
+}
+
 // #79. The shell itself is selectable, but its 450 links must not bury the form.
+{
+  const buttons = Array.from({length:40},(_,i)=>field(i+2,'button','Edit'));
+  const page = [field(1,'main','Orders',{},[...buttons.map(b=>b.nodeId),42]),...buttons,
+    field(42,'status','',{},[43]),field(43,'generic','',{},[44]),field(44,'StaticText','Saved 123')];
+  const compact = compressAxTree(page,{maxNodes:10,maxChars:500});
+  assert.match(compact.text,/Saved 123/);
+  assert.ok(compact.truncated);
+  const table = [field(1,'table','',{},[2,5]),...['North','South'].flatMap((name,i)=>{
+    const n = 2+i*3;
+    return [field(n,'row','',{},[n+1,n+2]),field(n+1,'rowheader',name),field(n+2,'button','Edit')];
+  })];
+  const rows = compressAxTree(table,{interactiveOnly:true});
+  assert.match(rows.text,/Edit" \[row "North"\]/);
+  assert.match(rows.text,/Edit" \[row "South"\]/);
+  assert.doesNotMatch(compressAxTree(table,{within:2}).text,/South|\[row /);
+  const form = [field(1,'form','Name',{},[2,3]),field(2,'textbox','First',{editable:'plaintext'}),
+    field(3,'textbox','Last',{editable:'plaintext'})];
+  assert.deepEqual(compressAxTree(form).hints,['fill']);
+  form[2].properties.push({name:'readonly',value:{value:true}});
+  assert.deepEqual(compressAxTree(form).hints,[]);
+}
+
 const links = Array.from({ length: 450 }, (_, i) => field(100 + i, 'link', 'Navigation ' + i));
 const tree = [
   field(20, 'RootWebArea', 'Portal', {}, [21, 1]), field(21, 'navigation', 'Workspace', {}, links.map(n => n.nodeId)),
@@ -194,5 +245,84 @@ assert.equal(postActionOriginDecision('https://b.test/page', { allowedOrigins: [
 assert.equal(postActionOriginDecision('https://b.test/page', { allowedOrigins: [], allowAllSites: true }).allowed, true);
 assert.deepEqual(postActionOriginDecision('https://blocked.test/x', { allowedOrigins: ['https://blocked.test'], blockedOrigins: ['https://blocked.test'] }), { allowed: false, origin: 'https://blocked.test', blocked: true });
 assert.equal(postActionOriginDecision('about:blank', { allowedOrigins: [] }).allowed, true);
+
+// A late dialog survives even the frozen cache cap. Its controls remain
+// visible in a diff against a previously truncated view.
+{
+  const old = Array.from({length:4200},(_,i) => field(100+i,'textbox','Old '+i));
+  const root = ids => field(1,'RootWebArea','Wizard',{},[2,...ids]);
+  const before = [root([]),field(2,'form','Archive',{},old.map(n=>n.nodeId)),...old];
+  const previous = compressAxTree(before,{maxChars:500}).previous;
+  assert.equal(previous.complete,false);
+  for (const role of ['region','section','generic']) {
+    const ordinary = [{...root([3,8]), description:{value:'Project docs'}},...before.slice(1),
+      field(3,role,'',{},[4,5,6]),field(4,'heading','Validation finished'),field(5,'textbox','Query'),
+      field(6,'button','Save result'),field(8,'paragraph','',{},[9]),field(9,'StaticText','Repository summary')];
+    const page = compressAxTree(ordinary,{maxChars:500});
+    assert.match(page.text,/^\[e1\] RootWebArea "Wizard — Project docs"/);
+    assert.match(page.text,/Repository summary/);
+    assert.match(page.text,/Validation finished[\s\S]*Query[\s\S]*Save result/);
+    const controls = compressAxTree(ordinary,{interactiveOnly:true,maxChars:500});
+    assert.doesNotMatch(controls.text,/Project docs|Repository summary/);
+    assert.match(controls.text,/Save result/);
+  }
+  const opened = [root([3]),...before.slice(1),field(3,'dialog','Validation',{},[4,5]),
+    field(4,'textbox','Query'),field(5,'button','Apply')];
+  for (const options of [{},{interactiveOnly:true},{diff:true,previous}]) {
+    const result = compressAxTree(opened,{maxChars:500,...options});
+    assert.match(result.text,/dialog "Validation"[\s\S]*textbox "Query"[\s\S]*button "Apply"/);
+    assert.equal(result.refs.get('e1').backendDOMNodeId,3);
+  }
+  const pane = compressAxTree(opened,{within:3});
+  assert.equal(pane.truncated,false);
+  assert.doesNotMatch(pane.text,/Old /);
+  const step = [root([3]),...before.slice(1),field(3,'form','Step two',{},[4,5]),
+    field(4,'textbox','Query',{focused:true}),field(5,'button','Apply')];
+  assert.match(compressAxTree(step,{maxChars:500}).text,/Step two[\s\S]*Query[\s\S]*Apply/);
+}
+
+// Keep a focused search and its controls even when the rest of the shell
+// is collapsed. A narrow snapshot must still respect the requested subtree.
+{
+  const nav = [tree[0],field(21,'navigation','Workspace',{},[22,23,...links.map(n=>n.nodeId)]),
+    field(22,'searchbox','Filter',{focused:true}),field(23,'button','Run'),...links,...controls];
+  const active = compressAxTree(nav,{interactiveOnly:true,maxChars:500});
+  assert.match(active.text,/Workspace[\s\S]*Filter" \[focused\][\s\S]*button "Run"/);
+  assert.doesNotMatch(active.text,/Navigation 0/);
+  assert.doesNotMatch(compressAxTree(nav,{within:1,interactiveOnly:true}).text,/Filter|Run/);
+}
+
+// A persistent menu/listbox cannot outrank the active form. A newly opened
+// modal still takes priority even before the page moves focus into it.
+for (const role of ['menu','listbox']) {
+  const options = links.map((_,i)=>field(100+i,role==='menu'?'menuitem':'option','Choice '+i));
+  const tree = [field(1,'RootWebArea','Page',{},[2,3]),field(2,role,'Choices',{},options.map(n=>n.nodeId)),
+    ...options,field(3,'form','Active',{},[4,5]),field(4,'textbox','Query',{focused:true}),field(5,'button','Go')];
+  for (const interactiveOnly of [false,true]) {
+    const page = compressAxTree(tree,{maxChars:500,interactiveOnly});
+    assert.match(page.text,/Active[\s\S]*Query[\s\S]*Go[\s\S]*Choices/);
+  }
+  tree[0].childIds.push('7');
+  tree.push(field(7,'dialog','Confirm',{modal:true},[8]),field(8,'button','Accept'));
+  assert.match(compressAxTree(tree,{maxChars:500}).text,/Confirm[\s\S]*Accept[\s\S]*Active/);
+}
+
+// The action target and the new focus can be far apart. An incomplete
+// baseline does not tell us which of the new neighbors have changed.
+{
+  const make = moved => [
+    field(1,'RootWebArea','Page',{},[2,3]),field(2,'form','Old',{},[4,...links.map(n=>n.nodeId)]),
+    field(4,'button','Advance',{focused:!moved}),...links,
+    field(3,'form','Next step',{},[6,7,8,9,10]),field(6,'textbox','Name',{focused:moved}),
+    ...['Search','Pick','More','Last'].map((name,i)=>field(i+7,'button',name)),
+  ];
+  const options = {interactiveOnly:true,maxChars:500};
+  const {previous} = compressAxTree(make(false),options);
+  assert.equal(previous.complete,false);
+  const page = compressAxTree(make(true),{...options,diff:true,previous,anchor:4});
+  assert.equal(page.diff,true);
+  assert.match(page.text,/Next step[\s\S]*Name" \[focused\][\s\S]*Search[\s\S]*Pick/);
+  assert.ok([...page.refs.values()].some(r=>r.backendDOMNodeId===4));
+}
 
 console.log('SNAPSHOT_AND_SITES_OK');

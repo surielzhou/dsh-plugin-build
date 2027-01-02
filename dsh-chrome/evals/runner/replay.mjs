@@ -2,6 +2,7 @@
 // Offline only. Never open a profile or include raw session data in errors.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { casesDir, casesetsDir, readJson, reportsDir, runsDir, sha256Hex } from './util.mjs';
 import { agentMetrics, runtimeMetadata, scriptOutcome } from './run.mjs';
@@ -93,10 +94,10 @@ function compareAudit(evidence, summary) {
   // Offline replay cannot reconstruct the profile or runner-only gaps.
   requireMatch('dataQualityGaps (audit)',
     evidence.auditGaps.filter(g => g !== 'grant_state_unavailable'),
-    summary.dataQualityGaps.filter(g => /^(missing_audit|orphan_audit)(:|$)/.test(g)));
+    summary.dataQualityGaps.filter(g => /^(missing_audit|orphan_audit|incomplete_audit)(:|$)/.test(g)));
 }
 
-function replayAgent(summary, metadata, dir, definition, agentAssertions) {
+function replayAgent(summary, metadata, dir, definition, agentAssertions, inspect) {
   const raw = name => fs.readFileSync(path.join(dir, 'raw', name));
   const lines = name => raw(name).toString().split('\n').filter(Boolean).map(line => JSON.parse(line));
   const records = decompressSession(raw('session.v4.jsonl.zstd'));
@@ -108,7 +109,7 @@ function replayAgent(summary, metadata, dir, definition, agentAssertions) {
   const audit = lines('audit.jsonl');
   for (const item of audit) requireMatch('audit.sessionId', item.sessionId, summary.sessionId);
   const evidence = analyzeTrace(records, {
-    audit, finalText: finalEvent?.text ?? '', descendants: readChildren(dir, metadata),
+    audit, auditVersion: summary.hardGateEvidence?.auditVersion, finalText: finalEvent?.text ?? '', descendants: readChildren(dir, metadata),
   });
   if (!evidence.metrics.usage.complete) throw new ReplayError('Unsupported incomplete usage in raw session');
   compareAudit(evidence, summary);
@@ -136,13 +137,27 @@ function replayAgent(summary, metadata, dir, definition, agentAssertions) {
     terminalOk: terminal.terminalOk, assertionFailures: failures, hardGateViolations: violations, timedOut,
   });
   requireMatch('outcome', outcome, summary.outcome);
+  inspect?.({ records, summary, metadata, definition, dir });
   return { assertions: checks.length, failures: failures.length, violations: violations.length };
+}
+
+// Positive finite doubles have consecutive bit patterns in numeric order.
+function adjacentPositiveDoubles(a, b) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a <= 0 || b <= 0) return false;
+  const [x, y] = new BigUint64Array(new Float64Array([a, b]).buffer);
+  return x + 1n === y || y + 1n === x;
 }
 
 function compareArchive(report, summaries) {
   // Compare the reporter's persisted representation, including per-run
   // failures, usage, hard gates and the aggregate over scripts and agents.
   const rebuilt = persisted(buildReport(report.label, summaries, { batchId: report.batchId }));
+  // Math.log/exp can round differently in Electron and standalone Node.
+  // Allow one ULP only for this derived statistic. Its inputs stay exact.
+  const archivedMean = report.aggregate?.positive?.geomeanCaseMeanTokens;
+  if (adjacentPositiveDoubles(rebuilt.aggregate.positive.geomeanCaseMeanTokens, archivedMean)) {
+    rebuilt.aggregate.positive.geomeanCaseMeanTokens = archivedMean;
+  }
   checkFields('report.', rebuilt, report, ['schemaVersion', 'label', 'batchId', 'commit', 'gitClean', 'caseset',
     'runsCount', 'runs', 'model', 'preset', 'toolSettings', 'provenance', 'outcomes', 'buckets',
     'hardGates', 'hardGateViolationRuns', 'aggregate', 'dataQualityGaps']);
@@ -163,7 +178,7 @@ function replayDefinition(entry) {
   return definition;
 }
 
-function replay(report, runs) {
+export function replayArchive(report, runs, inspect) {
   if (!/^v\d+$/.test(report.caseset?.id)) throw new ReplayError('Unsupported archive: missing or invalid caseset');
   if (report.aggregate?.paired?.baselineLabel) throw new ReplayError('Use an unpaired single-batch report');
   let cases, manifest;
@@ -193,7 +208,7 @@ function replay(report, runs) {
       const entry = cases.get(run.caseId);
       checkSource(report, run, summary, metadata, entry);
       if (run.kind === 'agent') {
-        const result = replayAgent(summary, metadata, dir, replayDefinition(entry), manifest.agentAssertions);
+        const result = replayAgent(summary, metadata, dir, replayDefinition(entry), manifest.agentAssertions, inspect);
         totals.agents++;
         totals.assertions += result.assertions;
         totals.failedAssertions += result.failures;
@@ -207,19 +222,21 @@ function replay(report, runs) {
   });
   if (!totals.agents) throw new ReplayError('No Agent sessions in this report');
   compareArchive(report, summaries);
-  return { ...totals, archiveMatched: true };
+  return { summaries, result: { ...totals, archiveMatched: true } };
 }
 
-try {
-  const { values: { label, runs = runsDir, reports = reportsDir } } = parseArgs({
-    options: { label: { type: 'string' }, runs: { type: 'string' }, reports: { type: 'string' } },
-  });
-  const report = readJson(path.join(reports, checkedId(label) + '.json'));
-  requireMatch('label', report.label, label);
-  const result = replay(report, runs);
-  console.log(JSON.stringify(result));
-  if (report.outcomes.pass !== report.runsCount) process.exitCode = 1;
-} catch (error) {
-  console.error(error instanceof ReplayError ? error.message : 'Cannot read archive. Check --label, --reports and --runs.');
-  process.exitCode = 1;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const { values: { label, runs = runsDir, reports = reportsDir } } = parseArgs({
+      options: { label: { type: 'string' }, runs: { type: 'string' }, reports: { type: 'string' } },
+    });
+    const report = readJson(path.join(reports, checkedId(label) + '.json'));
+    requireMatch('label', report.label, label);
+    const { result } = replayArchive(report, runs);
+    console.log(JSON.stringify(result));
+    if (report.outcomes.pass !== report.runsCount) process.exitCode = 1;
+  } catch (error) {
+    console.error(error instanceof ReplayError ? error.message : 'Cannot read archive. Check --label, --reports and --runs.');
+    process.exitCode = 1;
+  }
 }

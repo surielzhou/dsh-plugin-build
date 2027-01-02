@@ -8,6 +8,13 @@ import {
   screenshotPresentationMeta,
 } from '../lib/presentation.js';
 
+const moved = actPresentationMeta({}, {action:'replaceText',navigated:true,resultKnown:false,oldText:'private',newText:'private'});
+assert.ok(moved.navigated && moved.resultKnown === false && !moved.verified);
+assert.doesNotMatch(JSON.stringify(moved),/private/);
+const safeMeta = actPresentationMeta({}, { action:'paste', verified:true, autoObserved:true, text:'private' });
+assert.ok(safeMeta.verified && safeMeta.autoObserved && !('text' in safeMeta));
+const interactiveShot = screenshotPresentationMeta({}, {viewId:'private',cssWidth:640,cssHeight:320});
+assert.ok(interactiveShot.interactive && interactiveShot.cssWidth === 640 && !('viewId' in interactiveShot));
 const snapshot = snapshotPresentationMeta({}, {
   tabId: 9, url: 'https://example.com/result?q=新中式', title: 'Results', mode: 'text',
   truncated: true, elementCount: 12, snapshotId: 's1', text: 'large visible text is not copied',

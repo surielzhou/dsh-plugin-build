@@ -27,6 +27,15 @@
 
 ## Decisions so far
 
+- 2026-12-31 [10 · 局部编辑与任务选择](issues/10-batch-execution.md) 处理 #117–#125。采用 `replaceText` 与批内选区核对，独立测动态目标。清单 v32、baseline-v33、form-v8 与旧版分开回放。
+- 2026-12-31 [10 · 等待与定位](issues/10-batch-execution.md) 保持 v31 和 form-v7，`2a8f071` 为 baseline-v32。优化另测 candidate-v32，脚本必须在两边使用相同输入、观察与安全断言。
+- 2026-12-31 [10 · 通用交互](issues/10-batch-execution.md) 采用可核实的选区、按角色和名称定位后续步骤。坐标仅限单步。新增跨组件隔离对照和独立的 `interaction` 任务，业务结果由页面核验。
+
+- 2026-12-30 [10 · 同页计划](issues/10-batch-execution.md)在当前候选默认开启 `chrome_act` 的 `batch`。保留双勾选 `targets`，新增 1–12 步的 `steps`，要求已有持续站点授权。设 `experimentalBatch: false` 关闭两种入口。隔离 Chrome 的 `node test/form-e2e.mjs --plan` 已过，真实模型收益待验。
+- 2026-12-30 [10 · 双勾选](issues/10-batch-execution.md)在 [form-v3](../../evals/experiments/form-v3/README.md) 全量仅两次采用。触发耗时反转的一轮含三次动作后观察超时。当时保留全部样本，限制局部观察等待，继续关闭默认入口。
+
+- 2026-12-30 [10 · 双勾选复核](issues/10-batch-execution.md)在 [form-v2](../../evals/experiments/form-v2/README.md)采用 3/3，决策 3、4、3 轮。保留两轮门槛和独立页面校验，继续隔离验证。
+- 2026-12-30 [10 · 双勾选试验](issues/10-batch-execution.md)在[首次真实对照](../../evals/experiments/form-v1/README.md)仅 1/3 采用，两轮门槛未过。维持默认关闭，不进入混合字段阶段。
 - [09 · 长表单动作](issues/09-form-e2e-optimization.md) 可显式等待和观察。限定同一表单内的普通字段，排除批量动作与提交。默认不增加读取。
 
 - [范围、目标口径与目录命名](issues/01-scope-and-boundaries.md)：只到可开工规格；baseline 先行；fixture + 少量真实站点；trace+audit 离线口径；案例目录 `dsh-chrome/evals/`；2026-12-26 review #7 后改用干净分支 `feat/dsh-chrome-evaluation-2`。
@@ -40,6 +49,7 @@
 
 ## Not yet specified
 
+- [10 · 一轮可以设置哪些同页控件](issues/10-batch-execution.md)（open）。等待当前候选的 v32、form-v8 复测与 Gemini 评审。
 - 是否调整观察默认值，取决于同一设置下的成对正式评测。
 
 - baseline 出来之后：第一优化杠杆与优先级（snapshot/tool result 压缩、减少冗余 snapshot、tool call 合并/缓存、context pruning 等）。

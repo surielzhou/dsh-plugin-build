@@ -29,8 +29,8 @@
     <button id="schedule" type="button"><span>Schedule</span></button>
   </section>
   <section aria-label="Timing" hidden>
-    <label>Start date <input type="text" id="date" placeholder="YYYY-MM-DD"></label>
-    <output id="confirmed"></output>
+    <label>Start date (press Enter to confirm) <input type="text" id="date" placeholder="YYYY-MM-DD"></label>
+    <label>Confirmed date <output id="confirmed"></output></label>
     <button id="toggle" type="button">Toggle cover</button>
     <div class="stack">
       <button id="covered" type="button"><span>Covered target</span></button>
@@ -38,7 +38,7 @@
     </div>
     <label>Delivery <input id="delivery" role="combobox" aria-controls="options" aria-expanded="false"></label>
     <label>Region <select id="region"><option>North</option><option>South</option></select></label>
-    <button id="address" type="button">Address</button>
+    <button id="address" type="button" disabled>Address</button>
   </section>
   <section aria-label="Address details" hidden>
     <form id="sender" aria-label="Sender"></form>
@@ -132,16 +132,25 @@
       else input.value = '';
     }
     byId('region').selectedIndex = 0;
-    byId('confirmed').value = byId('result').value = '';
+    setConfirmation('');
+    byId('result').value = '';
     byId('mixed').indeterminate = true;
     byId('cover').hidden = true;
     byId('covered').onmouseenter = null;
     options.replaceChildren();
   }
   byId('reset').onclick = reset;
-  ['schedule', 'address', 'review'].forEach((id, i) => { byId(id).onclick = () => show(i + 1); });
+  const dateConfirmed = () => byId('confirmed').value !== '' && byId('confirmed').value === byId('date').value;
+  function setConfirmation(value) {
+    byId('confirmed').value = value;
+    byId('address').disabled = !dateConfirmed();
+  }
+  byId('schedule').onclick = () => show(1);
+  byId('address').onclick = () => { if (dateConfirmed()) show(2); };
+  byId('review').onclick = () => show(3);
+  byId('date').oninput = () => setConfirmation('');
   byId('date').onkeydown = event => {
-    if (event.key === 'Enter') byId('confirmed').value = event.target.value;
+    if (event.key === 'Enter' && !event.isComposing) setConfirmation(event.target.value);
   };
   byId('toggle').onclick = () => { byId('cover').hidden = !byId('cover').hidden; };
   delivery.onclick = () => {
@@ -166,6 +175,10 @@
     }, 500);
   };
   byId('save').onclick = () => {
+    if (!dateConfirmed()) {
+      byId('result').value = 'Confirm the start date before saving.';
+      return;
+    }
     saves.push({ ...fields(), a: byId('a').checked, b: byId('b').checked, date: byId('confirmed').value,
       delivery: delivery.value, region: byId('region').value });
     byId('result').value = 'Saved locally';

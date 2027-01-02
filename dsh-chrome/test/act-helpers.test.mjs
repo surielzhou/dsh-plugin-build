@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { actionInvalidatesRefs, keyDescriptor, normalizeModifiers, modifierMask, runChromeAct } from '../lib/act.js';
+import { findOption } from '../lib/form-actions.js';
 
 assert.deepEqual(normalizeModifiers(['Alt', 'ctrl', 'Meta', 'Shift']), ['Alt', 'Control', 'Meta', 'Shift']);
 assert.equal(modifierMask(['Alt', 'Control', 'Meta', 'Shift']), 15);
@@ -16,7 +17,7 @@ assert.equal(keyDescriptor('a', ['Control']).modifiers, undefined);
 assert.equal(keyDescriptor('a', ['Control']).mask, 2);
 assert.throws(() => keyDescriptor('NotAKey', []));
 
-for (const action of ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key']) {
+for (const action of ['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'key', 'focus', 'setValue', 'selectText', 'paste']) {
   assert.equal(actionInvalidatesRefs(action), true, action);
 }
 
@@ -71,6 +72,16 @@ for (const action of ['scroll', 'wait']) {
 }
 
 for (const action of ['choose', 'fill']) assert.equal(actionInvalidatesRefs(action), true);
+// #96: malformed fill arguments fail before attaching. No field text, labels
+// or page exceptions belong in a recovery suggestion.
+for (const fields of [undefined, [{ ref: 'e1', text: 'private-value' }]]) {
+  await assert.rejects(runChromeAct({ action: 'fill', args: { ref: 'e1', text: 'private-value', fields } }), error => {
+    assert.equal(error.code, 'INVALID_ARGS');
+    assert.match(error.message, /No write sent.*type.*fields\[\]\.ref.*no top-level ref/);
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
+}
 for (const args of [
   { action: 'choose', option: ' ' },
   { action: 'fill', fields: [] },
@@ -81,6 +92,11 @@ for (const args of [
   { action: 'wait', waitFor: { quiet: 10 } },
   { action: 'key', waitFor: { text: 'appeared', quiet: 20 } },
   { action: 'type', waitFor: { selector: '#ok', timeoutMs: -1 } },
+  { action: 'setValue', ref: 'e1' },
+  { action: 'selectText', ref: 'e1', text: '', prefix: 'secret' },
+  { action: 'selectText', ref: 'e1', text: 'example', selectionType: 'everything' },
+  { action: 'paste', ref: 'e1', text: 'replacement', clear: true },
+  { action: 'focus', ref: 'e1', text: 'replacement' },
 ]) {
   await assert.rejects(runChromeAct({ action: args.action, args }), { code: 'INVALID_ARGS' });
 }
@@ -115,11 +131,22 @@ function formPage() {
       if (selector.includes('[role=combobox]') && this.attrs.role === 'combobox') return this;
       return null;
     }
-    getClientRects() { return this.hidden ? [] : [{}]; }
+    getClientRects() { return this.hidden ? [] : [this.getBoundingClientRect()]; }
     getBoundingClientRect() { return { left: 0, top: 0, width: 10, height: 10 }; }
+    checkVisibility() { return !this.hidden; }
+    contains(other) { return this === other; }
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
     focus() { document.activeElement = this; }
     dispatchEvent(event) { events.push(this.name + '.' + event.type); this.handler?.(event.type); }
     scrollIntoView() { document.point = this; }
+  }
+  class Select extends Input {
+    constructor() {
+      super('color');
+      this.localName = 'select';
+      this.options = ['Red', 'Blue'].map((textContent, i) => ({ value: String(i), textContent, selected: !i }));
+    }
+    get selectedOptions() { return this.options.filter(option => option.selected); }
   }
   const inputs = [new Input('a'), new Input('b')];
   inputs.forEach((input, i) => {
@@ -127,11 +154,12 @@ function formPage() {
     objects.set(String(i + 1), input);
   });
   document.elementFromPoint = () => document.overlay || document.point;
+  document.querySelector = () => null;
   document.createDocumentFragment = () => ({
     querySelector(selector) { if (selector === '[') throw new SyntaxError(); },
   });
   document.querySelectorAll = selector => selector === '#a' ? [inputs[0]] : [];
-  const context = { document, window, location: { href: frame.url }, Event, HTMLInputElement: Input,
+  const context = { document, window, innerHeight: 720, innerWidth: 1024, location: { href: frame.url }, Event, Element: Input, HTMLInputElement: Input, HTMLSelectElement: Select,
     getComputedStyle: () => ({ visibility: 'visible' }), setTimeout, clearTimeout,
     MutationObserver: class {
       constructor(callback) { this.callback = callback; }
@@ -175,7 +203,9 @@ function formPage() {
       return { result: { result: { value } } };
     }
     if (command === 'Input.insertText') {
-      document.activeElement.value += params.text;
+      const field = document.activeElement;
+      field.value = field.value.slice(0, field.selectionStart) + params.text + field.value.slice(field.selectionEnd);
+      field.dispatchEvent(new Event('input'));
       document.onInsert?.();
       return {};
     }
@@ -190,7 +220,105 @@ function formPage() {
     request, args, action: args.action, refs, tabId: 1,
     timeouts: { toolDefaultMs: 2000, attachMs: 2000, navigationMs: 2000 }, ...options,
   });
-  return { act, events, document, inputs, objects, frame, Input, released, request };
+  return { act, events, document, inputs, objects, frame, Input, Select, released, request, context };
+}
+
+{
+  const { act, inputs: [first, other], events, document } = formPage();
+  first.value = 'aa aaa';
+  const ref = 'e1';
+  const select = { action: 'selectText', ref, text: 'aa' };
+  await assert.rejects(act(select), { code: 'INVALID_ACTION' });
+  assert.equal(document.activeElement, undefined);
+  assert.equal((await act({ action: 'focus', ref })).focused, true);
+  assert.equal((await act({ ...select, prefix: ' ' })).selectionLength, 2);
+  assert.deepEqual([first.selectionStart, first.selectionEnd], [3,5]);
+  other.focus();
+  await assert.rejects(act({ action: 'paste', ref, text: 'private' }), { code: 'INVALID_ACTION' });
+  assert.equal(first.value, 'aa aaa');
+  assert.equal(other.value, '');
+  const replace = { action: 'setValue', ref, text: 'private', waitFor: { selector: '#a' } };
+  const result = await act(replace);
+  assert.equal(result.verified, true);
+  assert.doesNotMatch(JSON.stringify(result), /private|aa aaa/);
+  first.handler = () => { first.value = 'restored'; };
+  await assert.rejects(act(replace), { code: 'ACTION_FAILED' });
+  assert.deepEqual(events, ['a.input','a.input']);
+}
+
+// #96: rejected writes should identify the narrowest supported recovery.
+{
+  const { act, inputs: [field], events, document } = formPage();
+  field.form = null;
+  field.value = 'old';
+  let dispatched = 0;
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e1', text: 'private-value' }] },
+    { onDispatch: () => dispatched++ }), error => {
+    assert.equal(error.code, 'INVALID_ACTION');
+    assert.deepEqual(error.fields, [{ ref: 'e1', status: 'unattempted' }]);
+    assert.match(error.message, /No write sent.*one shared form.*type.*chrome_snapshot/);
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
+  assert.equal(dispatched, 0);
+  assert.equal(document.activeElement, undefined);
+  assert.equal(field.value, 'old');
+  assert.deepEqual(events, []);
+  await act({ action: 'type', ref: 'e1', text: 'updated', clear: true, waitFor: { selector: '#a' } });
+  assert.equal(field.value, 'updated');
+  assert.deepEqual(events, ['a.input']); // One replacement, no transient empty value.
+}
+{
+  const { act, inputs: [field], events } = formPage();
+  field.readOnly = true;
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e1', text: 'private-value' }] }), error => {
+    assert.match(error.message, /No write sent.*editable plain text fields/);
+    assert.doesNotMatch(error.message, /private-value|use type/);
+    return true;
+  });
+  assert.deepEqual(events, []);
+}
+{
+  const { act, objects, events, Select } = formPage();
+  await assert.rejects(act({ action: 'select', ref: 'e1', values: ['private-value'] }), {
+    code: 'ACTION_FAILED', message: /No write sent.*native select.*chrome_snapshot/,
+  });
+  await assert.rejects(act({ action: 'fill', fields: [{ ref: 'e99', text: 'private-value' }] }), error => {
+    assert.equal(error.code, 'STALE_REF');
+    assert.deepEqual(error.fields, [{ ref: 'e99', status: 'unattempted' }]);
+    assert.match(error.message, /No write sent.*chrome_snapshot/);
+    assert.doesNotMatch(error.message, /private-value|Do not replay/);
+    return true;
+  });
+  const control = new Select();
+  objects.set('1', control);
+  await assert.rejects(act({ action: 'choose', ref: 'e1', option: 'Blue' }), {
+    code: 'INVALID_ACTION', message: /No press sent.*chrome_snapshot.*select with values/,
+  });
+  await assert.rejects(act({ action: 'select', ref: 'e1', values: ['private-value'] }), error => {
+    assert.equal(error.code, 'ACTION_FAILED');
+    assert.match(error.message, /No write sent.*Option not found.*chrome_snapshot/);
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
+  assert.deepEqual(events, []);
+  assert.equal(control.selectedOptions[0].textContent, 'Red');
+  const selected = await act({ action: 'select', ref: 'e1', values: ['Blue'] });
+  assert.equal(selected.selected[0], '1');
+  assert.deepEqual(events, ['color.input', 'color.change']);
+}
+{
+  const { act, request, events } = formPage();
+  const pageError = (method, params, options) => params.method === 'Runtime.callFunctionOn'
+    ? { result: { exceptionDetails: { exception: { description: 'private-page-exception' } } } }
+    : request(method, params, options);
+  await assert.rejects(act({ action: 'type', ref: 'e1', text: 'private-text', pressEnter: true },
+    { request: pageError }), error => {
+    assert.equal(error.code, 'ACTION_FAILED');
+    assert.doesNotMatch(error.message, /private-/);
+    return true;
+  });
+  assert.deepEqual(events, []);
 }
 
 // #85: native date/time widgets do not accept ordinary text insertion.
@@ -376,7 +504,7 @@ for (const [args, down, up] of [
     const { act, request } = formPage();
     const controller = new AbortController();
     const sent = [];
-    let releases = 0;
+    let releases = 0, releasePoint;
     const press = async (method, payload, options) => {
       if (payload.params?.type !== down) return request(method, payload, options);
       if (phase !== 'before') {
@@ -389,6 +517,7 @@ for (const [args, down, up] of [
     };
     const releaseInput = async (_, payload, options) => {
       releases++;
+      releasePoint = [payload.params.x, payload.params.y];
       assert.equal(options.signal, undefined);
       assert.ok(options.timeoutMs <= 1000);
       if (phase === 'lost') throw Object.assign(Error('Lost'), { code: 'CONNECTION_LOST' });
@@ -396,6 +525,7 @@ for (const [args, down, up] of [
     };
     await assert.rejects(act(args, { request: press, releaseInput, signal: controller.signal }), { code: 'CANCELLED' });
     assert.equal(releases, phase === 'before' ? 0 : 1);
+    if (releases && down === 'mousePressed') assert.deepEqual(releasePoint, [-1,-1]);
     assert.deepEqual(sent, phase === 'before' ? [] : phase === 'lost' ? [down] : [down, up]);
   }
 }
@@ -433,6 +563,42 @@ for (const mode of ['ambiguous', 'normal', 'collapsed', 'recycled', 'submit']) {
     if (mode === 'normal') assert.equal(box.value, option.innerText);
   }
   assert.equal(objects.size, 2);
+}
+
+// Search text alone cannot distinguish a suggestion from a committed choice.
+// Exercise the in-page verifier directly to avoid a separate timeout per case.
+for (const mode of ['search', 'autocomplete', 'nested', 'replacement-search', 'selected']) {
+  const { document, inputs: [box, option], Input, context } = formPage();
+  box.attrs = { role: 'combobox', 'aria-controls': 'list', 'aria-expanded': 'true' };
+  const wrapped = mode === 'nested' || mode === 'replacement-search';
+  const editor = wrapped ? new Input('editor') : box;
+  if (wrapped) {
+    box.localName = 'div';
+    box.querySelectorAll = () => [editor];
+  } else if (mode === 'autocomplete') box.attrs['aria-autocomplete'] = 'list';
+  else box.type = 'search';
+  option.attrs = { role: 'option', 'aria-selected': 'false' };
+  option.localName = 'div';
+  option.innerText = 'Blue';
+  option.list = {
+    getAttribute: key => key === 'role' ? 'listbox' : null,
+    querySelectorAll: () => [option],
+  };
+  document.getElementById = () => option.isConnected ? option.list : null;
+  const inspect = runInNewContext('(' + findOption + ')', context).bind(box);
+  const before = inspect('check', 'Blue', 'combobox', option);
+  if (mode === 'replacement-search') {
+    editor.isConnected = false;
+    const replacement = new Input('next');
+    replacement.type = 'search';
+    replacement.value = 'Blue';
+    box.querySelectorAll = () => [replacement];
+  } else editor.value = 'Blue';
+  box.attrs['aria-expanded'] = 'false';
+  option.isConnected = mode === 'selected';
+  if (option.isConnected) option.attrs['aria-selected'] = 'true';
+  assert.equal(inspect('verify', 'Blue', 'combobox', option, before === 'match' ? false : before),
+    mode === 'selected', mode);
 }
 
 // #85 / #91: the 5s search budget and post-action wait are independent.
@@ -477,7 +643,9 @@ for (const [mode, waitFor] of [
       return request(method, payload, options);
     },
   });
-  if (mode === 'unconfirmed' || mode === 'delayed-timeout') {
+  if (mode === 'unconfirmed') {
+    await assert.rejects(choice, { code: 'TIMEOUT', message: /Option pressed.*not confirmed/, retryable: false });
+  } else if (mode === 'delayed-timeout') {
     await assert.rejects(choice, { code: 'TIMEOUT' });
   } else {
     const result = await choice;
@@ -506,6 +674,10 @@ for (const mode of ['normal', 'different-form', 'replaced']) {
     const expected = mode === 'replaced' ? ['completed', 'failed'] : ['unattempted', 'unattempted'];
     await assert.rejects(pending, error => {
       assert.deepEqual(error.fields.map(item => item.status), expected);
+      if (mode === 'replaced') {
+        assert.doesNotMatch(error.message, /No write sent|use type/);
+        assert.match(error.message, /Do not replay/);
+      } else assert.match(error.message, /No write sent.*one shared form/);
       return true;
     });
     if (mode === 'different-form') assert.deepEqual(events, []);
@@ -550,10 +722,15 @@ for (const mode of ['normal', 'moves-focus', 'submit', 'combobox']) {
   const pending = act({ action: 'type', ref: 'e1', text: 'date', pressEnter: true, waitFor: { selector: '#a' } });
   if (mode === 'normal') {
     assert.equal((await pending).pressedEnter, true);
-    assert.deepEqual(events, ['keyDown', 'keyUp']);
+    assert.deepEqual(events, ['a.input', 'keyDown', 'keyUp']);
   } else {
-    await assert.rejects(pending, { code: 'INVALID_ACTION' });
-    assert.deepEqual(events, []);
+    const changed = mode === 'moves-focus';
+    await assert.rejects(pending, {
+      code: 'INVALID_ACTION',
+      message: changed ? /Text may have changed.*Enter was not sent.*Read back/ : /No write sent.*standalone.*omit pressEnter/,
+    });
+    assert.equal(a.value, changed ? 'date' : '');
+    assert.deepEqual(events, changed ? ['a.input'] : []);
   }
 }
 

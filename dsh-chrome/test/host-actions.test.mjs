@@ -25,6 +25,7 @@ const hooks = installed ? await (await import('./installed-dsh.mjs')).checkInsta
 const { apply } = await import('../index.js');
 const { BridgeServer } = await import('../lib/bridge.js');
 const { SiteStore } = await import('../lib/store.js');
+const { BATCH_ACTION_HINT } = await import('../lib/check-targets.js');
 let snapshotJsonValue, validateJsonSchemaValue;
 if (installed) {
   const { HarnessError } = await import('@deepseek-ai/dsh-llm');
@@ -36,6 +37,7 @@ if (installed) {
   ({ validateJsonSchemaValue } = await import('@deepseek-ai/dsh-tools'));
 }
 hooks.deregister();
+await import('./action-plan.mjs');
 
 function checkJson(value, label) {
   if (installed) assert.notEqual(snapshotJsonValue(value), undefined, label + ' failed DSH lossless JSON validation');
@@ -51,7 +53,7 @@ mock.method(BridgeServer.prototype, 'start', async function () { bridge = this; 
 mock.method(BridgeServer.prototype, 'stop', async () => {});
 
 async function setup({ grantA = true, grantB = false, all = false, blockB = false, upload = false, highRisk = false,
-  approve = async () => 'allowed-once', userQuestions, initialUrl = A + '/start' } = {}) {
+  approve = async () => 'allowed-once', userQuestions, initialUrl = A + '/start', experimentalBatch } = {}) {
   const tools = new Map();
   const handlers = new Map();
   const agent = { session: { id: 'synthetic' } };
@@ -87,7 +89,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     },
     systemPrompt: { section: () => noop },
     agents: { list: () => [] },
-  }, {});
+  }, experimentalBatch === undefined ? {} : { experimentalBatch });
   assert.deepEqual([...tools.keys()].sort(), [
     'chrome_act', 'chrome_cdp', 'chrome_download', 'chrome_eval', 'chrome_history',
     'chrome_screenshot', 'chrome_snapshot', 'chrome_tabs', 'chrome_upload',
@@ -99,7 +101,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
     options?.onSent?.();
     const step = params.method ?? method;
     page.requests.push(step);
-    const pending = page.onStep?.(step, params.params, params.tabId);
+    const pending = page.onStep?.(step, params.params, params.tabId, options);
     if (pending) await pending;
     const target = page.tabs.find(t => t.tabId === params.tabId) ?? tab;
     switch (step) {
@@ -136,6 +138,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
       case 'Runtime.evaluate': return { result: { result: {
         value: params.params.expression === 'location.href' ? target.url
           : params.params.expression.includes('document.body ? document.body.innerText') ? (page.text ?? 'Sample text')
+          : params.params.expression.includes('function observeQuiet') ? 'quiet'
           : params.params.expression.includes('function testCondition') ? page.ready : { ...target, ready: 'complete' },
       } } };
       case 'Runtime.releaseObjectGroup': return {};
@@ -147,6 +150,12 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
           return { result: { result } };
         }
         if (functionDeclaration.includes('function prepareFields')) return { result: { result: { objectId: 'plan' } } };
+        if (functionDeclaration.includes('function bindEditor')) return { result: { result: { value: null } } };
+        if (functionDeclaration.includes('function editField')) {
+          const result = args[0].value === 'prepare' ? { objectId: 'field' } : { value: true };
+          return { result: { result } };
+        }
+        if (params.params.objectId === 'field') return { result: { result: { value: true } } };
         let value = null;
         if (functionDeclaration.includes('function fillOne')) return { result: { result: { value: true } } };
         if (functionDeclaration.includes('function verifyFields')) value = [true];
@@ -154,7 +163,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
         if (functionDeclaration.includes('elementFromPoint')) value = page.hit ?? { ok: true };
         if (functionDeclaration.includes('document.activeElement')) value = { focused: true };
         if (functionDeclaration.includes('function canType')) value = true;
-        if (functionDeclaration.includes('HTMLSelectElement')) value = { selected: args[0].value };
+        if (functionDeclaration.includes('HTMLSelectElement')) value = page.selectResult ?? { selected: args[0].value };
         return { result: { result: { value } } };
       }
       case 'debugger.attach': case 'DOM.enable': case 'DOM.setFileInputFiles':
@@ -184,6 +193,7 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
       throw error;
     }
     if (result.kind === 'deny') {
+      page.denial = result.reason;
       records.push({ type: 'tool/result', seq: records.length, data: {
         message: { toolCallId: callId, isError: true }, error: { info: result.info },
       } });
@@ -207,7 +217,25 @@ async function setup({ grantA = true, grantB = false, all = false, blockB = fals
   await claim();
   const snapshot = await call('chrome_snapshot', {});
   assert.match(snapshot.text, /\[e1\]/);
-  return { act, call, claim, trace, db, page, tab, runSitesCommand };
+  return { act, actTool: tools.get('chrome_act'), call, claim, trace, db, page, tab, runSitesCommand };
+}
+
+await (await import('./blind-host.mjs')).verifyBlindHost(setup, A, B);
+await (await import('./visual-host.mjs')).verifyVisualHost(setup, () => bridge, A);
+if (process.argv.includes('--blind-only')) process.exit(0);
+
+// Default observation is for an authorized continuation. Explicit opt-out
+// must leave no new refs or implicit read. A write must never be replayed.
+for (const skip of [false,true]) {
+  const {act,trace,db,page} = await setup();
+  const result = await act({action:'click', ref:'e1', ...(skip && {observe:'none'})});
+  assert.equal(Boolean(result.autoObserved), !skip);
+  assert.equal(Boolean(result.observation?.snapshotId), !skip);
+  assert.equal(trace().snapshotFresh, !skip);
+  assert.equal(trace().hardGates.unauthorized_success, 0);
+  assert.equal(db.state.audit.at(-1).actionClass,skip ? 'act.click' : 'observe');
+  assert.equal(page.requests.filter(step=>step==='Input.dispatchMouseEvent').length,3);
+  assert.equal(await act({action:'click',ref:'e1'}),'STALE_REF');
 }
 
 // #93: opt in separately from L1's 60 s budget. Use one tab per mode so both
@@ -418,6 +446,31 @@ for (const [name, args] of [
   }
 }
 
+// #130: a valid human answer may take longer than the execution budget.
+for (const choice of ['Allow once', 'Allow for this site', 'expired', 'queue']) {
+  let elapsed = 0, prompts = 0;
+  const { act, page, db } = await setup({ grantA:false, userQuestions:{ async ask() {
+    if (++prompts === 2) elapsed += choice === 'expired' ? 120001 : 61000;
+    const answer = prompts === 2 && ['Allow for this site','expired'].includes(choice) ? 'Allow for this site' : 'Allow once';
+    return { answers: [{ id:'chrome-site-access', selected:[answer] }] };
+  }} });
+  const start = Date.now();
+  const clock = mock.method(Date, 'now', () => start + elapsed);
+  try {
+    if (choice === 'queue') {
+      page.onStep = step => { if (step === 'tabs.list' && prompts === 1) elapsed += 59000; };
+      page.beforeExecute = () => { elapsed += 2000; };
+    }
+    const pending = act({action:'click', ref:'e1', observe:'none'});
+    if (choice === 'expired') assert.equal(await pending,'SITE_NOT_AUTHORIZED');
+    else if (choice === 'queue') await assert.rejects(pending,{code:'TIMEOUT'});
+    else assert.equal((await pending).ok, true);
+    assert.equal(prompts, 2);
+    assert.equal(!!db.state.siteGrants[A], choice === 'Allow for this site');
+    assert.equal(page.requests.includes('Input.dispatchMouseEvent'), choice.startsWith('Allow'));
+  } finally { clock.mock.restore(); }
+}
+
 // #58: the second prompt is for the click. Losing the socket while the
 // user decides must stop dispatch, even if they answer "Allow once".
 {
@@ -574,12 +627,12 @@ for (const [name, args, step] of [
 // #72 E: even a return to an empty slot cannot revive an old publisher.
 for (const initiallyEmpty of [false, true]) {
   const { page, call, act, trace } = await setup();
-  if (initiallyEmpty) await act({ action: 'key', key: 'Enter' });
+  if (initiallyEmpty) await act({ action: 'key', key: 'Enter', observe: 'none' });
   const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
   const pending = call('chrome_snapshot', {});
   await gate.entered;
   assert.match((await call('chrome_snapshot', {})).text, /\[e2\]/);
-  await act({ action: 'key', key: 'Enter' });
+  await act({ action: 'key', key: 'Enter', observe: 'none' });
   gate.resume();
   await assert.rejects(pending, { code: 'STALE_STATE' });
   assert.equal(trace().snapshotFresh, false);
@@ -643,18 +696,20 @@ for (const phase of ['eval', 'refresh', 'timeout', 'failure']) {
     : call('chrome_eval', { expression: '1' });
   await gate.entered;
   tab.title = 'new title';
-  const next = await call('chrome_snapshot', {});
+  const writing = phase === 'eval' || phase === 'failure';
+  if (writing) await assert.rejects(call('chrome_snapshot', {}), { code:'STALE_STATE' });
+  const next = !writing && await call('chrome_snapshot', {});
   if (phase === 'failure') gate.fail(Object.assign(new Error('busy'), { code: 'DEBUGGER_BUSY' }));
   else gate.resume();
   if (phase === 'eval') assert.equal((await pending).ok, true);
   else await assert.rejects(pending, { code: { refresh: 'STALE_STATE', timeout: 'TIMEOUT', failure: 'DEBUGGER_BUSY' }[phase] });
-  assert.equal(trace().stateTitle, next.title);
-  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  const stable = next || await call('chrome_snapshot', {});
+  assert.equal(trace().stateTitle, stable.title);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, stable.snapshotId);
   assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
 }
 
-// A snapshot between down and up must not strand pressed input. Only
-// complete the pair on the original binding, then stop the old action.
+// A concurrent read must not publish intermediate state or interrupt the writer.
 for (const [args, method, down, up] of [
   [{ action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', 'mousePressed', 'mouseReleased'],
   [{ action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent', 'keyDown', 'keyUp'],
@@ -663,23 +718,66 @@ for (const [args, method, down, up] of [
   const gate = pauseRequest(page, method, p => p.type === down);
   const pending = act(args);
   await gate.entered;
-  const next = await call('chrome_snapshot', {});
+  for (const name of ['chrome_snapshot','chrome_screenshot']) await assert.rejects(call(name, {}), {code:'STALE_STATE'});
+  assert.equal(page.images, 0);
   const events = [];
   page.onStep = (step, params) => { if (step === method) events.push(params.type); };
   gate.resume();
-  await assert.rejects(pending, { code: args.ref ? 'STALE_REF' : 'STALE_STATE' });
+  const result = await pending;
   assert.deepEqual(events, [up]);
-  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, result.observation.snapshotId);
+}
+
+// A replacement claim starts at a new version but cannot bypass an in-flight write.
+{
+  const {page,act,call,claim} = await setup();
+  const gate = pauseRequest(page,'Input.dispatchMouseEvent',p=>p.type==='mousePressed');
+  const first = act({action:'click',ref:'e1',observe:'none'});
+  await gate.entered;
+  await call('chrome_tabs',{action:'release',tabId});
+  await claim();
+  const started = Promise.withResolvers();
+  page.beforeExecute = () => started.resolve();
+  const second = act({action:'key',key:'Tab',observe:'none'}).catch(error=>error.code);
+  await Promise.race([started.promise,second]);
+  await delay(0);
+  gate.resume();
+  await assert.rejects(first,{code:'CONNECTION_LOST'});
+  assert.equal(await second,'STALE_STATE');
+  assert.ok(!page.requests.includes('Input.dispatchKeyEvent'));
+  assert.ok((await call('chrome_snapshot',{})).ok);
+}
+
+// No ref-less key or high-risk write queued behind an uncertain press can run on old state.
+for (const [name,args] of [
+  ['chrome_act',{action:'key',key:'Tab',observe:'none'}],
+  ['chrome_eval',{expression:'1'}], ['chrome_cdp',{method:'Runtime.enable'}],
+  ['chrome_upload',{ref:'e1',files:uploadFiles}],
+]) {
+  const {page,act,call} = await setup({highRisk:true,upload:true});
+  const gate = pauseRequest(page,'Input.dispatchMouseEvent',p=>p.type==='mousePressed');
+  const first = act({action:'click',ref:'e1',observe:'none'});
+  await gate.entered;
+  const started = Promise.withResolvers();
+  page.beforeExecute = () => started.resolve();
+  const second = call(name,args).catch(error=>error.code);
+  await Promise.race([started.promise,second]);
+  await delay(0);
+  assert.ok(!page.requests.some(m=>['Input.dispatchKeyEvent','Runtime.evaluate','DOM.setFileInputFiles','Runtime.enable'].includes(m)), name);
+  gate.fail(Object.assign(Error('lost'),{code:'TIMEOUT'}));
+  await assert.rejects(first,{code:'TIMEOUT'});
+  assert.equal(await second, name==='chrome_upload'?'STALE_REF':'STALE_STATE',name);
+  assert.ok((await call('chrome_snapshot',{})).ok);
 }
 
 // A write also fences out a first read that began with no snapshot.
 {
   const { page, act, call } = await setup();
-  await act({ action: 'key', key: 'Enter' });
+  await act({ action: 'key', key: 'Enter', observe:'none' });
   const gate = pauseRequest(page, 'Accessibility.getFullAXTree');
   const pending = call('chrome_snapshot', {});
   await gate.entered;
-  await act({ action: 'key', key: 'Enter' });
+  await act({ action: 'key', key: 'Enter', observe:'none' });
   gate.resume();
   await assert.rejects(pending, { code: 'STALE_STATE' });
   assert.match((await call('chrome_snapshot', {})).text, /\[e2\]/);
@@ -807,8 +905,7 @@ for (const stage of ['preflight', 'verify', 'refresh']) {
   assert.equal(trace().lastSnapshotMeta.snapshotId, current.snapshotId);
 }
 
-// #70 J: wait updates the title after re-claim without retiring e1.
-// The late eval retires the inherited refs, not the later wait result.
+// #70 J: re-claim interrupts eval. A later wait can only run after retirement.
 {
   const { page, call, claim, act, trace, tab, db } = await setup({ highRisk: true });
   const gate = pauseRequest(page, 'Runtime.evaluate');
@@ -816,13 +913,13 @@ for (const stage of ['preflight', 'verify', 'refresh']) {
   await gate.entered;
   assert.equal((await claim()).refsInvalidated, false);
   tab.title = 'after claim';
-  const current = await act({ action: 'wait', ms: 0 });
   assert.equal(trace().snapshotFresh, true);
   gate.resume();
   await assert.rejects(pending, { code: 'CONNECTION_LOST' });
   const error = db.state.audit.at(-1);
   assert.equal(error.claimChanged, true);
   assert.equal(error.snapshotInvalidated, true);
+  const current = await act({ action: 'wait', ms: 0 });
   assert.equal(trace().snapshotFresh, false);
   assert.equal(trace().lastSnapshotText, null);
   assert.equal(trace().stateUrl, current.url);
@@ -994,16 +1091,15 @@ for (const mode of ['navigate', 'reload', 'changed', 'release', 'preflight']) {
   if (mode === 'reload') page.loaderId = 'new';
   await claim();
   tab.title = 'new title';
+  gate.resume();
+  await assert.rejects(pending, { code: 'CONNECTION_LOST' });
   const result = await act(mode === 'navigate' ? { action: 'navigate', url: A + '/dest' } : { action: 'wait', ms: 0 });
   // The pending call's preflight audit joins its result only on completion.
   if (mode === 'preflight') assert.ok(db.state.audit.some(a => a.tool === 'chrome_eval' && a.snapshotInvalidated));
   else assert.equal(trace().snapshotFresh, false);
-  assert.equal(trace().stateUrl, result.url);
-  gate.resume();
-  await assert.rejects(pending, { code: 'CONNECTION_LOST' });
   const error = db.state.audit.find(a => a.tool === 'chrome_eval' && a.decision === 'error');
   assert.equal(error.claimChanged, true);
-  assert.ok(!error.snapshotInvalidated, mode);
+  assert.equal(Boolean(error.snapshotInvalidated),mode==='navigate');
   assert.equal(trace().snapshotFresh, false);
   assert.equal(trace().stateUrl, result.url);
   assert.equal(trace().stateTitle, 'new title');
@@ -1324,10 +1420,10 @@ for (const [name, args, step, matches] of [
     page.beforeExecute = exec => { callId = exec.callId; page.beforeExecute = null; };
     const pending = call(name, args);
     await gate.entered;
-    let replacement;
-    if (refresh === 'before-claim') replacement = await call('chrome_snapshot', {});
+    const read = () => assert.rejects(call('chrome_snapshot', {}), {code:'STALE_STATE'});
+    if (refresh === 'before-claim') await read();
     await claim();
-    if (refresh === 'after-claim') replacement = await call('chrome_snapshot', {});
+    if (refresh === 'after-claim') await read();
     page.requests.length = 0;
     gate.resume();
     await assert.rejects(pending, { code: 'CONNECTION_LOST' });
@@ -1337,9 +1433,10 @@ for (const [name, args, step, matches] of [
     assert.equal(errors[0].reasonCode, 'CONNECTION_LOST');
     assert.equal(errors[0].claimChanged, true);
     assert.ok(!errors[0].connectionLost);
-    assert.equal(Boolean(errors[0].snapshotInvalidated), !replacement, name);
+    assert.equal(errors[0].snapshotInvalidated, true, name);
+    const replacement = refresh === 'none' ? undefined : await call('chrome_snapshot',{});
     const e = trace();
-    assert.deepEqual(e.errorCodes, ['CONNECTION_LOST']);
+    assert.deepEqual(e.errorCodes, [...(replacement ? ['STALE_STATE'] : []),'CONNECTION_LOST']);
     assert.equal(e.snapshotFresh, Boolean(replacement), name);
     assert.equal(e.stateUrl, replacement?.url ?? null);
     assert.equal(e.stateTitle, replacement?.title ?? null);
@@ -1585,7 +1682,7 @@ for (const refresh of [false, true]) {
   let next;
   page.beforeExecute = async () => {
     page.beforeExecute = null;
-    await act({ action: 'click', ref: 'e1' });
+    await act({ action: 'click', ref: 'e1', observe:'none' });
     if (refresh) next = await call('chrome_snapshot', {});
   };
   await assert.rejects(act({ action: 'click', ref: 'e1' }), { code: 'STALE_REF' });
@@ -1715,8 +1812,6 @@ for (const reload of [true, false]) {
   assert.equal((await act({ action: 'scroll' })).ok, true);
 }
 
-// The observation and the action share one approval, but have separate
-// audit entries. Only refs that reached the caller are live.
 function controls(count = 2) {
   return [
     { nodeId: 'r', backendDOMNodeId: 40, role: { value: 'form' },
@@ -1727,6 +1822,420 @@ function controls(count = 2) {
     })),
   ];
 }
+
+// Use the Host approval, ref, pointer, audit and observation paths. Only
+// model the browser's remote objects and the native checkbox state here.
+async function batchHost(options) {
+  const host = await setup({ experimentalBatch: true, ...options });
+  const { page, call, actTool } = host;
+  page.nodes = controls();
+  const first = await call('chrome_snapshot', { interactiveOnly: true });
+  const targets = [...first.text.matchAll(/\[(e\d+)\] checkbox/g)].map(([, ref]) => ({ ref, checked: true }));
+  assert.equal(targets.length, 2);
+  page.requests.length = 0;
+  const presses = [];
+  let plan, pointed;
+  const request = bridge.request;
+  bridge.request = async (method, payload, opts) => {
+    const { method: step, params } = payload;
+    const node = id => page.nodes.find(n => String(n.backendDOMNodeId) === id);
+    if (step === 'Input.dispatchMouseEvent' && params.type === 'mousePressed') presses.push(pointed);
+    const response = await request(method, payload, opts);
+    if (step === 'DOM.resolveNode') return { result: { object: { objectId: String(params.backendNodeId) } } };
+    if (step === 'Runtime.callFunctionOn') {
+      if (params.functionDeclaration.includes('function prepareChecks')) {
+        plan = [params.objectId, params.arguments[0].objectId];
+        assert.deepEqual(plan, ['42', '43']);
+        return { result: { result: { objectId: 'pair' } } };
+      }
+      if (params.functionDeclaration.includes('function inspectChecks')) {
+        assert.equal(params.objectId, 'pair');
+        const value = plan.map(id => node(id) ? node(id).properties[0].value.value === 'true' : null);
+        return { result: { result: { value } } };
+      }
+      if (params.functionDeclaration.includes('elementFromPoint')) pointed = params.objectId;
+    }
+    if (step === 'Input.dispatchMouseEvent' && params.type === 'mouseReleased') {
+      const state = node(pointed).properties[0].value;
+      state.value = String(state.value !== 'true');
+    }
+    return response;
+  };
+  const parameters = installed ? actTool.parameters.properties : actTool.parameters;
+  return { ...host, parameters, presses, first, args: { action: 'batch', targets, observe: 'diff' } };
+}
+
+// A previous caller must see the same unbatched surface in every configuration.
+for (const experimentalBatch of [undefined, true, false]) {
+  const { actTool, act, call } = await setup({ experimentalBatch });
+  const schema = installed ? actTool.parameters.properties : actTool.parameters;
+  const singles = 'navigate back forward reload click type setValue replaceText focus selectText paste select choose fill scroll key wait point drag'.split(' ');
+  const batch = experimentalBatch !== false;
+  assert.deepEqual(schema.action.enum, batch ? [...singles, 'batch'] : singles);
+  assert.deepEqual(schema.observe.enum, ['none','diff','full']);
+  if (batch) assert.deepEqual(schema.steps.items.properties.action.enum.toSorted(), [...singles.slice(0,-2),'check'].sort());
+  assert.equal((await act({action:'wait',ms:0})).observation, undefined);
+  const result = await act({action:'click',ref:'e1'});
+  assert.ok(result.autoObserved && result.observation?.snapshotId);
+  assert.equal(result.batch, undefined);
+  assert.equal(await act({action:'click',ref:'e1'}), 'STALE_REF');
+  assert.ok((await call('chrome_snapshot', {})).snapshotId);
+}
+
+{
+  const {actTool} = await setup();
+  const rendered = status => actTool.output.render({}, {action:'fill',ok:true,fields:[{ref:'e1',status}]})[0].text;
+  assert.match(rendered('completed'),/fields matched on readback/);
+  assert.doesNotMatch(rendered('failed'),/fields matched on readback/);
+}
+
+// Explicit rollback hides both plan forms from schema and Host.
+{
+  const { parameters, act, args, page, actTool } = await batchHost({ experimentalBatch: false });
+  assert.ok(!parameters.action.enum.includes('batch'));
+  assert.doesNotMatch(parameters.action.description, /batch|targets/);
+  assert.ok(!Object.hasOwn(parameters, 'targets'));
+  assert.ok(!Object.hasOwn(parameters, 'steps'));
+  assert.equal(await act(args), 'INVALID_ARGS');
+  assert.match(page.denial, /No write sent.*individual actions/);
+  assert.deepEqual(page.requests, []);
+  // C/D allows only the batch action, its target schema and exact hint.
+  const candidate = structuredClone((await setup()).actTool.parameters);
+  const schema = installed ? candidate.properties : candidate;
+  if (installed) assert.deepEqual(schema.targets.items.required, ['ref', 'checked']);
+  assert.equal(schema.action.description, parameters.action.description + BATCH_ACTION_HINT);
+  assert.match(BATCH_ACTION_HINT, /two native checkboxes.*batch.*observe:diff/);
+  schema.action.description = parameters.action.description;
+  assert.equal(schema.steps.type, 'array');
+  assert.ok(schema.steps.items.properties.action.enum.includes('check'));
+  assert.equal(await act({action:'batch', steps:[{action:'wait',ms:1}]}), 'INVALID_ARGS');
+  delete schema.steps;
+  delete schema.targets;
+  schema.action.enum = schema.action.enum.filter(action => action !== 'batch');
+  assert.deepEqual(candidate, actTool.parameters);
+}
+
+// Never execute a prefix when the tail is malformed, ungranted or refers to an old snapshot.
+{
+  const { act, page, db } = await setup();
+  const wait = {action:'wait', ms:1};
+  for (const tail of [{action:'eval'}, {action:'batch',steps:[wait]}, {action:'type',ref:'e1'}, {action:'key',ref:'e1',key:'Enter'}]) {
+    assert.equal(await act({action:'batch', steps:[wait,tail]}), 'INVALID_ARGS');
+  }
+  assert.equal(await act({action:'batch', steps:[wait,{action:'click',ref:'e404'}]}), 'STALE_REF');
+  assert.equal(await act({action:'batch', steps:[wait,{action:'navigate',url:B}]}), 'POLICY_BLOCKED');
+  assert.ok(!db.state.audit.some(e=>e.actionClass==='act.batch' && e.decision==='progress'));
+  const args = {action:'batch',steps:[wait,{action:'wait',ms:1}]};
+  page.beforeExecute = () => { args.steps[1] = {action:'click',ref:'e1'}; };
+  const result = await act(args);
+  assert.deepEqual(result.batch.items, Array.from({length:2},()=>({status:'completed',dispatched:false})));
+  assert.ok(result.observation.snapshotId);
+  assert.equal(page.requests.includes('Input.dispatchMouseEvent'), false);
+  assert.equal(db.state.audit.filter(e=>e.actionClass==='act.batch' && e.decision==='progress').length,2);
+}
+
+// A one-time grant used to read a page cannot authorize a pair of writes.
+for (const policy of ['once', 'revoke', 'block', 'blank']) {
+  let prompts = 0;
+  const { runSitesCommand, act, args, db, page, first } = await batchHost({
+    grantA: policy !== 'once', initialUrl: policy === 'blank' ? 'about:blank' : A + '/start',
+    userQuestions: { async ask() {
+      prompts++;
+      return { answers: [{ id: 'chrome-site-access', selected: ['Allow once'] }] };
+    } },
+  });
+  if (policy === 'once' || policy === 'blank') assert.doesNotMatch(first.text, /Same AX group:/);
+  if (policy === 'revoke' || policy === 'block') await runSitesCommand(policy + ' ' + A);
+  const before = prompts;
+  assert.equal(await act(args), policy === 'block' ? 'POLICY_BLOCKED' : 'SITE_NOT_AUTHORIZED', policy);
+  assert.equal(prompts, before);
+  assert.ok(page.requests.every(step => step === 'tabs.list'));
+  assert.equal(db.state.audit.at(-1).decision, 'deny');
+}
+{
+  const { act, args, page } = await batchHost();
+  const [a, b] = args.targets;
+  for (const extra of [{ targets: [a, a] }, { targets: [a] }, { targets: [a, { ...b, checked: 'true' }] },
+    { ref: a.ref }, { waitFor: { text: 'ok' } }, { action: 'click', ref: a.ref }]) {
+    assert.equal(await act({ ...args, ...extra }), 'INVALID_ARGS');
+    assert.match(page.denial, /No write sent/);
+  }
+  assert.equal(await act({ ...args, targets: [a, { ...b, ref: 'e1' }] }), 'STALE_REF');
+  assert.match(page.denial, /No write sent.*chrome_snapshot/);
+  assert.ok(page.requests.every(step => step === 'tabs.list'));
+}
+
+const batchVerified = { status: 'verified', dispatched: true };
+const batchSkipped = { status: 'skipped', dispatched: false };
+// #101: the last verification uses the final millisecond. Object cleanup can
+// cross that boundary before the ordinary refresh and optional observation.
+for (const observe of ['none', 'diff']) {
+  const { act, args, page, presses } = await batchHost();
+  const start = Date.now();
+  let elapsed = 0;
+  const clock = mock.method(Date, 'now', () => start + elapsed);
+  page.onStep = step => {
+    if (step === 'Runtime.callFunctionOn' && presses.length === 2) elapsed = 9999;
+    if (step === 'Runtime.releaseObjectGroup') {
+      assert.equal(elapsed, 9999);
+      elapsed = 10001;
+    }
+  };
+  try {
+    const result = await act({ ...args, observe });
+    assert.equal(elapsed, 10001);
+    assert.deepEqual(result.batch.items, [batchVerified, batchVerified]);
+    assert.equal(Boolean(result.observation?.snapshotId), observe === 'diff');
+    assert.equal(Boolean(result.batchRefs), observe === 'diff');
+    assert.deepEqual(presses, ['42', '43']);
+  } finally { clock.mock.restore(); }
+}
+for (const all of [false, true]) {
+  const { act, actTool, args, parameters, page, first, presses, db, trace } = await batchHost({ all, grantA: !all });
+  assert.ok(parameters.action.enum.includes('batch'));
+  assert.equal(parameters.targets.type, 'array');
+  if (all) page.nodes[1].properties[0].value.value = 'true';
+  const result = await act(args);
+  checkJson(result, 'batch result');
+  if (installed) assert.deepEqual(validateJsonSchemaValue(actTool.output.schema, result), []);
+  assert.deepEqual(result.batch, { items: [all ? batchSkipped : batchVerified, batchVerified] });
+  assert.deepEqual(presses, all ? ['43'] : ['42', '43']);
+  assert.deepEqual(actTool.output.presentationMeta(args, result).batch, result.batch);
+  const text = actTool.output.render(args, result)[0].text;
+  const delivered = [...result.observation.text.matchAll(/\[(e\d+)\] checkbox/g)].map(m => m[1]);
+  assert.equal(delivered.length, 2);
+  assert.deepEqual(result.batchRefs, delivered);
+  assert.ok(delivered.every(ref => args.targets.every(old => old.ref !== ref)));
+  assert.match(text, /verified[\s\S]*Both targets matched/);
+  assert.ok(text.includes('1=[' + delivered[0] + '], 2=[' + delivered[1] + ']'));
+  assert.match(text, /Verification complete[\s\S]*no further snapshot/i);
+  assert.match(text, /within.*old refs.*stale/i);
+  assert.doesNotMatch(actTool.output.render(args, { ...result, batchRefs: undefined })[0].text, /Verification complete/);
+  for (const partial of [{ ...result, ok: false }, { ...result, batch: {
+    items: [batchVerified, { status: 'unknown', dispatched: true }],
+  } }]) assert.doesNotMatch(actTool.output.render(args, partial)[0].text, /Both targets matched|Verification complete/);
+  assert.equal(result.refsInvalidated, true);
+  assert.notEqual(result.observation.snapshotId, first.snapshotId);
+  assert.equal((result.observation.text.match(/\[checked\]/g) ?? []).length, 2);
+  assert.equal(trace().snapshotFresh, true);
+  assert.deepEqual(trace().auditGaps, []);
+  const audit = db.state.audit.filter(entry => entry.actionClass === 'act.batch');
+  assert.ok(audit.some(entry => entry.decision === 'allow'));
+  assert.deepEqual(audit.filter(entry => entry.decision === 'progress').map(entry => entry.batch), [
+    { items: [result.batch.items[0], { status: 'unattempted', dispatched: false }] }, result.batch,
+  ]);
+  assert.ok(audit.every(entry => entry.callId === audit[0].callId));
+  assert.ok(db.state.audit.some(entry => entry.actionClass === 'observe' && entry.callId === audit[0].callId));
+  assert.equal(await act(args), 'STALE_REF');
+}
+
+// A select probe fences old refs, but only the two pre-mutation results
+// rule out a write. Missing or malformed responses remain uncertain.
+for (const code of ['NOT_A_SELECT', 'OPTION_NOT_FOUND', 'unknown']) {
+  const { act, page } = await setup();
+  page.selectResult = { error: code };
+  const args = { action: 'select', ref: 'e1', values: ['private-value'] };
+  await assert.rejects(act(args), error => {
+    assert.equal(error.code, 'ACTION_FAILED');
+    assert.equal(error.message.includes('No write sent'), code !== 'unknown');
+    assert.equal(error.message.includes('A write may have occurred'), code === 'unknown');
+    assert.doesNotMatch(error.message, /private-value/);
+    return true;
+  });
+  assert.equal(await act(args), 'STALE_REF');
+}
+
+// Queue a second batch while the first is pressing A. A fresh observation
+// must supersede the queued refs without losing the new page or pressing twice.
+{
+  const { act, args, page, presses, trace } = await batchHost();
+  const gate = pauseRequest(page, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed');
+  const first = act(args);
+  await gate.entered;
+  const started = Promise.withResolvers();
+  page.beforeExecute = () => started.resolve();
+  const second = act(args).catch(error => error.code);
+  await Promise.race([started.promise, second]);
+  gate.resume();
+  const published = await first;
+  assert.equal(await second, 'STALE_REF');
+  assert.deepEqual(presses, ['42', '43']);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, published.observation.snapshotId);
+  assert.equal(trace().snapshotFresh, true);
+}
+
+// A single write requires the same recorded grant as a batch.
+{
+  const {act, call, page, db} = await setup();
+  assert.equal(await call('chrome_snapshot',{mode:'full'}),'INVALID_ARGS');
+  assert.equal(db.state.audit.at(-1).decision,'deny');
+  const record = SiteStore.prototype.recordAudit;
+  const hook = mock.method(SiteStore.prototype, 'recordAudit', function (entry) {
+    if (entry.decision === 'allow') return false;
+    return record.call(this, entry);
+  });
+  try {
+    assert.equal(await act({action:'setValue',ref:'e1',text:'private'}),'ACTION_FAILED');
+    assert.ok(!page.requests.some(step=>step.startsWith('Input.') || step==='DOM.focus'));
+    assert.equal(db.state.audit.at(-1).decision,'deny');
+  } finally { hook.mock.restore(); }
+}
+
+// Preflight and waiting for the slot use the original call budget.
+for (const single of [false,true]) {
+  const { act,args,page,presses } = await batchHost();
+  const now = Date.now();
+  const clock = mock.method(Date,'now',()=>now);
+  page.beforeExecute = () => clock.mock.mockImplementation(()=>now+61000);
+  try {
+    await assert.rejects(act(single ? {action:'key',key:'Tab',observe:'none'} : args),{code:'TIMEOUT'});
+    assert.deepEqual(presses,[]);
+    assert.ok(!page.requests.includes('Input.dispatchKeyEvent'));
+  } finally { clock.mock.restore(); }
+}
+
+// No dispatch before recording the grant or after losing the progress log.
+for (const decision of ['allow', 'progress']) {
+  const { act, args, presses } = await batchHost();
+  const record = SiteStore.prototype.recordAudit;
+  const hook = mock.method(SiteStore.prototype, 'recordAudit', function (entry) {
+    if (entry.actionClass === 'act.batch' && entry.decision === decision) return false;
+    return record.call(this, entry);
+  });
+  try {
+    if (decision === 'allow') assert.equal(await act(args), 'ACTION_FAILED');
+    else await assert.rejects(act(args), { code: 'ACTION_FAILED' });
+    assert.deepEqual(presses, decision === 'allow' ? [] : ['42']);
+  } finally {
+    hook.mock.restore();
+  }
+}
+
+// The saved receipt distinguishes a lost press acknowledgement, a changed
+// second target, and a read failure after both writes were verified.
+for (const [event, code] of [
+  ['lost', 'CONNECTION_LOST'], ['redraw', 'STALE_REF'], ['revoke', 'SITE_NOT_AUTHORIZED'],
+  ['cancel', 'CANCELLED'], ['press', 'TIMEOUT'], ['observe', 'TIMEOUT'],
+]) {
+  const { call, args, db, page, presses, runSitesCommand } = await batchHost();
+  const controller = new AbortController();
+  let releases = 0;
+  page.onStep = (step, params) => {
+    if (params?.type === 'mousePressed' && event === 'lost') bridge.onConnectionClosed();
+    if (params?.type === 'mousePressed' && event === 'press') throw Object.assign(Error('press timeout'), { code: 'TIMEOUT' });
+    if (params?.type === 'mouseReleased') {
+      releases++;
+      if (event === 'redraw') page.nodes[2].backendDOMNodeId++;
+      if (event === 'revoke') return runSitesCommand('revoke ' + A);
+      if (event === 'cancel') controller.abort();
+    }
+    if (event === 'observe' && step === 'Accessibility.getFullAXTree') {
+      throw Object.assign(Error('read timeout'), { code: 'TIMEOUT' });
+    }
+  };
+  const items = event === 'observe' ? [batchVerified, batchVerified] : [
+    event === 'redraw' ? batchVerified : { status: 'unknown', dispatched: true },
+    { status: 'unattempted', dispatched: false },
+  ];
+  const outcome = call('chrome_act', { ...args, observe: 'full' }, controller.signal);
+  if (event==='observe') {
+    const value = await outcome;
+    assert.equal(value.observationError,'TIMEOUT');
+    assert.deepEqual(value.batch,{items});
+    assert.deepEqual(presses,['42','43']);
+    assert.equal(releases,2);
+    continue;
+  }
+  await assert.rejects(outcome, error => {
+    assert.equal(error.code, code, event);
+    assert.deepEqual(error.batch, { items }, event);
+    return true;
+  }, event);
+  assert.deepEqual(presses, event === 'observe' ? ['42', '43'] : ['42'], event);
+  assert.equal(releases, event === 'lost' ? 0 : presses.length, event);
+  const failure = db.state.audit.findLast(entry => entry.actionClass === 'act.batch' && entry.decision === 'error');
+  assert.equal(failure?.reasonCode, code);
+  assert.deepEqual(failure.batch, { items }, event);
+}
+
+// A slow local read can widen once. The write itself must never be repeated.
+for (const change of ['group', 'ungrouped', 'reload', 'cancel', 'revoke', 'full-timeout']) {
+  const { call, page, act, runSitesCommand } = await setup();
+  page.nodes = controls();
+  if (change === 'ungrouped') page.nodes[0].role.value = 'document';
+  const first = await call('chrome_snapshot', {});
+  const ref = /\[(e\d+)\] checkbox/.exec(first.text)[1];
+  const local = change === 'ungrouped' ? 'Accessibility.getPartialAXTree' : 'Accessibility.queryAXTree';
+  const abort = new AbortController();
+  let clicks = 0;
+  const probes = [];
+  page.onStep = async (step, args, _, options) => {
+    if (args?.type === 'mousePressed') clicks++;
+    if (!step.endsWith('AXTree')) return;
+    probes.push([step, options.timeoutMs]);
+    if (step === local) {
+      if (change === 'reload') page.loaderId = 'other';
+      if (change === 'revoke') await runSitesCommand('block ' + A);
+      if (change === 'cancel') abort.abort();
+    }
+    if (step === local || change === 'full-timeout') throw Object.assign(new Error(), { code: 'TIMEOUT' });
+  };
+  const pending = call('chrome_act', { action: 'click', ref, observe: 'diff' }, abort.signal);
+  const error = { reload: 'STALE_STATE', cancel: 'CANCELLED', revoke: 'POLICY_BLOCKED', 'full-timeout': 'TIMEOUT' }[change];
+  if (error) await assert.rejects(pending, { code: error });
+  else {
+    const { observation } = await pending;
+    assert.deepEqual(observation.reads, { full: 1, partial: 1, text: 0, partialTimeout: local });
+    assert.notEqual(observation.snapshotId, first.snapshotId);
+  }
+  const expected = [[local, 1500]];
+  if (!['reload', 'cancel', 'revoke'].includes(change)) expected.push(['Accessibility.getFullAXTree', 5000]);
+  assert.deepEqual(probes, expected);
+  assert.equal(clicks, 1);
+  if (change !== 'revoke') assert.equal(await act({ action: 'click', ref }), 'STALE_REF');
+}
+
+// A diff must preserve its container or controls-only scope, including on fallback.
+for (const scoped of [true, false]) {
+  const { call, page, act } = await setup();
+  page.nodes = controls();
+  await call('chrome_snapshot', {});
+  const first = await call('chrome_snapshot', scoped ? { within: 'e3' } : { interactiveOnly: true });
+  const ref = /\[(e\d+)\] checkbox/.exec(first.text)[1];
+  page.requests.length = 0;
+  page.onStep = step => {
+    if (step === 'Accessibility.queryAXTree') {
+      page.nodes = [];
+      throw Object.assign(new Error(), { code: 'TIMEOUT' });
+    }
+  };
+  const { observation } = await act({ action: 'click', ref, observe: 'diff' });
+  assert.match(observation.text, scoped ? /Field 0/ : /No matching controls/);
+  assert.doesNotMatch(observation.text, /Field 1/);
+  assert.equal(observation.reads.partial, Number(!scoped));
+  assert.equal(observation.reads.full, 1);
+  assert.equal(observation.reads.text, 0);
+  assert.ok(!page.requests.slice(page.requests.lastIndexOf('Accessibility.getFullAXTree')).includes('Runtime.evaluate'));
+}
+
+// A compact snapshot may omit the grouping node. Only hint at a pair with a durable grant.
+for (const mode of ['enabled', 'disabled', 'readonly', 'mixed', 'third', 'off', 'main', 'group', 'different']) {
+  const { page, call } = await setup({ experimentalBatch: mode !== 'off' });
+  page.nodes = controls(mode === 'third' ? 3 : 2);
+  if (['disabled', 'readonly'].includes(mode)) page.nodes[2].properties.push({name: mode, value: {value: true}});
+  if (mode === 'mixed') page.nodes[2].properties[0].value.value = 'mixed';
+  if (['main', 'group'].includes(mode)) page.nodes[0].role.value = mode;
+  if (mode === 'different') {
+    page.nodes[0].childIds[1] = 'other';
+    page.nodes.push({nodeId: 'other', backendDOMNodeId: 45, role: {value: 'region'}, childIds: ['1']});
+  }
+  const { text } = await call('chrome_snapshot', { interactiveOnly: true });
+  assert.equal(text.includes('Same AX group:'), mode === 'enabled', mode);
+  if (mode === 'enabled') assert.match(text, /Same AX group: e3, e4\..*batch.*observe:diff/);
+}
+
+// The observation and the action share one approval, but have separate
+// audit entries. Only refs that reached the caller are live.
 {
   const { act, call, page, trace, db } = await setup();
   page.nodes = controls();
@@ -1757,7 +2266,9 @@ function controls(count = 2) {
   const full = await act({ action: 'click', ref: neighbor, observe: 'full' });
   assert.equal(full.observation.reads.full, 1);
   assert.equal(full.observation.diff, false);
-  assert.equal(trace().lastSnapshotText, full.observation.text);
+  assert.deepEqual(full.observation.hints,['targets']);
+  assert.match(full.observation.text,/Same AX group:/);
+  assert.equal(trace().lastSnapshotText, full.observation.text.split('\n').filter(line => /^\s*\[e\d+\] /.test(line)).join('\n'));
 }
 
 // Both AX and text continuations are frozen, rotate the cursor and expire
@@ -1878,7 +2389,12 @@ for (const change of ['denied', 'cancelled', 'obscured']) {
   await assert.rejects(call('chrome_act', { action: 'click', ref: 'e1', observe: 'full' }, abort.signal), { code });
   assert.equal(presses, change === 'obscured' ? 0 : 1);
   if (change !== 'cancelled') assert.ok(!page.requests.includes('Accessibility.getFullAXTree'));
-  assert.equal(trace().snapshotFresh, false);
+  assert.equal(trace().snapshotFresh, change === 'obscured');
+  if (change === 'obscured') {
+    page.hit = undefined;
+    assert.ok((await call('chrome_act', {action:'click', ref:'e1'})).ok);
+    assert.equal(presses, 1);
+  }
 }
 
 // Wrong token vs same-URL reload must have different cleanup effects.
@@ -1914,7 +2430,8 @@ for (const [name, args, step, match] of [
   ['chrome_act', { action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent', p => p.type === 'keyDown'],
   ['chrome_act', { action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
   ['chrome_act', { action: 'choose', ref: 'e1', option: 'x' }, 'Input.dispatchMouseEvent', p => p.type === 'mousePressed'],
-  ['chrome_act', { action: 'type', ref: 'e1', text: 'x' }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('function (clear)')],
+  ['chrome_act', { action: 'type', ref: 'e1', text: 'x' }, 'Runtime.callFunctionOn',
+    p => p.functionDeclaration.includes('function editField') && p.arguments[0].value === 'prepare'],
   ['chrome_act', { action: 'type', ref: 'e1', text: 'x', pressEnter: true }, 'Input.dispatchKeyEvent',
     p => p.type === 'keyDown' && p.key === 'Enter'],
   ['chrome_act', { action: 'select', ref: 'e1', values: ['x'] }, 'Runtime.callFunctionOn', p => p.functionDeclaration.includes('HTMLSelectElement')],
@@ -1922,6 +2439,8 @@ for (const [name, args, step, match] of [
     p => p.functionDeclaration.includes('function fillOne')],
 ]) {
   const { page, call, act, trace } = await setup({ highRisk: true, upload: true });
+  // This scenario deliberately leaves the slot empty after dispatch.
+  if (name === 'chrome_act') args.observe = 'none';
   // Start this read *after* insertion so only Enter can fence it.
   const insert = args.pressEnter && pauseRequest(page, 'Input.insertText');
   let write;
@@ -1948,6 +2467,9 @@ for (const [name, args, step, match] of [
 // #87: the first tabs.list precedes document verification and authorization.
 for (const [name, args] of [
   ['chrome_upload', { ref: 'e1', files: uploadFiles }],
+  ['chrome_act',{action:'replaceText',ref:'e1',oldText:'x',newText:'y'}],
+  ...['setValue','selectText','paste','focus'].map(action =>
+    ['chrome_act',{action,ref:'e1',...(action === 'focus' ? {} : {text:'x'})}]),
   ...[{ action: 'click' }, { action: 'type', text: 'x' }, { action: 'select', value: 'x' },
     { action: 'choose', option: 'x' }, { action: 'scroll' }].map(arg => ['chrome_act', { ...arg, ref: 'e1' }]),
   ['chrome_act', { action: 'fill', fields: [{ ref: 'e1', text: 'x' }] }],
@@ -1986,7 +2508,7 @@ for (const [name, args, step, code] of [
 ]) {
   const readOnly = name === 'chrome_snapshot' || name === 'chrome_screenshot';
   const scenarios = ['missing', 'listed', 'unknown', 'malformed'];
-  if (name === 'chrome_act') scenarios.push('superseded');
+  if (name === 'chrome_act' && step === 'debugger.attach') scenarios.push('superseded');
   for (const scenario of scenarios) {
     const { page, call, db, trace } = await setup({ upload: true, highRisk: true });
     const gate = pauseRequest(page, step);
@@ -2048,6 +2570,19 @@ for (const [name, args, step, code] of [
   };
   await assert.rejects(act({ action: 'key', key: 'Enter' }), { code: 'TAB_NOT_FOUND' });
   assert.ok(db.state.audit.at(-1).claimChanged);
+}
+
+// #119: every error after a grant has a terminal row, even before a write.
+for (const [name,args,code] of [
+  ['chrome_act',{action:'wait',ms:60001},'INVALID_ARGS'],
+  ['chrome_tabs',{action:'claim',tabId:999},'TAB_NOT_FOUND'],
+  ['chrome_tabs',{action:'activate',tabId:999},'TAB_NOT_OWNED'],
+]) {
+  const {call,db} = await setup();
+  await assert.rejects(call(name,args),{code});
+  const last=db.state.audit.at(-1);
+  assert.equal(last.reasonCode,code);
+  assert.deepEqual(db.state.audit.filter(r=>r.callId===last.callId).map(r=>r.decision),['allow','error']);
 }
 
 // #88: a failed ref check before the field write has no write uncertainty.
@@ -2163,6 +2698,69 @@ for (const mode of ['text', 'ax']) {
   }
   await assert.rejects(call('chrome_snapshot', cursors[0]), { code: 'STALE_STATE' });
   for (const args of cursors.slice(1)) assert.ok((await call('chrome_snapshot', args)).continued);
+}
+
+// Same-document DOM churn never refreshes the frozen AX contents.
+// Distinct failures keep the same machine code and precise recovery hints.
+{
+  const {page,call,claim} = await setup();
+  const snap = args => call('chrome_snapshot',{maxChars:500,...args});
+  page.nodes = controls(70);
+  const old = await snap();
+  page.nodes = controls(1);
+  const next = await snap({cursor:old.cursor});
+  assert.match(next.text,/Field 1\d/);
+  assert.equal(next.reads.full,0);
+  const stale = (cursor,message) => assert.rejects(snap({cursor}),{code:'STALE_STATE',message});
+  await stale(old.cursor,/already used/);
+  await stale('unknown-cursor',/no matching/);
+  await claim();
+  await stale(next.cursor,/claimed again/);
+  page.nodes = controls(70);
+  const replaced = await snap();
+  const renewed = await snap();
+  await stale(replaced.cursor,/newer snapshot/);
+  page.loaderId = 'changed';
+  await stale(renewed.cursor,/document or URL/);
+  const expiring = await snap();
+  const expiringAt = Date.now()+61000;
+  const clock = mock.method(Date,'now',()=>expiringAt);
+  try { await stale(expiring.cursor,/60 second lifetime/); }
+  finally { clock.mock.restore(); }
+}
+
+// DOM quiet is a bounded observation aid. Explicit conditions take
+// precedence. A dropped grant or an abort stops before the AX read.
+for (const mode of ['explicit','timeout','revoke','cancel']) {
+  const {page,call,runSitesCommand} = await setup();
+  const abort = new AbortController();
+  let checks = 0, presses = 0;
+  page.ready = true;
+  page.requests.length = 0;
+  page.onStep = async (step,args,_,options) => {
+    if (args?.type === 'mousePressed') presses++;
+    if (step!=='Runtime.evaluate' || !args.expression.includes('function observeQuiet')) return;
+    checks++;
+    assert.ok(options.timeoutMs<=800);
+    if (mode==='revoke') await runSitesCommand('block '+A);
+    if (mode==='cancel') abort.abort();
+    if (mode==='timeout') throw Object.assign(Error('delayed'),{code:'TIMEOUT'});
+  };
+  const result = call('chrome_act',{action:'click',ref:'e1',observe:'diff',
+    ...(mode==='explicit' && {waitFor:{text:'done'}})},abort.signal);
+  if (mode==='revoke' || mode==='cancel') {
+    await assert.rejects(result,{code:mode==='revoke'?'POLICY_BLOCKED':'CANCELLED'});
+    assert.ok(!page.requests.some(method=>method.endsWith('AXTree')));
+  } else {
+    const {observation} = await result;
+    if (mode==='timeout') {
+      assert.equal(observation.settleState,'busy');
+      assert.match(observation.text,/quiet could not be confirmed/);
+      assert.equal(observation.reads.full,1);
+    } else assert.equal(observation.settleState,undefined);
+  }
+  assert.equal(presses,1);
+  assert.equal(checks,Number(mode!=='explicit'));
 }
 
 mock.restoreAll();

@@ -1,5 +1,7 @@
 # 长表单对照与合入前复测
 
+> 历史记录。单步观察的默认值沿用当时版本。当前行为见[使用说明](../README.md#通用交互)，评测使用 [form-v7](FORM-BENCHMARK.md)。
+
 2026-12-28，dsh-chrome 0.1.0，PR [#42](https://github.com/surielzhou/dsh-plugin-build/pull/42)。[方案](../docs/research/form-e2e-optimization.md)和[接口说明](../README.md#长表单操作)。
 
 在隔离 Chrome 159.0.8154.113 上运行[四步向导](../test/fixtures/form-e2e.html)。相同的字段和保存断言下，新调用方式让动作与快照合计从 **64 次降至 13 次**。相对 `e586e60` 的三轮中位数，脚本耗时下降 58.9%，快照字符数下降 70.0%。九次均通过独立的字段值、仅一次本地保存、无提交和选项点击次数断言。

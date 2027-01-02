@@ -1,0 +1,481 @@
+{
+  "baseline": "31fd55a5a4746fc3e41ea0878d956759547473e8",
+  "candidate": "4279b3887e0a38256eceb8908856b468d6cfacb8",
+  "gitClean": true,
+  "chrome": "Chrome/159.0.8154.113",
+  "summary": {
+    "control": 6,
+    "candidate": 18,
+    "perGroup": 18
+  },
+  "runs": [
+    {
+      "pair": 1,
+      "group": "control",
+      "results": [
+        {
+          "issue": 108,
+          "outcome": "OBSCURED",
+          "ms": 101,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 572,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 109,
+          "outcome": "pass",
+          "ms": 469,
+          "snapshot": 1,
+          "act": 2,
+          "embedded": 0,
+          "chars": 579,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 110,
+          "outcome": "pass",
+          "ms": 406,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8329,
+          "embeddedChars": 8202,
+          "full": 2,
+          "partial": 0
+        },
+        {
+          "issue": 111,
+          "outcome": "unconfirmed",
+          "ms": 272,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 382,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 112,
+          "outcome": "unconfirmed",
+          "ms": 32,
+          "snapshot": 1,
+          "act": 0,
+          "embedded": 0,
+          "chars": 604,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 113,
+          "outcome": "unconfirmed",
+          "ms": 402,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8345,
+          "embeddedChars": 8213,
+          "full": 2,
+          "partial": 0
+        }
+      ]
+    },
+    {
+      "pair": 1,
+      "group": "candidate",
+      "results": [
+        {
+          "issue": 108,
+          "outcome": "pass",
+          "ms": 271,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 572,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 109,
+          "outcome": "pass",
+          "ms": 475,
+          "snapshot": 1,
+          "act": 2,
+          "embedded": 0,
+          "chars": 579,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 110,
+          "outcome": "pass",
+          "ms": 435,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8329,
+          "embeddedChars": 8202,
+          "full": 2,
+          "partial": 0
+        },
+        {
+          "issue": 111,
+          "outcome": "pass",
+          "ms": 263,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 382,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 112,
+          "outcome": "pass",
+          "ms": 23,
+          "snapshot": 1,
+          "act": 0,
+          "embedded": 0,
+          "chars": 620,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 113,
+          "outcome": "pass",
+          "ms": 618,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8346,
+          "embeddedChars": 8214,
+          "full": 2,
+          "partial": 0
+        }
+      ]
+    },
+    {
+      "pair": 2,
+      "group": "candidate",
+      "results": [
+        {
+          "issue": 108,
+          "outcome": "pass",
+          "ms": 270,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 572,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 109,
+          "outcome": "pass",
+          "ms": 472,
+          "snapshot": 1,
+          "act": 2,
+          "embedded": 0,
+          "chars": 579,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 110,
+          "outcome": "pass",
+          "ms": 437,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8329,
+          "embeddedChars": 8202,
+          "full": 2,
+          "partial": 0
+        },
+        {
+          "issue": 111,
+          "outcome": "pass",
+          "ms": 262,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 382,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 112,
+          "outcome": "pass",
+          "ms": 22,
+          "snapshot": 1,
+          "act": 0,
+          "embedded": 0,
+          "chars": 620,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 113,
+          "outcome": "pass",
+          "ms": 633,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8346,
+          "embeddedChars": 8214,
+          "full": 2,
+          "partial": 0
+        }
+      ]
+    },
+    {
+      "pair": 2,
+      "group": "control",
+      "results": [
+        {
+          "issue": 108,
+          "outcome": "OBSCURED",
+          "ms": 102,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 572,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 109,
+          "outcome": "pass",
+          "ms": 464,
+          "snapshot": 1,
+          "act": 2,
+          "embedded": 0,
+          "chars": 579,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 110,
+          "outcome": "pass",
+          "ms": 390,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8329,
+          "embeddedChars": 8202,
+          "full": 2,
+          "partial": 0
+        },
+        {
+          "issue": 111,
+          "outcome": "unconfirmed",
+          "ms": 268,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 382,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 112,
+          "outcome": "unconfirmed",
+          "ms": 31,
+          "snapshot": 1,
+          "act": 0,
+          "embedded": 0,
+          "chars": 604,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 113,
+          "outcome": "unconfirmed",
+          "ms": 387,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8345,
+          "embeddedChars": 8213,
+          "full": 2,
+          "partial": 0
+        }
+      ]
+    },
+    {
+      "pair": 3,
+      "group": "control",
+      "results": [
+        {
+          "issue": 108,
+          "outcome": "OBSCURED",
+          "ms": 104,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 572,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 109,
+          "outcome": "pass",
+          "ms": 469,
+          "snapshot": 1,
+          "act": 2,
+          "embedded": 0,
+          "chars": 579,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 110,
+          "outcome": "pass",
+          "ms": 397,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8329,
+          "embeddedChars": 8202,
+          "full": 2,
+          "partial": 0
+        },
+        {
+          "issue": 111,
+          "outcome": "unconfirmed",
+          "ms": 264,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 382,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 112,
+          "outcome": "unconfirmed",
+          "ms": 21,
+          "snapshot": 1,
+          "act": 0,
+          "embedded": 0,
+          "chars": 604,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 113,
+          "outcome": "unconfirmed",
+          "ms": 399,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8345,
+          "embeddedChars": 8213,
+          "full": 2,
+          "partial": 0
+        }
+      ]
+    },
+    {
+      "pair": 3,
+      "group": "candidate",
+      "results": [
+        {
+          "issue": 108,
+          "outcome": "pass",
+          "ms": 271,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 572,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 109,
+          "outcome": "pass",
+          "ms": 463,
+          "snapshot": 1,
+          "act": 2,
+          "embedded": 0,
+          "chars": 579,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 110,
+          "outcome": "pass",
+          "ms": 448,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8329,
+          "embeddedChars": 8202,
+          "full": 2,
+          "partial": 0
+        },
+        {
+          "issue": 111,
+          "outcome": "pass",
+          "ms": 268,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 382,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 112,
+          "outcome": "pass",
+          "ms": 33,
+          "snapshot": 1,
+          "act": 0,
+          "embedded": 0,
+          "chars": 620,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0
+        },
+        {
+          "issue": 113,
+          "outcome": "pass",
+          "ms": 629,
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 8346,
+          "embeddedChars": 8214,
+          "full": 2,
+          "partial": 0
+        }
+      ]
+    }
+  ]
+}

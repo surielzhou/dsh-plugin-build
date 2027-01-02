@@ -227,9 +227,15 @@ export class SiteStore {
       origin: entry.origin,
       actionClass: entry.actionClass,
       decision: entry.decision,
+      part: entry.part && {step:entry.part.step,index:entry.part.index,kind:entry.part.kind},
+      partCount:entry.partCount,
+      valueMatched:entry.valueMatched || undefined,
+      delivery: entry.delivery && { sent:entry.delivery.sent, acknowledged:entry.delivery.acknowledged, releases:entry.delivery.releases },
+      writeAttempted: typeof entry.writeAttempted === 'boolean' ? entry.writeAttempted : undefined,
       reasonCode: entry.reasonCode,
       autoDenied: entry.autoDenied,
       snapshotInvalidated: entry.snapshotInvalidated,
+      ...(entry.batch && { batch: { items: entry.batch.items.map(({ status, dispatched }) => ({ status, dispatched })) } }),
     };
     for (const key of Object.keys(clean)) {
       if (clean[key] === undefined) delete clean[key];

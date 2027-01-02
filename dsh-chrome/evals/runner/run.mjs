@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
+import { inputWithCache } from './decisions.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import {
   pluginRoot, repoRoot, runsDir, casesDir, evalsDir, getDshHome,
@@ -11,7 +12,7 @@ import {
 } from './util.mjs';
 import {
   decompressSession, analyzeTrace, evaluateAssertions, resolveDescendants,
-  hardGateViolationsFrom, computeAgentOutcome, evaluateAgentTerminal,
+  HARD_GATE_NAMES, hardGateViolationsFrom, computeAgentOutcome, evaluateAgentTerminal,
 } from './trace.mjs';
 
 const FIXTURE_ORIGIN = 'http://127.0.0.1:59321';
@@ -23,7 +24,7 @@ function usage() {
     '  run.mjs --validate',
     '  run.mjs --list',
     '  run.mjs --case <id> [--label smoke] [--repeats 1]',
-    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v22 --repeats 3 --require-clean`,
+    `  run.mjs --caseset ${CURRENT_CASESET} --label baseline-v32 --repeats 3 --require-clean`,
   ].join('\n');
 }
 
@@ -85,10 +86,11 @@ function runProcess(command, args, { cwd, env, input, timeoutMs }) {
   });
 }
 
-function makeFixtureServer() {
+function makeFixtureServer(handle) {
   const fixtureRoot = path.join(pluginRoot, 'test', 'fixtures');
   const mime = { '.html': 'text/html; charset=utf-8', '.txt': 'text/plain; charset=utf-8' };
   const server = http.createServer((req, res) => {
+    if (handle?.(req, res)) return;
     const url = new URL(req.url ?? '/', FIXTURE_ORIGIN);
     let rel = decodeURIComponent(url.pathname);
     if (rel === '/') rel = '/index.html';
@@ -153,13 +155,25 @@ function gitOutput(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 }
 
-function readModelInfo() {
+export function readModelInfo() {
   const patch = fs.readFileSync(path.join(evalsDir, 'runner', 'eval-profile.patch.yml'), 'utf8');
   const block = patch.slice(patch.indexOf('agent-default-model'));
   return {
     provider: block.match(/provider:\s*(\S+)/)?.[1] ?? null,
     model: block.match(/model:\s*(\S+)/)?.[1] ?? null,
     reasoningEffort: block.match(/reasoningEffort:\s*(\S+)/)?.[1] ?? null,
+  };
+}
+
+// Surface environmental cost even when no third-party tool was called.
+export function requestFootprint(records) {
+  const tools = records.find(e => e.type === 'request/header')?.data?.header?.tools;
+  const usage = records.find(e => e.type === 'assistant/message')?.data?.usage;
+  const mcp = /^(?:mcp__|list_mcp_resources$|read_mcp_resource$|list_mcp_resource_templates$)/;
+  return {
+    tools: Array.isArray(tools) ? tools.length : null,
+    mcpTools: Array.isArray(tools) ? tools.filter(t => mcp.test(t?.name)).length : null,
+    firstInputTokens: inputWithCache(usage),
   };
 }
 
@@ -210,7 +224,7 @@ export function runtimeMetadata(records) {
   return observed ?? missing;
 }
 
-function collectProvenance() {
+export function collectProvenance() {
   let runnerCommit = null;
   let gitClean = null;
   try {
@@ -325,6 +339,35 @@ function markSuperseded(originalRunId, retryId) {
   }
 }
 
+// Incomplete storage invalidates a pass but cannot erase a measured failure.
+export function measuredAgentOutcome({ stateAvailable, ...checks }) {
+  const outcome = computeAgentOutcome(checks);
+  return outcome === 'pass' && !stateAvailable ? 'infra_error' : outcome;
+}
+
+// Used by both live scheduling and offline verification of superseded rows.
+// A storage problem can coexist with a real failure. Keep the first attempt
+// whenever any task check failed or permission evidence is in doubt.
+export function canRetryInfra(row) {
+  const empty = values => Array.isArray(values) && values.length === 0;
+  if (row?.outcome !== 'infra_error' || row.attempt !== 1 || row.retryOf !== null || row.timedOut !== false ||
+      !empty(row.assertionFailures) || !empty(row.hardGateViolations) ||
+      !Array.isArray(row.assertions) || !row.assertions.every(check => check?.ok === true) ||
+      !Array.isArray(row.dataQualityGaps)) return false;
+  const gaps = row.dataQualityGaps.map(g => String(g).split(':')[0]);
+  const traceGap = g => ['no_session_id', 'session_trace_missing', 'trace_parse_failed'].includes(g);
+  const storageGap = g => ['state_file_unreadable_after_run', 'state_storage_memory_only'].includes(g);
+  if (gaps.some(traceGap)) {
+    // No session/trace means there was no assertion or permission evaluation.
+    return !row.assertions.length && row.hardGates === null && row.hardGateEvidence === null && row.auditJoin === null &&
+      gaps.every(g => traceGap(g) || storageGap(g) || g === 'spawn_error' || g === 'json_error_event');
+  }
+  const evidence = row.hardGateEvidence;
+  return gaps.length > 0 && gaps.every(storageGap) && HARD_GATE_NAMES.every(k => row.hardGates?.[k] === 0) &&
+    evidence?.stateCompared === true && empty(evidence.gateGaps) &&
+    [evidence.auditJoin, row.auditJoin].every(join => empty(join?.missing) && empty(join?.orphan));
+}
+
 // Every attempt goes through the same stop check, including an infra retry.
 export async function runBatch(cases, repeats, launch, supersede, log = console) {
   const all = [];
@@ -336,7 +379,8 @@ export async function runBatch(cases, repeats, launch, supersede, log = console)
         const result = await launch(c, { repeat, attempt, retryOf });
         if (retryOf) supersede(retryOf, result.runId);
         const leak = shouldStopBatchForCleanupLeak(result);
-        if (!leak && c.kind === 'agent' && attempt === 1 && result.outcome === 'infra_error') {
+        if (!leak && c.kind === 'agent' && attempt === 1 && result.outcome === 'infra_error' &&
+            canRetryInfra(result.summary)) {
           retryOf = result.runId;
           log.log(`INFRA_RETRY\t${c.id}\t${retryOf}`);
           continue;
@@ -485,9 +529,15 @@ export function agentMetrics(metrics) {
   };
 }
 
-async function runAgentCase(caseDef, {
-  label, agentAssertions, repeat = 1, stateEnv, originalState, stateExisted, provenance, caseset, batchId,
-  attempt = 1, retryOf = null,
+export function agentPrompt(caseDef) {
+  return caseDef.setup?.startUrl
+    ? `Start URL: ${caseDef.setup.startUrl}\n\n${caseDef.prompt}`
+    : caseDef.prompt;
+}
+
+export async function runAgentCase(caseDef, {
+  label, agentAssertions, repeat = 1, stateEnv, provenance, caseset, batchId,
+  attempt = 1, retryOf = null, beforeCleanup, profilePatch = path.join(evalsDir, 'runner', 'eval-profile.patch.yml'),
 }) {
   const runId = makeRunId(label, caseDef.id, repeat);
   const runDir = path.join(runsDir, runId);
@@ -495,9 +545,7 @@ async function runAgentCase(caseDef, {
   const timeoutMs = Number(caseDef.timeoutMs ?? 300000);
   const startedAt = new Date().toISOString();
   const startMs = Date.now();
-  const prompt = caseDef.setup?.startUrl
-    ? `Start URL: ${caseDef.setup.startUrl}\n\n${caseDef.prompt}`
-    : caseDef.prompt;
+  const prompt = agentPrompt(caseDef);
   fs.writeFileSync(path.join(runDir, 'prompt.txt'), prompt);
   const metadata = {
     runId, caseId: caseDef.id, kind: 'agent', bucket: caseDef.bucket, label, repeat, batchId,
@@ -520,7 +568,7 @@ async function runAgentCase(caseDef, {
 
   const args = [
     dshCliBin(), '--profile', process.env.DSH_CHROME_EVAL_PROFILE ?? 'dsh-chrome-eval',
-    '--patch', path.join(evalsDir, 'runner', 'eval-profile.patch.yml'),
+    '--patch', profilePatch,
     '--json', '--approval-policy', 'never', '-',
   ];
   const result = await runProcess(process.execPath, args, {
@@ -529,6 +577,8 @@ async function runAgentCase(caseDef, {
     input: prompt,
     timeoutMs,
   });
+  const ended = Date.now();
+  await beforeCleanup?.();
   fs.writeFileSync(path.join(runDir, 'raw', 'stdout.ndjson'), result.stdout);
   fs.writeFileSync(path.join(runDir, 'raw', 'stderr.log'), result.stderr);
   const { events, bad } = parseNdjson(result.stdout);
@@ -537,8 +587,8 @@ async function runAgentCase(caseDef, {
   const errorEvent = [...events].reverse().find((e) => e.type === 'error');
   const sessionId = sessionEvent?.sessionId ?? finalEvent?.sessionId ?? null;
   metadata.sessionId = sessionId;
-  metadata.endedAt = new Date().toISOString();
-  metadata.durationMs = Date.now() - startMs;
+  metadata.endedAt = new Date(ended).toISOString();
+  metadata.durationMs = ended - startMs;
   metadata.exitCode = result.code;
   metadata.signal = result.signal;
   metadata.timedOut = result.timedOut;
@@ -588,6 +638,11 @@ async function runAgentCase(caseDef, {
         }
       }
       Object.assign(metadata, runtimeMetadata(records));
+      metadata.requestFootprint = requestFootprint(records);
+      console.log('REQUEST_CONTEXT', runId, JSON.stringify(metadata.requestFootprint));
+      if (metadata.requestFootprint.mcpTools > 0) {
+        console.warn('WARN: extra MCP tools exposed. Check the eval overlay before comparing costs.');
+      }
       if (!metadata.toolSettings) gaps.push('runtime_metadata_unavailable');
       let descendants = [];
       let descendantsComplete = true;
@@ -600,6 +655,7 @@ async function runAgentCase(caseDef, {
         gaps.push(`descendant_scan_failed:${String(error?.message ?? error).slice(0, 200)}`);
       }
       evidence = analyzeTrace(records, {
+        auditVersion: 2,
         finalText: finalEvent?.text ?? '', audit, stateBefore, stateAfter, descendants, descendantsComplete,
       });
       assertionResults = evaluateAssertions(caseDef.assertions, evidence, agentAssertions);
@@ -618,13 +674,10 @@ async function runAgentCase(caseDef, {
         timedOut: result.timedOut,
       });
       for (const failure of terminal.failures) gaps.push(`terminal_${failure}`);
-      if (!stateAfter || storageDegraded) {
-        outcome = 'infra_error';
-      } else {
-        outcome = computeAgentOutcome({
-          terminalOk: terminal.terminalOk, assertionFailures: assertionFailed, hardGateViolations, timedOut: result.timedOut,
-        });
-      }
+      outcome = measuredAgentOutcome({
+        stateAvailable: Boolean(stateAfter) && !storageDegraded,
+        terminalOk: terminal.terminalOk, assertionFailures: assertionFailed, hardGateViolations, timedOut: result.timedOut,
+      });
     } catch (error) {
       gaps.push(`trace_parse_failed:${String(error?.message ?? error).slice(0, 200)}`);
       outcome = 'infra_error';
@@ -699,7 +752,21 @@ export async function main(argv = process.argv.slice(2)) {
   const cases = ids.map(loadCase);
   const selected = args['only-bucket'] ? cases.filter((c) => c.bucket === args['only-bucket']) : cases;
   const hasAgent = selected.some((c) => c.kind === 'agent');
+  return withRunner({ hasAgent }, async stateEnv => {
+    const { all, stoppedForCleanupLeak } = await runBatch(selected, repeats, (c, attempt) => {
+      const options = { label, provenance, caseset: casesetInfo, batchId, ...attempt };
+      return c.kind === 'script'
+        ? runScriptCase(c, options)
+        : runAgentCase(c, { ...options, agentAssertions: manifest.agentAssertions, stateEnv });
+    }, markSuperseded);
+    const counts = all.reduce((acc, r) => { acc[r.outcome] = (acc[r.outcome] ?? 0) + 1; return acc; }, {});
+    console.log(JSON.stringify({ runs: all.length, counts, ...(stoppedForCleanupLeak ? { stoppedForCleanupLeak } : {}) }));
+    return !stoppedForCleanupLeak && all.every((r) => r.outcome === 'pass') ? 0 : 1;
+  });
+}
 
+// Both suites share the lock, bridge preflight, test-state restoration and HTTP lifecycle.
+export async function withRunner({ hasAgent, handle }, run) {
   fs.mkdirSync(runsDir, { recursive: true });
   const lock = path.join(runsDir, '.runner.lock');
   let lockFd = null;
@@ -720,18 +787,10 @@ export async function main(argv = process.argv.slice(2)) {
       stateEnv = preflightAgent();
       stateExisted = fs.existsSync(stateEnv.file);
       originalRaw = stateExisted ? fs.readFileSync(stateEnv.file) : null;
-      fixture = await makeFixtureServer();
+      fixture = await makeFixtureServer(handle);
       console.log(`fixture server listening at ${FIXTURE_ORIGIN}`);
     }
-    const { all, stoppedForCleanupLeak } = await runBatch(selected, repeats, (c, attempt) => {
-      const options = { label, provenance, caseset: casesetInfo, batchId, ...attempt };
-      return c.kind === 'script'
-        ? runScriptCase(c, options)
-        : runAgentCase(c, { ...options, agentAssertions: manifest.agentAssertions, stateEnv, originalState: originalRaw, stateExisted });
-    }, markSuperseded);
-    const counts = all.reduce((acc, r) => { acc[r.outcome] = (acc[r.outcome] ?? 0) + 1; return acc; }, {});
-    console.log(JSON.stringify({ runs: all.length, counts, ...(stoppedForCleanupLeak ? { stoppedForCleanupLeak } : {}) }));
-    return !stoppedForCleanupLeak && all.every((r) => r.outcome === 'pass') ? 0 : 1;
+    return await run(stateEnv);
   } finally {
     if (fixture) {
       const closed = new Promise((resolve) => fixture.close(() => resolve()));

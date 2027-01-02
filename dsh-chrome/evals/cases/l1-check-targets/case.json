@@ -1,0 +1,13 @@
+{
+  "id": "l1-check-targets",
+  "version": 3,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 同组双勾选的预检、中断回执与终态核验",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/check-targets.test.mjs",
+  "timeoutMs": 60000
+}

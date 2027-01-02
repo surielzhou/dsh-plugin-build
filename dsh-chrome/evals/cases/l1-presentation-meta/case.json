@@ -1,6 +1,6 @@
 {
   "id": "l1-presentation-meta",
-  "version": 1,
+  "version": 3,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 presentationMeta 投影",

@@ -1,6 +1,6 @@
 {
   "id": "l1-eval-trace",
-  "version": 18,
+  "version": 22,
   "kind": "script",
   "bucket": "l1_script",
   "title": "L1 eval trace 权限/子会话/断言契约",

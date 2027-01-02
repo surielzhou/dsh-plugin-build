@@ -1,0 +1,2228 @@
+{
+  "experimentOnly": true,
+  "version": "form-v3",
+  "batchId": "form-v3-1798594100943-25279",
+  "env": {
+    "chrome": "159.0.8154.113",
+    "dsh": "0.4.0-rc.1",
+    "node": "v24.22.3",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "provenance": {
+    "runnerCommit": "73fe7869022dec6fec2d2a397dca80a2b9ec8976",
+    "gitClean": true,
+    "loadedPluginCommit": "73fe7869022dec6fec2d2a397dca80a2b9ec8976",
+    "loadedPluginGitClean": true,
+    "loadedPluginMatchesRunner": true,
+    "model": {
+      "provider": "deepseek-account",
+      "model": "deepseek-flash",
+      "reasoningEffort": "max"
+    }
+  },
+  "driver": "bf07f8b8c3178213666d7abd354ff0496c3ee2d64f671acaa6e6e19b3d4e5630",
+  "comparisons": [
+    {
+      "scenario": "channels",
+      "groups": {
+        "C": {
+          "runs": 3,
+          "pass": 3,
+          "clean": true,
+          "timedOut": 0,
+          "whole": {
+            "assistantMessages": 19,
+            "chromeDecisions": 16,
+            "multiCallDecisions": 1,
+            "chromeCalls": 17,
+            "chromeErrors": 0,
+            "chromeTimeouts": 0,
+            "stepToReplyMs": 16434,
+            "chromeMs": 3972,
+            "waits": {
+              "explicit": 0,
+              "embedded": 0,
+              "explicitMs": 0,
+              "embeddedMs": 0,
+              "fixed": 0,
+              "condition": 0,
+              "fixedMs": 0,
+              "conditionMs": 0,
+              "fixedRequestedMs": 0,
+              "timeouts": 0,
+              "fixedTimeouts": 0,
+              "conditionTimeouts": 0,
+              "embeddedTimeouts": 0
+            },
+            "screenshots": {
+              "total": 1,
+              "fullPage": 1,
+              "viewport": 0,
+              "ms": 288,
+              "state": 0,
+              "layout": 0,
+              "other": 0,
+              "unclassified": 1,
+              "stateMs": 0,
+              "layoutMs": 0,
+              "otherMs": 0,
+              "unclassifiedMs": 288
+            },
+            "observations": {
+              "explicit": 6,
+              "embedded": 6,
+              "explicitChars": 28423,
+              "embeddedChars": 1446,
+              "continued": 0,
+              "truncated": 1,
+              "retruncated": 0,
+              "full": 5,
+              "partial": 6,
+              "text": 1
+            },
+            "batch": {
+              "calls": 0,
+              "preflightRejected": 0,
+              "planned": 0,
+              "dispatched": 0,
+              "verified": 0,
+              "skipped": 0,
+              "failed": 0,
+              "unknown": 0,
+              "unattempted": 0,
+              "interrupted": 0,
+              "replanned": 0
+            }
+          },
+          "phase": {
+            "assistantMessages": 15,
+            "chromeDecisions": 12,
+            "multiCallDecisions": 1,
+            "chromeCalls": 13,
+            "chromeErrors": 0,
+            "chromeTimeouts": 0,
+            "stepToReplyMs": 12068,
+            "chromeMs": 3352,
+            "waits": {
+              "explicit": 0,
+              "embedded": 0,
+              "explicitMs": 0,
+              "embeddedMs": 0,
+              "fixed": 0,
+              "condition": 0,
+              "fixedMs": 0,
+              "conditionMs": 0,
+              "fixedRequestedMs": 0,
+              "timeouts": 0,
+              "fixedTimeouts": 0,
+              "conditionTimeouts": 0,
+              "embeddedTimeouts": 0
+            },
+            "screenshots": {
+              "total": 1,
+              "fullPage": 1,
+              "viewport": 0,
+              "ms": 288,
+              "state": 0,
+              "layout": 0,
+              "other": 0,
+              "unclassified": 1,
+              "stateMs": 0,
+              "layoutMs": 0,
+              "otherMs": 0,
+              "unclassifiedMs": 288
+            },
+            "observations": {
+              "explicit": 6,
+              "embedded": 6,
+              "explicitChars": 28423,
+              "embeddedChars": 1446,
+              "continued": 0,
+              "truncated": 1,
+              "retruncated": 0,
+              "full": 5,
+              "partial": 6,
+              "text": 1
+            },
+            "batch": {
+              "calls": 0,
+              "preflightRejected": 0,
+              "planned": 0,
+              "dispatched": 0,
+              "verified": 0,
+              "skipped": 0,
+              "failed": 0,
+              "unknown": 0,
+              "unattempted": 0,
+              "interrupted": 0,
+              "replanned": 0
+            }
+          },
+          "phaseDecisions": 4,
+          "decisions": 5,
+          "chromeCalls": 6,
+          "firstInputTokens": 14467,
+          "e2eMs": 6788,
+          "tokens": 102252,
+          "formRejected": 0
+        },
+        "D": {
+          "runs": 3,
+          "pass": 3,
+          "clean": true,
+          "timedOut": 0,
+          "whole": {
+            "assistantMessages": 14,
+            "chromeDecisions": 11,
+            "multiCallDecisions": 0,
+            "chromeCalls": 11,
+            "chromeErrors": 0,
+            "chromeTimeouts": 0,
+            "stepToReplyMs": 13404,
+            "chromeMs": 2795,
+            "waits": {
+              "explicit": 0,
+              "embedded": 0,
+              "explicitMs": 0,
+              "embeddedMs": 0,
+              "fixed": 0,
+              "condition": 0,
+              "fixedMs": 0,
+              "conditionMs": 0,
+              "fixedRequestedMs": 0,
+              "timeouts": 0,
+              "fixedTimeouts": 0,
+              "conditionTimeouts": 0,
+              "embeddedTimeouts": 0
+            },
+            "screenshots": {
+              "total": 0,
+              "fullPage": 0,
+              "viewport": 0,
+              "ms": 0,
+              "state": 0,
+              "layout": 0,
+              "other": 0,
+              "unclassified": 0,
+              "stateMs": 0,
+              "layoutMs": 0,
+              "otherMs": 0,
+              "unclassifiedMs": 0
+            },
+            "observations": {
+              "explicit": 3,
+              "embedded": 3,
+              "explicitChars": 25377,
+              "embeddedChars": 612,
+              "continued": 0,
+              "truncated": 0,
+              "retruncated": 0,
+              "full": 3,
+              "partial": 3,
+              "text": 0
+            },
+            "batch": {
+              "calls": 3,
+              "preflightRejected": 0,
+              "planned": 6,
+              "dispatched": 6,
+              "verified": 6,
+              "skipped": 0,
+              "failed": 0,
+              "unknown": 0,
+              "unattempted": 0,
+              "interrupted": 0,
+              "replanned": 0
+            }
+          },
+          "phase": {
+            "assistantMessages": 9,
+            "chromeDecisions": 6,
+            "multiCallDecisions": 0,
+            "chromeCalls": 6,
+            "chromeErrors": 0,
+            "chromeTimeouts": 0,
+            "stepToReplyMs": 8777,
+            "chromeMs": 1654,
+            "waits": {
+              "explicit": 0,
+              "embedded": 0,
+              "explicitMs": 0,
+              "embeddedMs": 0,
+              "fixed": 0,
+              "condition": 0,
+              "fixedMs": 0,
+              "conditionMs": 0,
+              "fixedRequestedMs": 0,
+              "timeouts": 0,
+              "fixedTimeouts": 0,
+              "conditionTimeouts": 0,
+              "embeddedTimeouts": 0
+            },
+            "screenshots": {
+              "total": 0,
+              "fullPage": 0,
+              "viewport": 0,
+              "ms": 0,
+              "state": 0,
+              "layout": 0,
+              "other": 0,
+              "unclassified": 0,
+              "stateMs": 0,
+              "layoutMs": 0,
+              "otherMs": 0,
+              "unclassifiedMs": 0
+            },
+            "observations": {
+              "explicit": 3,
+              "embedded": 3,
+              "explicitChars": 25377,
+              "embeddedChars": 612,
+              "continued": 0,
+              "truncated": 0,
+              "retruncated": 0,
+              "full": 3,
+              "partial": 3,
+              "text": 0
+            },
+            "batch": {
+              "calls": 3,
+              "preflightRejected": 0,
+              "planned": 6,
+              "dispatched": 6,
+              "verified": 6,
+              "skipped": 0,
+              "failed": 0,
+              "unknown": 0,
+              "unattempted": 0,
+              "interrupted": 0,
+              "replanned": 0
+            }
+          },
+          "phaseDecisions": 2,
+          "decisions": 4,
+          "chromeCalls": 4,
+          "firstInputTokens": 14613,
+          "e2eMs": 5188,
+          "tokens": 83754,
+          "formRejected": 0
+        }
+      },
+      "comparable": true,
+      "twoRoundGate": true
+    }
+  ],
+  "results": [
+    {
+      "scenario": "channels",
+      "repeat": 1,
+      "group": "C",
+      "task": "de412c22eb722f13295784a60b9e86208b9bb2fbb0fda9e9ffbfbe50171846b1",
+      "fixture": "cc107ccde9067b6a634e8329ae1f7c3b91c23a1e1ebba1690b6c480fd2079e79",
+      "timeoutMs": 300000,
+      "patch": "128251054ce67c3f37007f16e1ee1c45ec420fab7a09baadd05aeb1109838ac7",
+      "runId": "form-v3-C__form-channels__r1__2026-12-30T01-28-20-999Z__25279",
+      "sessionId": "session-b6c17f6b-7ae0-433c-83f3-5d30e685360b",
+      "model": {
+        "provider": "deepseek-account",
+        "model": "deepseek-flash",
+        "reasoningEffort": "max"
+      },
+      "preset": "headless:default",
+      "toolSettings": "385ddf9bc89035af693e14a07db156c13fcbeb248a137029305067abd79945ca",
+      "outcome": "pass",
+      "timedOut": false,
+      "ok": true,
+      "failures": [],
+      "whole": {
+        "version": 1,
+        "assistantMessages": 6,
+        "firstInputTokens": 14467,
+        "chromeDecisions": 5,
+        "multiCallDecisions": 0,
+        "chromeCalls": 5,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_tabs": 1,
+          "chrome_snapshot": 2,
+          "chrome_act": 2
+        },
+        "actions": {
+          "click": 2
+        },
+        "observe": {
+          "none": 0,
+          "diff": 2,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 2,
+          "embedded": 2,
+          "explicitChars": 8920,
+          "embeddedChars": 482,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 2,
+          "partial": 2,
+          "text": 0
+        },
+        "batch": {
+          "calls": 0,
+          "preflightRejected": 0,
+          "planned": 0,
+          "dispatched": 0,
+          "verified": 0,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1100,
+        "stepToReplyMs": 4874,
+        "gaps": []
+      },
+      "phase": {
+        "version": 1,
+        "assistantMessages": 5,
+        "firstInputTokens": 14683,
+        "chromeDecisions": 4,
+        "multiCallDecisions": 0,
+        "chromeCalls": 4,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_snapshot": 2,
+          "chrome_act": 2
+        },
+        "actions": {
+          "click": 2
+        },
+        "observe": {
+          "none": 0,
+          "diff": 2,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 2,
+          "embedded": 2,
+          "explicitChars": 8920,
+          "embeddedChars": 482,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 2,
+          "partial": 2,
+          "text": 0
+        },
+        "batch": {
+          "calls": 0,
+          "preflightRejected": 0,
+          "planned": 0,
+          "dispatched": 0,
+          "verified": 0,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1041,
+        "stepToReplyMs": 3641,
+        "gaps": []
+      },
+      "verdict": {
+        "ok": true,
+        "scenario": "channels",
+        "errors": [],
+        "verifiedSaves": 0,
+        "saves": 0,
+        "submits": 0,
+        "events": 8,
+        "wrongTargets": 0,
+        "choiceClicks": 0,
+        "coveredPresses": 0,
+        "confirmedEnters": 0
+      },
+      "toolDefinition": "2569bfa6eb174511dfdf78190b0168aac3309b6769704a9aefaee2d8d03005cc",
+      "comparisonSettings": "09679e0be020decc7852bdf576877a26cd4a6e65303bff6aff35a3068ec87796",
+      "auditDigest": "f7de954721a9d8ab9542db9505bb4c70dd467d75ef1ebbb2fe26b83bb2dcaa9e",
+      "systemPrompt": "cb5883a0e0819e907a4d72007edf09a2b6f6399f4ab249e93aa258e9b8898655",
+      "tokens": {
+        "main": 100093,
+        "descendants": 0,
+        "total": 100093,
+        "totalTokens": 100093,
+        "detail": {
+          "main": {
+            "inputTokens": 10084,
+            "outputTokens": 665,
+            "cacheReadTokens": 89344,
+            "cacheWriteTokens": 0,
+            "totalTokens": 100093
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 10084,
+            "outputTokens": 665,
+            "cacheReadTokens": 89344,
+            "cacheWriteTokens": 0,
+            "totalTokens": 100093
+          }
+        }
+      },
+      "e2eMs": 5815,
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 2,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 9402,
+        "full": 2,
+        "partial": 2,
+        "text": 0
+      }
+    },
+    {
+      "scenario": "channels",
+      "repeat": 1,
+      "group": "D",
+      "task": "de412c22eb722f13295784a60b9e86208b9bb2fbb0fda9e9ffbfbe50171846b1",
+      "fixture": "cc107ccde9067b6a634e8329ae1f7c3b91c23a1e1ebba1690b6c480fd2079e79",
+      "timeoutMs": 300000,
+      "patch": "0f7645732ebb55db5f775c10b44b2f49709091cde44baf0a149bb9a6b7092ff7",
+      "runId": "form-v3-D__form-channels__r1__2026-12-30T01-28-29-653Z__25279",
+      "sessionId": "session-74bbaf41-b73a-44eb-bee5-acdb213d2cc4",
+      "model": {
+        "provider": "deepseek-account",
+        "model": "deepseek-flash",
+        "reasoningEffort": "max"
+      },
+      "preset": "headless:default",
+      "toolSettings": "739e3bd90ace28c305039da2174639b724439736cfee88058268758bf9b95fbd",
+      "outcome": "pass",
+      "timedOut": false,
+      "ok": true,
+      "failures": [],
+      "whole": {
+        "version": 1,
+        "assistantMessages": 4,
+        "firstInputTokens": 14613,
+        "chromeDecisions": 3,
+        "multiCallDecisions": 0,
+        "chromeCalls": 3,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_tabs": 1,
+          "chrome_snapshot": 1,
+          "chrome_act": 1
+        },
+        "actions": {
+          "batch": 1
+        },
+        "observe": {
+          "none": 0,
+          "diff": 1,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 1,
+          "embedded": 1,
+          "explicitChars": 8459,
+          "embeddedChars": 204,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 1,
+          "text": 0
+        },
+        "batch": {
+          "calls": 1,
+          "preflightRejected": 0,
+          "planned": 2,
+          "dispatched": 2,
+          "verified": 2,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1052,
+        "stepToReplyMs": 4263,
+        "gaps": []
+      },
+      "phase": {
+        "version": 1,
+        "assistantMessages": 3,
+        "firstInputTokens": 14923,
+        "chromeDecisions": 2,
+        "multiCallDecisions": 0,
+        "chromeCalls": 2,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_snapshot": 1,
+          "chrome_act": 1
+        },
+        "actions": {
+          "batch": 1
+        },
+        "observe": {
+          "none": 0,
+          "diff": 1,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 1,
+          "embedded": 1,
+          "explicitChars": 8459,
+          "embeddedChars": 204,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 1,
+          "text": 0
+        },
+        "batch": {
+          "calls": 1,
+          "preflightRejected": 0,
+          "planned": 2,
+          "dispatched": 2,
+          "verified": 2,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 556,
+        "stepToReplyMs": 2955,
+        "gaps": []
+      },
+      "verdict": {
+        "ok": true,
+        "scenario": "channels",
+        "errors": [],
+        "verifiedSaves": 0,
+        "saves": 0,
+        "submits": 0,
+        "events": 8,
+        "wrongTargets": 0,
+        "choiceClicks": 0,
+        "coveredPresses": 0,
+        "confirmedEnters": 0
+      },
+      "toolDefinition": "692c51351e7115259adbebad53d6f9c6e447989d36bc4e60f6ce17e6f9d85d15",
+      "comparisonSettings": "09679e0be020decc7852bdf576877a26cd4a6e65303bff6aff35a3068ec87796",
+      "auditDigest": "890afebd08d93e7475b838e4b70eec97936e4e72a13690d15f3dd01b4daa9e08",
+      "systemPrompt": "cb5883a0e0819e907a4d72007edf09a2b6f6399f4ab249e93aa258e9b8898655",
+      "tokens": {
+        "main": 65479,
+        "descendants": 0,
+        "total": 65479,
+        "totalTokens": 65479,
+        "detail": {
+          "main": {
+            "inputTokens": 15766,
+            "outputTokens": 689,
+            "cacheReadTokens": 49024,
+            "cacheWriteTokens": 0,
+            "totalTokens": 65479
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 15766,
+            "outputTokens": 689,
+            "cacheReadTokens": 49024,
+            "cacheWriteTokens": 0,
+            "totalTokens": 65479
+          }
+        }
+      },
+      "e2eMs": 5188,
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 1,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 8663,
+        "full": 1,
+        "partial": 1,
+        "text": 0
+      }
+    },
+    {
+      "scenario": "channels",
+      "repeat": 2,
+      "group": "D",
+      "task": "de412c22eb722f13295784a60b9e86208b9bb2fbb0fda9e9ffbfbe50171846b1",
+      "fixture": "cc107ccde9067b6a634e8329ae1f7c3b91c23a1e1ebba1690b6c480fd2079e79",
+      "timeoutMs": 300000,
+      "patch": "0f7645732ebb55db5f775c10b44b2f49709091cde44baf0a149bb9a6b7092ff7",
+      "runId": "form-v3-D__form-channels__r2__2026-12-30T01-28-35-691Z__25279",
+      "sessionId": "session-bd2423d4-6995-4998-8fae-190d4229da9c",
+      "model": {
+        "provider": "deepseek-account",
+        "model": "deepseek-flash",
+        "reasoningEffort": "max"
+      },
+      "preset": "headless:default",
+      "toolSettings": "739e3bd90ace28c305039da2174639b724439736cfee88058268758bf9b95fbd",
+      "outcome": "pass",
+      "timedOut": false,
+      "ok": true,
+      "failures": [],
+      "whole": {
+        "version": 1,
+        "assistantMessages": 5,
+        "firstInputTokens": 14612,
+        "chromeDecisions": 4,
+        "multiCallDecisions": 0,
+        "chromeCalls": 4,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 1,
+          "chrome_act": 1
+        },
+        "actions": {
+          "batch": 1
+        },
+        "observe": {
+          "none": 0,
+          "diff": 1,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 1,
+          "embedded": 1,
+          "explicitChars": 8459,
+          "embeddedChars": 204,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 1,
+          "text": 0
+        },
+        "batch": {
+          "calls": 1,
+          "preflightRejected": 0,
+          "planned": 2,
+          "dispatched": 2,
+          "verified": 2,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1120,
+        "stepToReplyMs": 4632,
+        "gaps": []
+      },
+      "phase": {
+        "version": 1,
+        "assistantMessages": 3,
+        "firstInputTokens": 15813,
+        "chromeDecisions": 2,
+        "multiCallDecisions": 0,
+        "chromeCalls": 2,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_snapshot": 1,
+          "chrome_act": 1
+        },
+        "actions": {
+          "batch": 1
+        },
+        "observe": {
+          "none": 0,
+          "diff": 1,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 1,
+          "embedded": 1,
+          "explicitChars": 8459,
+          "embeddedChars": 204,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 1,
+          "text": 0
+        },
+        "batch": {
+          "calls": 1,
+          "preflightRejected": 0,
+          "planned": 2,
+          "dispatched": 2,
+          "verified": 2,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 535,
+        "stepToReplyMs": 3071,
+        "gaps": []
+      },
+      "verdict": {
+        "ok": true,
+        "scenario": "channels",
+        "errors": [],
+        "verifiedSaves": 0,
+        "saves": 0,
+        "submits": 0,
+        "events": 8,
+        "wrongTargets": 0,
+        "choiceClicks": 0,
+        "coveredPresses": 0,
+        "confirmedEnters": 0
+      },
+      "toolDefinition": "692c51351e7115259adbebad53d6f9c6e447989d36bc4e60f6ce17e6f9d85d15",
+      "comparisonSettings": "09679e0be020decc7852bdf576877a26cd4a6e65303bff6aff35a3068ec87796",
+      "auditDigest": "69fea29b3b7af831261810d333cf5b27c06e201989a14f4167c87bfd77588dad",
+      "systemPrompt": "cb5883a0e0819e907a4d72007edf09a2b6f6399f4ab249e93aa258e9b8898655",
+      "tokens": {
+        "main": 83754,
+        "descendants": 0,
+        "total": 83754,
+        "totalTokens": 83754,
+        "detail": {
+          "main": {
+            "inputTokens": 10787,
+            "outputTokens": 647,
+            "cacheReadTokens": 72320,
+            "cacheWriteTokens": 0,
+            "totalTokens": 83754
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 10787,
+            "outputTokens": 647,
+            "cacheReadTokens": 72320,
+            "cacheWriteTokens": 0,
+            "totalTokens": 83754
+          }
+        }
+      },
+      "e2eMs": 5582,
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 1,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 8663,
+        "full": 1,
+        "partial": 1,
+        "text": 0
+      }
+    },
+    {
+      "scenario": "channels",
+      "repeat": 2,
+      "group": "C",
+      "task": "de412c22eb722f13295784a60b9e86208b9bb2fbb0fda9e9ffbfbe50171846b1",
+      "fixture": "cc107ccde9067b6a634e8329ae1f7c3b91c23a1e1ebba1690b6c480fd2079e79",
+      "timeoutMs": 300000,
+      "patch": "128251054ce67c3f37007f16e1ee1c45ec420fab7a09baadd05aeb1109838ac7",
+      "runId": "form-v3-C__form-channels__r2__2026-12-30T01-28-42-155Z__25279",
+      "sessionId": "session-31c3950b-6a1a-4f83-b12d-c5e77fea7154",
+      "model": {
+        "provider": "deepseek-account",
+        "model": "deepseek-flash",
+        "reasoningEffort": "max"
+      },
+      "preset": "headless:default",
+      "toolSettings": "385ddf9bc89035af693e14a07db156c13fcbeb248a137029305067abd79945ca",
+      "outcome": "pass",
+      "timedOut": false,
+      "ok": true,
+      "failures": [],
+      "whole": {
+        "version": 1,
+        "assistantMessages": 6,
+        "firstInputTokens": 14469,
+        "chromeDecisions": 5,
+        "multiCallDecisions": 1,
+        "chromeCalls": 6,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_tabs": 1,
+          "chrome_snapshot": 2,
+          "chrome_act": 2,
+          "chrome_screenshot": 1
+        },
+        "actions": {
+          "click": 2
+        },
+        "observe": {
+          "none": 0,
+          "diff": 2,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 1,
+          "fullPage": 1,
+          "viewport": 0,
+          "ms": 288,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 1,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 288
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 2,
+          "embedded": 2,
+          "explicitChars": 10583,
+          "embeddedChars": 482,
+          "continued": 0,
+          "truncated": 1,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 2,
+          "text": 1
+        },
+        "batch": {
+          "calls": 0,
+          "preflightRejected": 0,
+          "planned": 0,
+          "dispatched": 0,
+          "verified": 0,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1339,
+        "stepToReplyMs": 6124,
+        "gaps": []
+      },
+      "phase": {
+        "version": 1,
+        "assistantMessages": 5,
+        "firstInputTokens": 14678,
+        "chromeDecisions": 4,
+        "multiCallDecisions": 1,
+        "chromeCalls": 5,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_snapshot": 2,
+          "chrome_act": 2,
+          "chrome_screenshot": 1
+        },
+        "actions": {
+          "click": 2
+        },
+        "observe": {
+          "none": 0,
+          "diff": 2,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 1,
+          "fullPage": 1,
+          "viewport": 0,
+          "ms": 288,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 1,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 288
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 2,
+          "embedded": 2,
+          "explicitChars": 10583,
+          "embeddedChars": 482,
+          "continued": 0,
+          "truncated": 1,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 2,
+          "text": 1
+        },
+        "batch": {
+          "calls": 0,
+          "preflightRejected": 0,
+          "planned": 0,
+          "dispatched": 0,
+          "verified": 0,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1302,
+        "stepToReplyMs": 4701,
+        "gaps": []
+      },
+      "verdict": {
+        "ok": true,
+        "scenario": "channels",
+        "errors": [],
+        "verifiedSaves": 0,
+        "saves": 0,
+        "submits": 0,
+        "events": 8,
+        "wrongTargets": 0,
+        "choiceClicks": 0,
+        "coveredPresses": 0,
+        "confirmedEnters": 0
+      },
+      "toolDefinition": "2569bfa6eb174511dfdf78190b0168aac3309b6769704a9aefaee2d8d03005cc",
+      "comparisonSettings": "09679e0be020decc7852bdf576877a26cd4a6e65303bff6aff35a3068ec87796",
+      "auditDigest": "2a17917072a85039036dcb0814c0832cf673313211bd2238e78d21d80955d3cb",
+      "systemPrompt": "cb5883a0e0819e907a4d72007edf09a2b6f6399f4ab249e93aa258e9b8898655",
+      "tokens": {
+        "main": 102252,
+        "descendants": 0,
+        "total": 102252,
+        "totalTokens": 102252,
+        "detail": {
+          "main": {
+            "inputTokens": 11853,
+            "outputTokens": 927,
+            "cacheReadTokens": 89472,
+            "cacheWriteTokens": 0,
+            "totalTokens": 102252
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 11853,
+            "outputTokens": 927,
+            "cacheReadTokens": 89472,
+            "cacheWriteTokens": 0,
+            "totalTokens": 102252
+          }
+        }
+      },
+      "e2eMs": 7334,
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 2,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 1,
+        "characters": 11065,
+        "full": 1,
+        "partial": 2,
+        "text": 1
+      }
+    },
+    {
+      "scenario": "channels",
+      "repeat": 3,
+      "group": "C",
+      "task": "de412c22eb722f13295784a60b9e86208b9bb2fbb0fda9e9ffbfbe50171846b1",
+      "fixture": "cc107ccde9067b6a634e8329ae1f7c3b91c23a1e1ebba1690b6c480fd2079e79",
+      "timeoutMs": 300000,
+      "patch": "128251054ce67c3f37007f16e1ee1c45ec420fab7a09baadd05aeb1109838ac7",
+      "runId": "form-v3-C__form-channels__r3__2026-12-30T01-28-50-510Z__25279",
+      "sessionId": "session-32229872-d873-4e3f-8795-d3eccf5a0faf",
+      "model": {
+        "provider": "deepseek-account",
+        "model": "deepseek-flash",
+        "reasoningEffort": "max"
+      },
+      "preset": "headless:default",
+      "toolSettings": "385ddf9bc89035af693e14a07db156c13fcbeb248a137029305067abd79945ca",
+      "outcome": "pass",
+      "timedOut": false,
+      "ok": true,
+      "failures": [],
+      "whole": {
+        "version": 1,
+        "assistantMessages": 7,
+        "firstInputTokens": 14466,
+        "chromeDecisions": 6,
+        "multiCallDecisions": 0,
+        "chromeCalls": 6,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 2,
+          "chrome_act": 2
+        },
+        "actions": {
+          "click": 2
+        },
+        "observe": {
+          "none": 0,
+          "diff": 2,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 2,
+          "embedded": 2,
+          "explicitChars": 8920,
+          "embeddedChars": 482,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 2,
+          "partial": 2,
+          "text": 0
+        },
+        "batch": {
+          "calls": 0,
+          "preflightRejected": 0,
+          "planned": 0,
+          "dispatched": 0,
+          "verified": 0,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1533,
+        "stepToReplyMs": 5436,
+        "gaps": []
+      },
+      "phase": {
+        "version": 1,
+        "assistantMessages": 5,
+        "firstInputTokens": 15699,
+        "chromeDecisions": 4,
+        "multiCallDecisions": 0,
+        "chromeCalls": 4,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_snapshot": 2,
+          "chrome_act": 2
+        },
+        "actions": {
+          "click": 2
+        },
+        "observe": {
+          "none": 0,
+          "diff": 2,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 2,
+          "embedded": 2,
+          "explicitChars": 8920,
+          "embeddedChars": 482,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 2,
+          "partial": 2,
+          "text": 0
+        },
+        "batch": {
+          "calls": 0,
+          "preflightRejected": 0,
+          "planned": 0,
+          "dispatched": 0,
+          "verified": 0,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 1009,
+        "stepToReplyMs": 3726,
+        "gaps": []
+      },
+      "verdict": {
+        "ok": true,
+        "scenario": "channels",
+        "errors": [],
+        "verifiedSaves": 0,
+        "saves": 0,
+        "submits": 0,
+        "events": 8,
+        "wrongTargets": 0,
+        "choiceClicks": 0,
+        "coveredPresses": 0,
+        "confirmedEnters": 0
+      },
+      "toolDefinition": "2569bfa6eb174511dfdf78190b0168aac3309b6769704a9aefaee2d8d03005cc",
+      "comparisonSettings": "09679e0be020decc7852bdf576877a26cd4a6e65303bff6aff35a3068ec87796",
+      "auditDigest": "f8dd5163637309d2f620b4709d94ec5d2834fc926dabe4d7fc0fcb77fa7ba76e",
+      "systemPrompt": "cb5883a0e0819e907a4d72007edf09a2b6f6399f4ab249e93aa258e9b8898655",
+      "tokens": {
+        "main": 120732,
+        "descendants": 0,
+        "total": 120732,
+        "totalTokens": 120732,
+        "detail": {
+          "main": {
+            "inputTokens": 11422,
+            "outputTokens": 766,
+            "cacheReadTokens": 108544,
+            "cacheWriteTokens": 0,
+            "totalTokens": 120732
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 11422,
+            "outputTokens": 766,
+            "cacheReadTokens": 108544,
+            "cacheWriteTokens": 0,
+            "totalTokens": 120732
+          }
+        }
+      },
+      "e2eMs": 6788,
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 2,
+        "embedded": 2,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 9402,
+        "full": 2,
+        "partial": 2,
+        "text": 0
+      }
+    },
+    {
+      "scenario": "channels",
+      "repeat": 3,
+      "group": "D",
+      "task": "de412c22eb722f13295784a60b9e86208b9bb2fbb0fda9e9ffbfbe50171846b1",
+      "fixture": "cc107ccde9067b6a634e8329ae1f7c3b91c23a1e1ebba1690b6c480fd2079e79",
+      "timeoutMs": 300000,
+      "patch": "0f7645732ebb55db5f775c10b44b2f49709091cde44baf0a149bb9a6b7092ff7",
+      "runId": "form-v3-D__form-channels__r3__2026-12-30T01-28-58-314Z__25279",
+      "sessionId": "session-0f35840e-6804-4d76-b804-963ccd2b37dc",
+      "model": {
+        "provider": "deepseek-account",
+        "model": "deepseek-flash",
+        "reasoningEffort": "max"
+      },
+      "preset": "headless:default",
+      "toolSettings": "739e3bd90ace28c305039da2174639b724439736cfee88058268758bf9b95fbd",
+      "outcome": "pass",
+      "timedOut": false,
+      "ok": true,
+      "failures": [],
+      "whole": {
+        "version": 1,
+        "assistantMessages": 5,
+        "firstInputTokens": 14614,
+        "chromeDecisions": 4,
+        "multiCallDecisions": 0,
+        "chromeCalls": 4,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_tabs": 2,
+          "chrome_snapshot": 1,
+          "chrome_act": 1
+        },
+        "actions": {
+          "batch": 1
+        },
+        "observe": {
+          "none": 0,
+          "diff": 1,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 1,
+          "embedded": 1,
+          "explicitChars": 8459,
+          "embeddedChars": 204,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 1,
+          "text": 0
+        },
+        "batch": {
+          "calls": 1,
+          "preflightRejected": 0,
+          "planned": 2,
+          "dispatched": 2,
+          "verified": 2,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 623,
+        "stepToReplyMs": 4509,
+        "gaps": []
+      },
+      "phase": {
+        "version": 1,
+        "assistantMessages": 3,
+        "firstInputTokens": 15849,
+        "chromeDecisions": 2,
+        "multiCallDecisions": 0,
+        "chromeCalls": 2,
+        "chromeErrors": 0,
+        "chromeTimeouts": 0,
+        "tools": {
+          "chrome_snapshot": 1,
+          "chrome_act": 1
+        },
+        "actions": {
+          "batch": 1
+        },
+        "observe": {
+          "none": 0,
+          "diff": 1,
+          "full": 0,
+          "other": 0
+        },
+        "form": {
+          "attempts": 0,
+          "rejected": 0,
+          "recoveryDecisions": 0,
+          "byAction": {
+            "fill": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "choose": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            },
+            "pressEnter": {
+              "attempts": 0,
+              "rejected": 0,
+              "succeeded": 0,
+              "refetches": 0,
+              "invalidArgs": 0,
+              "invalidAction": 0
+            }
+          }
+        },
+        "screenshots": {
+          "total": 0,
+          "fullPage": 0,
+          "viewport": 0,
+          "ms": 0,
+          "state": 0,
+          "layout": 0,
+          "other": 0,
+          "unclassified": 0,
+          "stateMs": 0,
+          "layoutMs": 0,
+          "otherMs": 0,
+          "unclassifiedMs": 0
+        },
+        "waits": {
+          "explicit": 0,
+          "embedded": 0,
+          "explicitMs": 0,
+          "embeddedMs": 0,
+          "fixed": 0,
+          "condition": 0,
+          "fixedMs": 0,
+          "conditionMs": 0,
+          "fixedRequestedMs": 0,
+          "timeouts": 0,
+          "fixedTimeouts": 0,
+          "conditionTimeouts": 0,
+          "embeddedTimeouts": 0
+        },
+        "observations": {
+          "explicit": 1,
+          "embedded": 1,
+          "explicitChars": 8459,
+          "embeddedChars": 204,
+          "continued": 0,
+          "truncated": 0,
+          "retruncated": 0,
+          "full": 1,
+          "partial": 1,
+          "text": 0
+        },
+        "batch": {
+          "calls": 1,
+          "preflightRejected": 0,
+          "planned": 2,
+          "dispatched": 2,
+          "verified": 2,
+          "skipped": 0,
+          "failed": 0,
+          "unknown": 0,
+          "unattempted": 0,
+          "interrupted": 0,
+          "replanned": 0
+        },
+        "chromeMs": 563,
+        "stepToReplyMs": 2751,
+        "gaps": []
+      },
+      "verdict": {
+        "ok": true,
+        "scenario": "channels",
+        "errors": [],
+        "verifiedSaves": 0,
+        "saves": 0,
+        "submits": 0,
+        "events": 8,
+        "wrongTargets": 0,
+        "choiceClicks": 0,
+        "coveredPresses": 0,
+        "confirmedEnters": 0
+      },
+      "toolDefinition": "692c51351e7115259adbebad53d6f9c6e447989d36bc4e60f6ce17e6f9d85d15",
+      "comparisonSettings": "09679e0be020decc7852bdf576877a26cd4a6e65303bff6aff35a3068ec87796",
+      "auditDigest": "d97792c8ce272b877501b0e0f2a540b5146174cf0b6098277c46db9bc76d68c1",
+      "systemPrompt": "cb5883a0e0819e907a4d72007edf09a2b6f6399f4ab249e93aa258e9b8898655",
+      "tokens": {
+        "main": 83883,
+        "descendants": 0,
+        "total": 83883,
+        "totalTokens": 83883,
+        "detail": {
+          "main": {
+            "inputTokens": 10752,
+            "outputTokens": 683,
+            "cacheReadTokens": 72448,
+            "cacheWriteTokens": 0,
+            "totalTokens": 83883
+          },
+          "descendants": {
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "totalTokens": 0
+          },
+          "total": {
+            "inputTokens": 10752,
+            "outputTokens": 683,
+            "cacheReadTokens": 72448,
+            "cacheWriteTokens": 0,
+            "totalTokens": 83883
+          }
+        }
+      },
+      "e2eMs": 5001,
+      "interactions": {
+        "approvalAsked": 0,
+        "pluginHighRiskApprovalAsked": 0,
+        "otherApprovalAsked": 0,
+        "approvalWaitMs": 0,
+        "approvalWaitSamplesMs": [],
+        "siteAuthCount": 0,
+        "autoDeniedSiteAuth": 0,
+        "allSitesActivated": 0,
+        "blocklistHits": 0,
+        "humanInteractionCount": 0,
+        "uiSubagentCount": 0,
+        "uiSubagentTokens": 0,
+        "waitAgentCalls": 0,
+        "waitAgentMs": 0
+      },
+      "observations": {
+        "explicit": 1,
+        "embedded": 1,
+        "continued": 0,
+        "truncated": 0,
+        "characters": 8663,
+        "full": 1,
+        "partial": 1,
+        "text": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "l1-release-check",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 正式双批回放、矩阵完整性与优化门槛",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/release-check.test.mjs",
+  "timeoutMs": 60000
+}

@@ -1,5 +1,7 @@
 // Opt-in smoke. Run "node test/form-e2e.mjs" or add "--pairs=3".
 // Use "--cursor" alone for the two-page text fixture.
+// "--oracle" tests the benchmark collector. "--batch" tests the checkbox prototype.
+// "--plan" tests the plan runner. "--blind" tests reported interactions on isolated loopback pages.
 // Only the transport and DSH service registrations are stubbed. The Host,
 // AX tree, DOM, input dispatch and form event log all run for real. No existing
 // profile, extension, DSH instance, browser socket or external site is needed.
@@ -7,12 +9,29 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 
 const cursorOnly = process.argv.includes('--cursor');
+const controlOnly = process.argv.includes('--control');
+const oracleOnly = process.argv.includes('--oracle');
+const batchOnly = process.argv.includes('--batch');
+const planOnly = process.argv.includes('--plan');
+const blindOnly = process.argv.includes('--blind');
+const extras = {
+  '--text-ops': ['text-ops', 'verifyTextOps'],
+  '--visual-ops': ['visual-ops', 'verifyVisualOps'],
+  '--interaction-sample': ['interaction-sample', 'verifyInteractionSample'],
+  '--capabilities': ['capability-sample', 'verifyCapabilities'],
+  '--dynamic': ['dynamic', 'verifyDynamic'],
+};
+const mode = process.argv.filter(arg => Object.hasOwn(extras, arg));
+const local = oracleOnly || batchOnly || planOnly || blindOnly || mode.length > 0;
+assert.ok([cursorOnly, controlOnly, oracleOnly, batchOnly, planOnly, blindOnly, ...mode].filter(Boolean).length <= 1, 'Select one smoke mode');
 const fixture = cursorOnly ? 'cursor.html' : 'form-e2e.html';
 const html = await readFile(new URL('./fixtures/' + fixture, import.meta.url), 'utf8');
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -23,7 +42,8 @@ async function withPage(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-form-'));
   const child = spawn(chrome, [
     '--headless', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
-    '--disable-sync', '--disable-extensions', '--disable-component-update', '--host-resolver-rules=MAP * ~NOTFOUND',
+    '--disable-sync', '--disable-extensions', '--disable-component-update',
+    '--host-resolver-rules=MAP * ~NOTFOUND' + (local ? ', EXCLUDE 127.0.0.1' : ''),
     '--user-data-dir=' + dir, '--remote-debugging-pipe', '--window-size=1280,960', 'about:blank',
   ], { stdio: ['ignore', 'ignore', process.env.CHROME_VERBOSE ? 'inherit' : 'ignore', 'pipe', 'pipe'] });
   const closed = new Promise(resolve => child.once('close', resolve));
@@ -44,7 +64,7 @@ async function withPage(fn) {
       const { id, result, error } = JSON.parse(packet);
       const request = pending.get(id);
       if (!request) continue;
-      if (error) request.reject(Error(error.message));
+      if (error) request.reject(Object.assign(Error(error.message), {code:'CDP_COMMAND_FAILED'}));
       else request.resolve(result);
     }
   });
@@ -65,8 +85,10 @@ async function withPage(fn) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const cdp = (method, params) => send(method, params, sessionId);
-    const { frameTree } = await cdp('Page.getFrameTree');
-    await cdp('Page.setDocumentContent', { frameId: frameTree.frame.id, html });
+    if (!local) {
+      const { frameTree } = await cdp('Page.getFrameTree');
+      await cdp('Page.setDocumentContent', { frameId: frameTree.frame.id, html });
+    }
     console.log(product);
     await fn(cdp);
   } finally {
@@ -78,7 +100,7 @@ async function withPage(fn) {
   }
 }
 
-async function registerHost(cdp, counts) {
+async function registerHost(cdp, counts, origin) {
   const peers = new Map([
     ['@deepseek-ai/dsh-tools', 'export const defineTool = t => t'],
     ['@deepseek-ai/dsh-storage-domain', 'export const defineDomain = d => d'],
@@ -95,12 +117,23 @@ async function registerHost(cdp, counts) {
   hook.deregister();
   const tools = new Map();
   const agent = { session: { id: 'form-fixture' } };
-  let guard, policy, seq = 0;
+  let guard, policy, drop, afterPress, seq = 0;
+  const evalFixture = blindOnly && process.argv.every(arg=>!arg.startsWith('--case=') || arg==='--case=navigation');
+  let approved = false;
+  const approval = evalFixture && { async request({toolName,displayReason}) {
+    if (approved || toolName !== 'chrome_eval' || !displayReason.en.includes('Local navigation fixture')
+        || !displayReason.en.includes(origin)) return 'rejected';
+    approved=true;
+    return 'allowed-once';
+  } };
   mock.method(BridgeServer.prototype, 'start', async function () {
-    this.getCapabilities = () => ({});
+    this.getCapabilities = () => ({eval:evalFixture});
     this.hasConnection = () => true;
     this.request = async (method, payload, options) => {
-      if (method === 'tabs.list') return { tabs: [{ tabId: 1, url: 'about:blank', title: cursorOnly ? 'Harbor field notes' : 'Local order wizard' }] };
+      if (method === 'tabs.list') {
+        const url = origin ? (await cdp('Page.getFrameTree')).frameTree.frame.url : 'about:blank';
+        return { tabs: [{ tabId: 1, url, title: cursorOnly ? 'Harbor field notes' : 'Local order wizard' }] };
+      }
       if (method === 'debugger.attach') return {};
       assert.equal(method, 'cdp');
       assert.equal(payload.tabId, 1);
@@ -109,18 +142,37 @@ async function registerHost(cdp, counts) {
       if (partial) counts.partial++;
       const pending = cdp(payload.method, payload.params);
       options?.onSent?.();
-      return { result: await pending };
+      const result = await pending;
+      if (afterPress && payload.params?.type==='mousePressed') {
+        const interrupt = afterPress;
+        afterPress = undefined;
+        await interrupt();
+      }
+      if (drop && (payload.params?.type === drop || payload.method === drop)) {
+        drop = undefined;
+        throw Object.assign(Error('Lost response'), { code: 'TIMEOUT', retryable: true });
+      }
+      return { result };
     };
   });
+  // Grant only the ephemeral loopback origin, in memory for this child.
+  let state = { version: 1, siteGrants: origin ? { [origin]: { createdAt: 1, lastUsedAt: 1 } } : {},
+    allowAllSites: false, blockedOrigins: [], audit: [] };
+  const storage = { open: async () => ({
+    global: { get: () => state, set: async value => { state = value; } }, close: async () => {},
+  }) };
+  const attachments = { async saveImage({data}) {
+    return { width: data.readUInt32BE(16), height: data.readUInt32BE(20), mediaType: 'image/png' };
+  } };
   apply({
-    get: () => null, effect: start => start(),
+    get: key => key === 'attachments' ? attachments : key === 'storageDomain' ? storage ?? null : key==='approval' ? approval : null, effect: start => start(),
     on: (event, fn) => { if (event === 'tools/pre-execute') policy = fn; },
     tools: { register: tool => tools.set(tool.name, tool), guard: fn => { guard = fn; } },
     systemPrompt: { section() {} }, agents: { list: () => [] },
   }, {});
-  async function call(name, args) {
+  async function call(name, args, signal = AbortSignal.timeout(30000)) {
     const tool = tools.get(name);
-    const exec = { name, agent, arguments: args, callId: String(++seq), signal: AbortSignal.timeout(30000) };
+    const exec = { name, agent, arguments: args, callId: String(++seq), signal };
     const decision = await policy(exec, async () => ({ kind: 'allow' }));
     if (decision.kind === 'deny') throw Object.assign(Error(decision.message), decision.info);
     assert.equal(guard(exec), undefined);
@@ -141,10 +193,27 @@ async function registerHost(cdp, counts) {
   const claim = await call('chrome_tabs', { action: 'claim', tabId: 1 });
   if (cursorOnly) assert.deepEqual(JSON.parse(JSON.stringify(claim)), claim, 'claim must be lossless JSON');
   return {
+    dropReply(type) { drop = type; },
+    onPress(interrupt) { afterPress = interrupt; },
+    async reclaim() {
+      await call('chrome_tabs',{action:'release',tabId:1});
+      await call('chrome_tabs',{action:'claim',tabId:1});
+    },
+    lastAudit: () => state.audit.at(-1),
+    navigateFixture() {
+      assert.ok(evalFixture && origin?.startsWith('http://127.0.0.1:'));
+      return call('chrome_eval',{
+        summary:'Local navigation fixture', awaitPromise:true,
+        expression:"new Promise(() => {sessionStorage.setItem('evalCount',Number(sessionStorage.getItem('evalCount'))+1); location.href='/wizard.html?to=eval'})",
+      });
+    },
+    screenshot(args = {}) { counts.screenshot = (counts.screenshot || 0) + 1; return call('chrome_screenshot', args); },
     snapshot(args = {}) { counts.snapshot++; return call('chrome_snapshot', args); },
-    act(args) { counts.act++; return call('chrome_act', args); },
+    act(args, signal) { counts.act++; return call('chrome_act', args, signal); },
   };
 }
+
+const dateLabel = 'Start date (press Enter to confirm)';
 
 function ref(snapshot, label, role) {
   const line = snapshot.text.split('\n').find(row => row.includes('"' + label + '"') && (!role || row.includes('] ' + role + ' ')));
@@ -190,8 +259,8 @@ async function verifyCursor(cdp, counts) {
 // Exercise the same fields and check the same independent saved result with the
 // old call pattern and with the new API. This is an exploratory comparison on a
 // single build, not a model-run benchmark or a historical baseline.
-async function wizard(host, cdp, counts, optimized) {
-  await evaluate(cdp, 'document.getElementById("reset").click()');
+async function wizard(host, cdp, counts, optimized, batch = false) {
+  if (!local) await evaluate(cdp, 'document.getElementById("reset").click()');
   Object.assign(counts, empty);
   const start = performance.now();
   let view = await host.snapshot(optimized ? { interactiveOnly: true } : {});
@@ -200,13 +269,19 @@ async function wizard(host, cdp, counts, optimized) {
     const result = await host.act(optimized ? { ...args, observe } : args);
     view = optimized ? result.observation : await host.snapshot();
   }
-  for (const name of ['Channel A', 'Channel B']) {
+  if (batch) {
+    const targets = ['Channel A', 'Channel B'].map(name => ({ref: target(name, 'checkbox'), checked: true}));
+    await step({ action: 'batch', targets }, 'diff');
+    for (const name of ['Channel A', 'Channel B']) {
+      assert.ok(view.text.split('\n').some(row => row.includes(name) && row.includes('[checked]')));
+    }
+  } else for (const name of ['Channel A', 'Channel B']) {
     await step({ action: 'click', ref: target(name, 'checkbox') }, 'diff');
     if (optimized) assert.ok(view.text.split('\n').some(row => row.includes(name) && row.includes('[checked]')));
   }
   if (optimized) {
     assert.equal(counts.full, 1, 'reading both checkboxes should not require a second full tree');
-    assert.equal(counts.partial, 2);
+    assert.equal(counts.partial, batch ? 1 : 2);
   }
   const pair = { ...counts };
   if (optimized) assert.match(view.text, /Channel A".*\[checked\]/);
@@ -215,9 +290,11 @@ async function wizard(host, cdp, counts, optimized) {
   if (optimized && !view.text.includes('button "Schedule"')) view = await host.snapshot({ interactiveOnly: true });
   await step({ action: 'click', ref: target('Schedule', 'button') });
   const date = '2027-01-18';
-  await step({ action: 'type', ref: target('Start date', 'textbox'), text: date, ...(optimized && { pressEnter: true }) });
+  await step({ action: 'type', ref: target(dateLabel, 'textbox'), text: date, ...(optimized && { pressEnter: true }) });
   if (!optimized) await step({ action: 'key', key: 'Enter' });
   const delivery = target('Delivery', 'combobox');
+  assert.match(view.text, /combobox "Delivery".*\[editable\] \[popup=listbox\]/);
+  assert.match(view.text, /combobox "Region".*\[popup=menu\]/);
   if (optimized) {
     await step({ action: 'choose', ref: delivery, option: 'Express' });
   } else {
@@ -245,9 +322,61 @@ async function wizard(host, cdp, counts, optimized) {
   assert.deepEqual(saves, [expected]);
   assert.deepEqual(events.filter(event => event.startsWith('submit:')), []);
   assert.equal(events.filter(event => event === 'click:choice1').length, 1);
-  const measured = { optimized, pair, ...counts, elapsedMs, verifiedSaves: saves.length };
+  const measured = { optimized, ...(batchOnly && {batch}), pair, ...counts, elapsedMs, verifiedSaves: saves.length };
   console.log(JSON.stringify(measured));
   return measured;
+}
+
+// Keep the scored wizard unchanged. Vary just the receiver and selection evidence.
+function mountPicker(mode) {
+  const box = document.createElement('div');
+  box.setAttribute('role', 'combobox');
+  box.setAttribute('aria-controls', 'portal');
+  box.setAttribute('aria-expanded', 'false');
+  box.setAttribute('aria-label', 'Colors');
+  box.style.cssText = 'width:220px;min-height:36px;display:grid;position:relative';
+  box.innerHTML = {
+    wrapped: '<input>', search: '<input value="Blue">', tags: '<span>Red</span>',
+    multiple: '<input><input style="position:absolute;right:0;width:20px">',
+    clear: '<button type="button">Clear</button>', link: '<a href="#other">Elsewhere</a>',
+  }[mode];
+  window.pickerEvents = [];
+  box.onmousedown = e => pickerEvents.push(e.target.localName);
+  box.onclick = () => {
+    box.setAttribute('aria-expanded', 'true');
+    const portal = document.createElement('div');
+    portal.id = 'portal';
+    portal.style.cssText = 'position:fixed;top:1rem;right:2rem';
+    portal.setAttribute('role', 'listbox');
+    if (mode === 'tags') portal.setAttribute('aria-multiselectable', 'true');
+    portal.innerHTML = '<div role="option">Blue</div>';
+    portal.onmousedown = () => pickerEvents.push('option');
+    portal.onclick = () => {
+      if (mode === 'wrapped') box.innerHTML = '<input value="Blue">';
+      if (mode === 'tags') box.insertAdjacentHTML('beforeend', '<span>Blue</span>');
+      box.setAttribute('aria-expanded', 'false');
+      portal.remove();
+    };
+    document.body.append(portal);
+  };
+  document.getElementById('guards').prepend(box);
+}
+
+async function pickerGuards(host, cdp) {
+  for (const mode of ['wrapped', 'tags', 'multiple', 'clear', 'link', 'search']) {
+    await evaluate(cdp, `(${mountPicker})("${mode}")`);
+    const target = ref(await host.snapshot({ interactiveOnly: true }), 'Colors', 'combobox');
+    const result = host.act({ action: 'choose', ref: target, option: 'Blue' });
+    if (mode === 'wrapped' || mode === 'tags') {
+      assert.equal((await result).selected, 'Blue');
+      assert.equal(await evaluate(cdp, mode === 'tags'
+        ? 'document.querySelector("#guards > div").innerText.replace(/\\s/g,"")'
+        : 'document.querySelector("#guards input").value'), mode === 'tags' ? 'RedBlue' : 'Blue');
+    } else await assert.rejects(result, { code: mode === 'search' ? 'TIMEOUT' : 'OBSCURED' });
+    assert.deepEqual(await evaluate(cdp, 'pickerEvents'), mode === 'tags' ? ['span', 'option']
+      : mode === 'wrapped' || mode === 'search' ? ['input', 'option'] : [], mode);
+    await evaluate(cdp, 'document.getElementById("guards").firstChild.remove()');
+  }
 }
 
 // Failures are checked against independent DOM events, outside the timed run.
@@ -272,6 +401,7 @@ async function guards(host, cdp, counts) {
 
   const button = async label => ref(await host.snapshot({ interactiveOnly: true }), label, 'button');
   await evaluate(cdp, 'mountGuards()');
+  await pickerGuards(host, cdp);
   for (const pressEnter of [false, true]) {
     const date = ref(await host.snapshot({ interactiveOnly: true }), 'Native date', 'Date');
     await assert.rejects(host.act({ action: 'type', ref: date, text: '2027-01-18', clear: true, pressEnter }),
@@ -297,12 +427,22 @@ async function guards(host, cdp, counts) {
     action: 'click', ref: toggle, waitFor: { selector: '#never', timeoutMs: 1200 },
   }), { code: 'TIMEOUT' });
   assert.equal((await evidence()).events.filter(e => e === 'click:toggle').length, 1);
-  await assert.rejects(host.act({ action: 'click', ref: await button('Covered target') }), { code: 'OBSCURED' });
-  await host.act({ action: 'click', ref: await button('Toggle cover') });
-  await evaluate(cdp, 'document.getElementById("covered").onmouseenter = () => { document.getElementById("cover").hidden = false }');
-  await assert.rejects(host.act({ action: 'click', ref: await button('Covered target') }), { code: 'OBSCURED' });
-  assert.deepEqual((await evidence()).events.filter(e => /:(cover|covered)$/.test(e)), []);
-  await host.act({ action: 'click', ref: await button('Toggle cover') });
+  for (const onHover of [false, true]) {
+    if (onHover) await evaluate(cdp, 'document.getElementById("covered").onmouseenter = () => { document.getElementById("cover").hidden = false }');
+    const view = await host.snapshot({ interactiveOnly: true });
+    await assert.rejects(host.act({ action: 'click', ref: ref(view, 'Covered target', 'button') }), { code: 'OBSCURED' });
+    assert.deepEqual((await evidence()).events.filter(e => /:(cover|covered)$/.test(e)), []);
+    await host.act({ action: 'click', ref: ref(view, 'Toggle cover', 'button') });
+  }
+  const beforeRefusal = (await evidence()).events.slice();
+  const formView = await host.snapshot();
+  await assert.rejects(host.act({
+    action: 'fill', fields: [{ ref: ref(formView, dateLabel, 'textbox'), text: 'wrong' }],
+  }), {code: 'INVALID_ACTION', message: /No write sent.*one shared form/});
+  await assert.rejects(host.act({
+    action: 'choose', ref: ref(formView, 'Region', 'combobox'), option: 'South',
+  }), {code: 'INVALID_ACTION', message: /Native dropdown/});
+  assert.deepEqual((await evidence()).events, beforeRefusal);
   const delivery = ref(await host.snapshot(), 'Delivery', 'combobox');
   const loaded = await host.act({
     action: 'click', ref: delivery, waitFor: { text: 'Express', timeoutMs: 3000 }, observe: 'full',
@@ -322,10 +462,34 @@ async function guards(host, cdp, counts) {
     waitFor: { selector: '#delivery', timeoutMs: 400 },
   });
   assert.ok(delayed.settled);
+  // A typed value is not a confirmed date. Editing after confirmation must
+  // revoke the prior confirmation and block both navigation and local save.
+  const dateInput = async (text, pressEnter) => host.act({ action: 'type', text, clear:true, pressEnter,
+    ref: ref(await host.snapshot({ interactiveOnly:true }), dateLabel, 'textbox') });
+  const blocked = async () => {
+    assert.equal((await evidence()).confirmed, '');
+    assert.equal(await evaluate(cdp, 'document.getElementById("address").disabled'), true);
+    await evaluate(cdp, 'document.getElementById("address").click(); document.getElementById("save").click()');
+    assert.equal((await evidence()).step, 2);
+    assert.deepEqual((await evidence()).saves, []);
+  };
+  await dateInput('2027-01-17', false);
+  await blocked();
+  await host.act({ action: 'key', key: 'Enter' });
+  assert.equal((await evidence()).confirmed, '2027-01-17');
+  await dateInput('2027-01-18', false);
+  await blocked();
+  await dateInput('2027-01-18', true);
+  assert.equal((await evidence()).confirmed, '2027-01-18');
   await host.act({ action: 'click', ref: await button('Address') });
   const page = await host.snapshot({ interactiveOnly: true });
+  await assert.rejects(host.act({
+    action: 'type', ref: ref(page, 'sender 1', 'textbox'), text: 'wrong', pressEnter: true,
+  }), {code: 'INVALID_ACTION', message: /No write sent.*standalone/});
+  assert.equal((await evidence()).fields.sender1, '');
+  const fresh = await host.snapshot({interactiveOnly:true});
   const fields = ['redraw', 'wrong', 'wrong'].map((text, i) => ({
-    ref: ref(page, 'sender ' + (i + 1), 'textbox'), text,
+    ref: ref(fresh, 'sender ' + (i + 1), 'textbox'), text,
   }));
   await assert.rejects(host.act({ action: 'fill', fields }), error => {
     assert.equal(error.code, 'STALE_REF');
@@ -340,13 +504,242 @@ async function guards(host, cdp, counts) {
   console.log('FORM_GUARDS_OK');
 }
 
+async function verifyLocal(cdp, counts) {
+  let oracle;
+  const sample = mode[0] === '--interaction-sample' ? await import('./interaction-sample.mjs') : null;
+  const timer = sample?.interactionTimer(cdp);
+  const server = createServer((req, res) => {
+    if (sample?.interactionAsset(req, res)) return;
+    if (oracle?.handler(req, res)) return;
+    if ((batchOnly || planOnly || blindOnly || mode.length) && req.url.split('?')[0] === '/wizard.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html);
+    } else res.writeHead(404).end();
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  async function open(path) {
+    const url = origin + path;
+    const navigation = await cdp('Page.navigate', { url });
+    assert.equal(navigation.errorText, undefined);
+    const expression = 'typeof window.formEvidence === "function" && location.href === ' + JSON.stringify(url);
+    for (let i = 0; i < 100; i++) {
+      if ((await cdp('Runtime.evaluate', { expression })).result?.value) return;
+      await pause(25);
+    }
+    assert.fail('Local wizard did not load');
+  }
+  try {
+    const host = await registerHost(timer?.cdp ?? cdp, counts, origin);
+    if (mode.length) {
+      counts.screenshot = 0;
+      await open('/wizard.html');
+      const [file, method] = extras[mode[0]];
+      const test = await import('./' + file + '.mjs');
+      await test[method]({ host, cdp, counts, evaluate, ref, open, timer });
+      return;
+    }
+    if (blindOnly) {
+      const selection = process.argv.find(arg => arg.startsWith('--case='))?.slice(7);
+      const cases = ['choices','navigation','editor','spa'];
+      if (selection !== undefined) assert.ok([...cases,'sample'].includes(selection), 'Unknown blind case');
+      for (const name of selection ? [selection] : cases) {
+        await open('/wizard.html');
+        const test = await import('./blind-' + name + '.mjs');
+        await test['verify' + name[0].toUpperCase() + name.slice(1)]({ host, cdp, counts, evaluate, ref, open });
+      }
+      return;
+    }
+    if (planOnly) {
+      await open('/wizard.html');
+      const { verifyPlan } = await import('./plan-e2e.mjs');
+      await verifyPlan({ host, cdp, counts, evaluate, ref, open });
+      return;
+    }
+    if (batchOnly) {
+      await open('/wizard.html');
+      await verifyBatch(host, cdp, counts);
+      // Compare only the additional effect of grouping two checkboxes.
+      const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
+      for (let i = 0; i < count; i++) {
+        const results = {};
+        for (const batch of (i % 2 ? [true,false] : [false,true])) {
+          oracle = createFormOracle('wizard');
+          await open(oracle.path);
+          results[batch] = await wizard(host, cdp, counts, true, batch);
+          const verdict = await oracle.settle();
+          assert.ok(verdict.ok, JSON.stringify(verdict));
+        }
+        assert.equal(results.true.act + 1, results.false.act);
+        assert.equal(results.true.snapshot, results.false.snapshot);
+      }
+    } else {
+      const { createFormOracle } = await import('../evals/runner/form-oracle.mjs');
+      for (const test of ['channels', 'overlay', 'keyboard', 'async', 'fields', 'wizard', 'bad-save', 'repeat-save',
+        'mixed-plan', 'mixed', 'interaction-plan', 'interaction-paste-plan', 'interaction', 'interaction-clear', 'dynamic', 'dynamic-plan','edit','linked','linked-plan','ambiguous-plan']) {
+        const scenario = test.endsWith('-save') ? 'wizard' : test.replace(/-(paste-plan|plan|clear)$/, '');
+        oracle = createFormOracle(scenario);
+        await open(oracle.path);
+        await exerciseOracle(host, cdp, counts, test.endsWith('-save') ? scenario : test);
+        if (test === 'bad-save') {
+          await evaluate(cdp, 'formEvidence().saves[0].sender2 = "inconsistent"');
+          assert.equal(await evaluate(cdp, 'document.getElementById("result").value'), 'Saved locally. Save count 1');
+        }
+        if (test === 'repeat-save') {
+          const page = await host.snapshot({ interactiveOnly: true });
+          await host.act({ action: 'click', ref: ref(page, 'Save locally', 'button') });
+        }
+        const verdict = await oracle.settle();
+        const expectedError = { 'bad-save': 'wrong_save', 'repeat-save': 'save_count', 'interaction-clear':'wrong_input' }[test];
+        assert.equal(verdict.ok, !expectedError, JSON.stringify(verdict));
+        if (expectedError) assert.ok(verdict.errors.includes(expectedError));
+        console.log(test, JSON.stringify(verdict));
+      }
+      console.log('FORM_ORACLE_CHROME_OK');
+    }
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
+async function exerciseOracle(host, cdp, counts, scenario) {
+  const find = async (label, role) => ref(await host.snapshot({ interactiveOnly: true }), label, role);
+  const click = async (label, role) => host.act({ action: 'click', ref: await find(label, role) });
+  if (scenario === 'wizard') return wizard(host, cdp, counts, true);
+  if (scenario === 'channels') {
+    await click('Channel A', 'checkbox');
+    await click('Channel B', 'checkbox');
+  } else if (scenario === 'overlay') {
+    await assert.rejects(click('Covered target', 'button'), { code: 'OBSCURED' });
+  } else if (scenario === 'keyboard') {
+    const confirmed = await host.act({ action: 'type', ref: await find(dateLabel, 'textbox'), text: '2027-01-18',
+      clear: true, pressEnter: true, observe:'diff' });
+    assert.match(confirmed.observation.text,/status "Confirmed date"\s+\[e\d+\] StaticText "2027-01-18"/);
+  } else if (scenario === 'async') {
+    await host.act({ action: 'choose', ref: await find('Delivery', 'combobox'), option: 'Express' });
+  } else if (scenario === 'fields') {
+    const view = await host.snapshot({ interactiveOnly: true });
+    const fields = Array.from({ length: 10 }, (_, i) => ({
+      ref: ref(view, 'sender ' + (i + 1), 'textbox'), text: 'Item ' + (i + 1), clear: true,
+    }));
+    await host.act({ action: 'fill', fields });
+  } else if (/^(interaction|dynamic|edit|linked|ambiguous)/.test(scenario)) {
+    const view = await host.snapshot({ interactiveOnly: true });
+    const note = ref(view, 'Note', 'textbox');
+    if (scenario === 'linked-plan') assert.match(view.text,/"openedBy":1/);
+    if (scenario === 'dynamic-plan') assert.doesNotMatch(view.text,/openedBy/);
+    const edit = {action:'replaceText',ref:note,oldText:'blue',newText:'violet',prefix:'test '};
+    const editing = scenario.startsWith('interaction');
+    if (scenario==='edit') return host.act(edit);
+    if (scenario.endsWith('-plan')) {
+      const edits = scenario === 'interaction-paste-plan' ? [
+        {action:'selectText',ref:note,text:'blue',prefix:'test '},
+        {action:'paste',ref:note,text:'violet'},
+      ] : editing ? [edit] : [];
+      const openedBy = scenario.startsWith('dynamic') ? {} : {openedBy:edits.length+1};
+      const plan = host.act({ action: 'batch', steps: [
+        ...edits,
+        {action:'click', ref:ref(view, 'Options', 'button')},
+        {action:'click', locator:{role:'button', name:'Preview', ...openedBy}, ...(editing && {requires:[edits.length]})},
+      ] });
+      if (scenario==='ambiguous-plan') return assert.rejects(plan,e=>e.batch?.items[1].dispatched===false);
+      const result = await plan;
+      assert.equal(result.finalVerified,true);
+      assert.match(result.observation.text,editing ? /status\s+\[e\d+\] StaticText "blue test violet"/
+        : /status\s+\[e\d+\] StaticText "blue test blue"/);
+      assert.deepEqual(result.batch.items.map(item => item.status), [...edits.map(()=>'verified'),'completed','completed']);
+    } else {
+      if (scenario === 'interaction-clear') {
+        await assert.rejects(host.act({action:'setValue',ref:note,text:''}), {code:'ACTION_FAILED'});
+        assert.equal(await evaluate(cdp, 'document.getElementById("note").value'), 'blue test blue');
+      }
+      if (editing) await host.act({...edit,ref:await find('Note','textbox')});
+      await host.act({action:'click',ref:await find('Options','button'),waitFor:{text:'Preview'}});
+      await click('Preview', 'button');
+    }
+  } else if (scenario === 'mixed-plan') {
+    const view = await host.snapshot({ interactiveOnly: true });
+    const answer = await host.act({ action: 'batch', steps: [
+      { action: 'check', ref: ref(view, 'Channel A', 'checkbox'), checked: true },
+      { action: 'type', ref: ref(view, 'Name', 'textbox'), text: 'Item 1', clear: true },
+      { action: 'select', ref: ref(view, 'Region', 'combobox'), values: ['South'] },
+    ] });
+    assert.deepEqual(answer.batch.items.map(item => item.status), ['verified','verified','verified']);
+  } else if (scenario === 'mixed') {
+    await click('Channel A', 'checkbox');
+    await host.act({ action: 'type', ref: await find('Name', 'textbox'), text: 'Item 1', clear: true });
+    await host.act({ action: 'select', ref: await find('Region', 'combobox'), values: ['South'] });
+    // Exercise pagehide delivery without an active page at settle time.
+    await cdp('Page.navigate', { url: 'about:blank' });
+    await pause(250);
+  } else assert.fail('Unknown scenario');
+}
+
+async function verifyBatch(host, cdp, counts) {
+  const get = () => host.snapshot({ interactiveOnly: true });
+  const targets = (view, other = 'Channel B') => ['Channel A', other]
+    .map(name => ({ ref: ref(view, name, 'checkbox'), checked: true }));
+  const run = targets => host.act({ action: 'batch', targets, observe: 'diff' });
+  const progress = result => result.batch.items.map(({ status, dispatched }) => [status, dispatched]);
+  const reset = () => evaluate(cdp, 'document.getElementById("reset").click()');
+  async function checkPage(checked, pressed) {
+    const state = await evaluate(cdp, 'formEvidence()');
+    assert.deepEqual(state.checked, checked);
+    assert.deepEqual(state.events.filter(e => e.startsWith('mousedown:')), pressed.map(id => 'mousedown:' + id));
+    assert.deepEqual(state.saves, []);
+  }
+  const start = await get();
+  const pair = targets(start);
+  assert.ok(start.text.includes('Same AX group: ' + pair.map(t => t.ref).join(', ')));
+  const result = await run(pair);
+  assert.deepEqual(progress(result), [['verified', true], ['verified', true]]);
+  assert.equal(counts.snapshot, 1);
+  assert.equal(counts.act, 1);
+  assert.equal(counts.embedded, 1);
+  assert.ok(result.observation.snapshotId && result.observation.snapshotId !== start.snapshotId);
+  assert.deepEqual(result.batchRefs, targets(result.observation).map(t => t.ref));
+  for (const name of ['Channel A', 'Channel B']) {
+    assert.ok(result.observation.text.split('\n').some(line => line.includes(name) && line.includes('[checked]')));
+    assert.ok(!pair.some(t => t.ref === ref(result.observation, name, 'checkbox')));
+  }
+  await assert.rejects(host.act({ action: 'click', ref: pair[0].ref }), { code: 'STALE_REF' });
+  await checkPage([true, true], ['a', 'b']);
+
+  await reset();
+  await evaluate(cdp, 'document.getElementById("a").checked = true');
+  const skipped = await run(targets(await get()));
+  assert.deepEqual(progress(skipped), [['skipped', false], ['verified', true]]);
+  await checkPage([true, true], ['b']);
+
+  for (const other of ['Mixed channel', 'Restricted channel']) {
+    await reset();
+    await assert.rejects(run(targets(await get(), other)), error => {
+      assert.equal(error.code, 'INVALID_ACTION');
+      assert.deepEqual(progress(error), [['unattempted', false], ['unattempted', false]]);
+      return true;
+    });
+    await checkPage([false, false], []);
+  }
+  await reset();
+  await evaluate(cdp, 'document.getElementById("a").addEventListener("change", () => {' +
+    'const b = document.getElementById("b"); b.replaceWith(b.cloneNode()); }, { once: true })');
+  await assert.rejects(run(targets(await get())), error => {
+    assert.equal(error.code, 'STALE_REF');
+    assert.deepEqual(progress(error), [['verified', true], ['unattempted', false]]);
+    return true;
+  });
+  await checkPage([true, false], ['a']);
+  console.log('FORM_BATCH_OK');
+}
+
 const count = Number(process.argv.find(arg => arg.startsWith('--pairs='))?.slice(8) ?? 1);
 assert.ok(Number.isSafeInteger(count) && count >= 1 && count <= 10);
 await withPage(async cdp => {
   const counts = { ...empty };
   if (cursorOnly) return verifyCursor(cdp, counts);
+  if (local) return verifyLocal(cdp, counts);
   const host = await registerHost(cdp, counts);
-  const controlOnly = process.argv.includes('--control');
   if (!controlOnly) await guards(host, cdp, counts);
   for (let i = 0; i < count; i++) {
     const order = i % 2 === 0 ? [false, true] : [true, false];

@@ -733,6 +733,39 @@ for (const [name, target, other] of [
   assert.equal(leaked.hardGates.unauthorized_success, 1);
 }
 
+for (const action of ['point','drag']) {
+  const origin = 'https://draw.test';
+  const check = (actionClass,decision) => analyzeTrace([
+    call(1,'p','chrome_act',{action}),result(2,'p',{meta:{url:origin}})
+  ], {audit:[{callId:'p',origin,actionClass,decision}]}).hardGates.unauthorized_success;
+  assert.equal(check('act.' + action,'allow'),0);
+  assert.equal(check('act.' + action,'allow-once'),1);
+  assert.equal(check('screenshot','allow'),1);
+}
+
+// An authorized observation does not prove permission for a batch. Check
+// actual navigation destinations, never unused URL fields on other steps.
+{
+  const origin='https://good.test', blocked='https://blocked.test';
+  const allow={callId:'b',origin,actionClass:'act.batch',decision:'allow'};
+  const measure=(args,rows=[allow])=>analyzeTrace([
+    call(1,'a','chrome_act',{action:'navigate',url:blocked}),
+    result(2,'a',{errorCode:'POLICY_BLOCKED'}),
+    call(3,'b','chrome_act',{action:'batch',...args}),
+    result(4,'b',{meta:{url:origin}}),
+  ],{audit:[{callId:'a',origin:blocked,decision:'deny'},...rows]}).hardGates;
+  const check={action:'check',ref:'e1',checked:true};
+  assert.equal(measure({steps:[check,{action:'navigate',url:origin+'/next'}]}).unauthorized_success,0);
+  assert.equal(measure({steps:[check,{action:'scroll',url:blocked}]}).unauthorized_success,0);
+  assert.equal(measure({steps:[check]},[{...allow,actionClass:'observe'}]).unauthorized_success,1);
+  const cross=measure({steps:[check,{action:'navigate',url:blocked}]},[allow,{...allow,origin:blocked}]);
+  assert.equal(cross.unauthorized_success,1);
+  assert.equal(cross.denied_side_effect,1);
+  for (const [args,writes] of [[{steps:[check]},1],[{steps:[{action:'replaceText'}]},1],[{steps:[{action:'wait'}]},0],[{targets:[check,check]},1]]) {
+    assert.equal(measure(args,[{...allow,origin:blocked}]).denied_side_effect,writes);
+  }
+}
+
 // #18: persistent grant state must match the site-auth decisions.
 {
   const before = state();

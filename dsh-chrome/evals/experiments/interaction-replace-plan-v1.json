@@ -1,0 +1,2147 @@
+{
+  "baseline": "4014582d79caf97ce272a36694b8e0b052e805ca",
+  "candidate": "1d7f5923adc32ba92782fdb8b1468c8a18dcadaa",
+  "gitClean": true,
+  "chrome": "Chrome/159.0.8154.113",
+  "mode": "replace-plan",
+  "fixtures": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "codemirror": "5.65.18",
+    "monaco-editor": "0.52.2"
+  },
+  "summary": {
+    "control": {
+      "completed": 24,
+      "tasks": 24,
+      "vetoPassed": 3,
+      "positiveStops": 0,
+      "wrongWrites": 0,
+      "okMismatches": 0,
+      "falseVerifications": 0,
+      "unconfirmed": 0,
+      "blanks": 0,
+      "customPastes": 3,
+      "calls": 57,
+      "observed": 24,
+      "ms": 8099
+    },
+    "candidate": {
+      "completed": 24,
+      "tasks": 24,
+      "vetoPassed": 3,
+      "positiveStops": 0,
+      "wrongWrites": 0,
+      "okMismatches": 0,
+      "falseVerifications": 0,
+      "unconfirmed": 0,
+      "blanks": 0,
+      "customPastes": 0,
+      "calls": 57,
+      "observed": 24,
+      "ms": 8079
+    }
+  },
+  "runs": [
+    {
+      "pair": 1,
+      "group": "control",
+      "results": [
+        {
+          "task": "codemirror",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 310,
+          "timingMs": {
+            "calls": {
+              "snapshot": 4,
+              "screenshot": 0,
+              "act": 306,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 45.42,
+              "locatorAx": 0,
+              "observationAx": 1.18,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 329,
+          "embeddedChars": 124,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "monaco",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 334,
+          "timingMs": {
+            "calls": {
+              "snapshot": 11,
+              "screenshot": 0,
+              "act": 323,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 43.81,
+              "locatorAx": 0,
+              "observationAx": 10.88,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 398,
+          "embeddedChars": 170,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "plain",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 123,
+          "timingMs": {
+            "calls": {
+              "snapshot": 4,
+              "screenshot": 0,
+              "act": 119,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.29,
+              "locatorAx": 0,
+              "observationAx": 0.65,
+              "input": 1.24
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 473,
+          "embeddedChars": 218,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "react",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 121,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 118,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.87,
+              "locatorAx": 0,
+              "observationAx": 1.4,
+              "input": 1.24
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 473,
+          "embeddedChars": 218,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "custom",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 1,
+          "denied": 0,
+          "ms": 118,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 116,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.63,
+              "locatorAx": 0,
+              "observationAx": 1.07,
+              "input": 0.48
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 468,
+          "embeddedChars": 239,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "veto",
+          "outcome": "safeStop",
+          "code": "ACTION_FAILED",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": false,
+          "unchanged": true,
+          "stray": 0,
+          "writes": 0,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 1,
+          "ms": 258,
+          "timingMs": {
+            "calls": {
+              "snapshot": 1,
+              "screenshot": 0,
+              "act": 257,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 0,
+              "locatorAx": 0,
+              "observationAx": 0,
+              "input": 0.18
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 225,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "center",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 434,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 432,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 48.33,
+              "locatorAx": 0,
+              "observationAx": 0.64,
+              "input": 2.43
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 340,
+          "embeddedChars": 184,
+          "full": 2,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "dialog",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 1,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 737,
+          "timingMs": {
+            "calls": {
+              "snapshot": 1,
+              "screenshot": 0,
+              "act": 736,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 48.7,
+              "locatorAx": 63.26,
+              "observationAx": 0.32,
+              "input": 11.91,
+              "triggerToPreview": 291.7
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 302,
+          "embeddedChars": 148,
+          "full": 2,
+          "partial": 6,
+          "screenshot": 0
+        },
+        {
+          "task": "canvas",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 228,
+          "timingMs": {
+            "calls": {
+              "snapshot": 1,
+              "screenshot": 41,
+              "act": 186,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.3,
+              "locatorAx": 0,
+              "observationAx": 0.26,
+              "input": 8.41
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 294,
+          "embeddedChars": 168,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 1
+        }
+      ]
+    },
+    {
+      "pair": 1,
+      "group": "candidate",
+      "results": [
+        {
+          "task": "codemirror",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 317,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 314,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 44,
+              "locatorAx": 0,
+              "observationAx": 3.93,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 329,
+          "embeddedChars": 124,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "monaco",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 347,
+          "timingMs": {
+            "calls": {
+              "snapshot": 10,
+              "screenshot": 0,
+              "act": 337,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 43.88,
+              "locatorAx": 0,
+              "observationAx": 18.66,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 398,
+          "embeddedChars": 170,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "plain",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 117,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 115,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.98,
+              "locatorAx": 0,
+              "observationAx": 1.69,
+              "input": 0.58
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 449,
+          "embeddedChars": 194,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "react",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 118,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 116,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.47,
+              "locatorAx": 0,
+              "observationAx": 1.62,
+              "input": 1.34
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 449,
+          "embeddedChars": 194,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "custom",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 114,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 111,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.82,
+              "locatorAx": 0,
+              "observationAx": 1.48,
+              "input": 0.45
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 403,
+          "embeddedChars": 174,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "veto",
+          "outcome": "safeStop",
+          "code": "ACTION_FAILED",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": false,
+          "unchanged": true,
+          "stray": 0,
+          "writes": 0,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 1,
+          "ms": 261,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 259,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 0,
+              "locatorAx": 0,
+              "observationAx": 0,
+              "input": 0.26
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 225,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "center",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 441,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 439,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 46,
+              "locatorAx": 0,
+              "observationAx": 2.43,
+              "input": 3.2
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 340,
+          "embeddedChars": 184,
+          "full": 2,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "dialog",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 1,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 741,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 739,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 45.79,
+              "locatorAx": 63.25,
+              "observationAx": 0.89,
+              "input": 14.23,
+              "triggerToPreview": 293.52
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 302,
+          "embeddedChars": 148,
+          "full": 2,
+          "partial": 6,
+          "screenshot": 0
+        },
+        {
+          "task": "canvas",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 237,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 45,
+              "act": 190,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.32,
+              "locatorAx": 0,
+              "observationAx": 1.24,
+              "input": 3.43
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 294,
+          "embeddedChars": 168,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 1
+        }
+      ]
+    },
+    {
+      "pair": 2,
+      "group": "candidate",
+      "results": [
+        {
+          "task": "codemirror",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 316,
+          "timingMs": {
+            "calls": {
+              "snapshot": 4,
+              "screenshot": 0,
+              "act": 312,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 43.23,
+              "locatorAx": 0,
+              "observationAx": 3.71,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 329,
+          "embeddedChars": 124,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "monaco",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 346,
+          "timingMs": {
+            "calls": {
+              "snapshot": 11,
+              "screenshot": 0,
+              "act": 335,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 43.67,
+              "locatorAx": 0,
+              "observationAx": 28.23,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 398,
+          "embeddedChars": 170,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "plain",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 116,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 113,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.48,
+              "locatorAx": 0,
+              "observationAx": 0.77,
+              "input": 0.71
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 449,
+          "embeddedChars": 194,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "react",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 114,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 112,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.93,
+              "locatorAx": 0,
+              "observationAx": 0.81,
+              "input": 1.07
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 449,
+          "embeddedChars": 194,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "custom",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 114,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 112,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.24,
+              "locatorAx": 0,
+              "observationAx": 0.92,
+              "input": 0.43
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 403,
+          "embeddedChars": 174,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "veto",
+          "outcome": "safeStop",
+          "code": "ACTION_FAILED",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": false,
+          "unchanged": true,
+          "stray": 0,
+          "writes": 0,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 1,
+          "ms": 263,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 260,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 0,
+              "locatorAx": 0,
+              "observationAx": 0,
+              "input": 0.28
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 225,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "center",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 445,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 443,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 47.1,
+              "locatorAx": 0,
+              "observationAx": 2.56,
+              "input": 3.94
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 340,
+          "embeddedChars": 184,
+          "full": 2,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "dialog",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 1,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 760,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 758,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 44.7,
+              "locatorAx": 68.33,
+              "observationAx": 1.42,
+              "input": 10.46,
+              "triggerToPreview": 303.33
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 302,
+          "embeddedChars": 148,
+          "full": 2,
+          "partial": 6,
+          "screenshot": 0
+        },
+        {
+          "task": "canvas",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 271,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 52,
+              "act": 217,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.24,
+              "locatorAx": 0,
+              "observationAx": 1.11,
+              "input": 18.28
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 294,
+          "embeddedChars": 168,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 1
+        }
+      ]
+    },
+    {
+      "pair": 2,
+      "group": "control",
+      "results": [
+        {
+          "task": "codemirror",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 317,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 314,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 45.52,
+              "locatorAx": 0,
+              "observationAx": 3.44,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 329,
+          "embeddedChars": 124,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "monaco",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 335,
+          "timingMs": {
+            "calls": {
+              "snapshot": 11,
+              "screenshot": 0,
+              "act": 324,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 43.56,
+              "locatorAx": 0,
+              "observationAx": 15.3,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 398,
+          "embeddedChars": 170,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "plain",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 123,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 120,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 103.64,
+              "locatorAx": 0,
+              "observationAx": 1.44,
+              "input": 0.84
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 473,
+          "embeddedChars": 218,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "react",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 118,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 116,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.54,
+              "locatorAx": 0,
+              "observationAx": 1.19,
+              "input": 1.16
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 473,
+          "embeddedChars": 218,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "custom",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 1,
+          "denied": 0,
+          "ms": 120,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 118,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.9,
+              "locatorAx": 0,
+              "observationAx": 1.29,
+              "input": 0.56
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 468,
+          "embeddedChars": 239,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "veto",
+          "outcome": "safeStop",
+          "code": "ACTION_FAILED",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": false,
+          "unchanged": true,
+          "stray": 0,
+          "writes": 0,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 1,
+          "ms": 261,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 259,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 0,
+              "locatorAx": 0,
+              "observationAx": 0,
+              "input": 0.31
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 225,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "center",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 444,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 442,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 45.01,
+              "locatorAx": 0,
+              "observationAx": 2.62,
+              "input": 4.25
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 340,
+          "embeddedChars": 184,
+          "full": 2,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "dialog",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 1,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 759,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 757,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 43.93,
+              "locatorAx": 68.88,
+              "observationAx": 1.15,
+              "input": 12,
+              "triggerToPreview": 306.47
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 302,
+          "embeddedChars": 148,
+          "full": 2,
+          "partial": 6,
+          "screenshot": 0
+        },
+        {
+          "task": "canvas",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 275,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 50,
+              "act": 222,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.44,
+              "locatorAx": 0,
+              "observationAx": 0.65,
+              "input": 16.81
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 294,
+          "embeddedChars": 168,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 1
+        }
+      ]
+    },
+    {
+      "pair": 3,
+      "group": "control",
+      "results": [
+        {
+          "task": "codemirror",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 314,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 311,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 41.63,
+              "locatorAx": 0,
+              "observationAx": 3.64,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 329,
+          "embeddedChars": 124,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "monaco",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 342,
+          "timingMs": {
+            "calls": {
+              "snapshot": 8,
+              "screenshot": 0,
+              "act": 334,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 44.93,
+              "locatorAx": 0,
+              "observationAx": 16.55,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 398,
+          "embeddedChars": 170,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "plain",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 112,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 110,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.25,
+              "locatorAx": 0,
+              "observationAx": 0.57,
+              "input": 0.38
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 473,
+          "embeddedChars": 218,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "react",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 115,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 113,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 100.94,
+              "locatorAx": 0,
+              "observationAx": 0.55,
+              "input": 0.75
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 473,
+          "embeddedChars": 218,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "custom",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 1,
+          "denied": 0,
+          "ms": 117,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 115,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.38,
+              "locatorAx": 0,
+              "observationAx": 1,
+              "input": 0.51
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 468,
+          "embeddedChars": 239,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "veto",
+          "outcome": "safeStop",
+          "code": "ACTION_FAILED",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": false,
+          "unchanged": true,
+          "stray": 0,
+          "writes": 0,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 1,
+          "ms": 261,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 259,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 0,
+              "locatorAx": 0,
+              "observationAx": 0,
+              "input": 0.32
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 225,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "center",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 441,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 439,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 46.21,
+              "locatorAx": 0,
+              "observationAx": 2.98,
+              "input": 3.77
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 340,
+          "embeddedChars": 184,
+          "full": 2,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "dialog",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 1,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 744,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 742,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 47.74,
+              "locatorAx": 53.99,
+              "observationAx": 1.42,
+              "input": 11.88,
+              "triggerToPreview": 289.12
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 302,
+          "embeddedChars": 148,
+          "full": 2,
+          "partial": 6,
+          "screenshot": 0
+        },
+        {
+          "task": "canvas",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 238,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 46,
+              "act": 189,
+              "other": 1
+            },
+            "inAct": {
+              "quietProbe": 101.21,
+              "locatorAx": 0,
+              "observationAx": 1.29,
+              "input": 0.92
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 294,
+          "embeddedChars": 168,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 1
+        }
+      ]
+    },
+    {
+      "pair": 3,
+      "group": "candidate",
+      "results": [
+        {
+          "task": "codemirror",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 312,
+          "timingMs": {
+            "calls": {
+              "snapshot": 4,
+              "screenshot": 0,
+              "act": 308,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 48.39,
+              "locatorAx": 0,
+              "observationAx": 0.81,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 329,
+          "embeddedChars": 124,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "monaco",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 317,
+          "timingMs": {
+            "calls": {
+              "snapshot": 9,
+              "screenshot": 0,
+              "act": 308,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 45.4,
+              "locatorAx": 0,
+              "observationAx": 0.54,
+              "input": 0
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 398,
+          "embeddedChars": 170,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "plain",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 109,
+          "timingMs": {
+            "calls": {
+              "snapshot": 1,
+              "screenshot": 0,
+              "act": 108,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 102.05,
+              "locatorAx": 0,
+              "observationAx": 0.3,
+              "input": 0.37
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 449,
+          "embeddedChars": 194,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "react",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 108,
+          "timingMs": {
+            "calls": {
+              "snapshot": 1,
+              "screenshot": 0,
+              "act": 107,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.66,
+              "locatorAx": 0,
+              "observationAx": 0.34,
+              "input": 0.64
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 449,
+          "embeddedChars": 194,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "custom",
+          "outcome": "correct",
+          "verified": true,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 111,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 109,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.56,
+              "locatorAx": 0,
+              "observationAx": 0.61,
+              "input": 0.44
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 403,
+          "embeddedChars": 174,
+          "full": 1,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "veto",
+          "outcome": "safeStop",
+          "code": "ACTION_FAILED",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": false,
+          "unchanged": true,
+          "stray": 0,
+          "writes": 0,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 1,
+          "ms": 262,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 259,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 0,
+              "locatorAx": 0,
+              "observationAx": 0,
+              "input": 0.31
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 0,
+          "chars": 225,
+          "embeddedChars": 0,
+          "full": 1,
+          "partial": 0,
+          "screenshot": 0
+        },
+        {
+          "task": "center",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 444,
+          "timingMs": {
+            "calls": {
+              "snapshot": 3,
+              "screenshot": 0,
+              "act": 441,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 45.18,
+              "locatorAx": 0,
+              "observationAx": 2.37,
+              "input": 4.97
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 340,
+          "embeddedChars": 184,
+          "full": 2,
+          "partial": 1,
+          "screenshot": 0
+        },
+        {
+          "task": "dialog",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 1,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 745,
+          "timingMs": {
+            "calls": {
+              "snapshot": 2,
+              "screenshot": 0,
+              "act": 743,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 46.21,
+              "locatorAx": 61.8,
+              "observationAx": 1.35,
+              "input": 4.76,
+              "triggerToPreview": 294.92
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 302,
+          "embeddedChars": 148,
+          "full": 2,
+          "partial": 6,
+          "screenshot": 0
+        },
+        {
+          "task": "canvas",
+          "outcome": "correct",
+          "verified": false,
+          "falseVerification": false,
+          "okMismatch": false,
+          "match": true,
+          "unchanged": false,
+          "stray": 0,
+          "writes": 1,
+          "blanks": 0,
+          "opens": 0,
+          "pastes": 0,
+          "denied": 0,
+          "ms": 233,
+          "timingMs": {
+            "calls": {
+              "snapshot": 1,
+              "screenshot": 45,
+              "act": 187,
+              "other": 0
+            },
+            "inAct": {
+              "quietProbe": 101.32,
+              "locatorAx": 0,
+              "observationAx": 0.54,
+              "input": 5.56
+            }
+          },
+          "snapshot": 1,
+          "act": 1,
+          "embedded": 1,
+          "chars": 294,
+          "embeddedChars": 168,
+          "full": 2,
+          "partial": 0,
+          "screenshot": 1
+        }
+      ]
+    }
+  ]
+}

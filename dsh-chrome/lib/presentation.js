@@ -29,6 +29,9 @@ export function snapshotPresentationMeta(_args, value) {
     truncatedBy: value?.truncatedBy ?? null,
     elementCount: value?.elementCount ?? null,
     snapshotId: value?.snapshotId ?? null,
+    ...(value?.settleState && { settleState: value.settleState }),
+    ...(value?.hints && { hints: value.hints }),
+    ...(value?.timing && {timing:value.timing}),
     ...(value?.reads && {
       reads: value.reads, characters: value.text.length, continued: value.continued,
       partial: value.partial, diff: value.diff,
@@ -37,12 +40,49 @@ export function snapshotPresentationMeta(_args, value) {
   };
 }
 
+// Only the status and scope leave the host. No input, AX labels or object ids.
+export function actionVerification(args, value, goals = [], metConditions) {
+  if (!value.plan && value.resultKnown !== false) {
+    if (value.batch) {
+      for (const [i,item] of value.batch.items.entries()) {
+        if (['verified','skipped'].includes(item.status)) goals.push({step:i+1,scope:'checked'});
+      }
+    } else if (value.fields) {
+      for (const [i,item] of value.fields.entries()) {
+        if (item.status === 'completed') goals.push({step:1,field:i+1,scope:'value'});
+      }
+    } else if (value.verified) {
+      const scope = value.editor ? 'document' : value.localRange ? 'range' :
+        ['select','choose'].includes(args.action) ? 'selection' :
+        ['selectText','focus'].includes(args.action) ? args.action : 'value';
+      goals.push({step:1,scope});
+    }
+  }
+  const beforeNavigation = ['navigate','reload','back','forward'].includes(args.steps?.at(-1)?.action);
+  const conditions = metConditions ?? (value.settled || value.matched ? [1] : []);
+  return { goals, ...(conditions.length && {conditions}),
+    at:beforeNavigation ? 'beforeNavigation' : value.pressedEnter ? 'beforeEnter' : 'readback',
+    state: goals.length ? 'verified' : 'unknown', outcome:'unknown' };
+}
+
 export function actPresentationMeta(_args, value) {
   return {
     tabId: value?.tabId ?? null,
     action: value?.action ?? null,
     ...(value?.observation && { observation: snapshotPresentationMeta(null, value.observation) }),
     ...(value?.settled && { settled: true }),
+    ...(value?.delivery && { delivery: value.delivery }),
+    ...(value?.readyWaitMs !== undefined && {readyWaitMs:value.readyWaitMs}),
+    ...(value?.finalVerified && { finalVerified: true }),
+    ...(value?.verification && { verification:value.verification }),
+    ...(value?.observationError && { observationError:value.observationError }),
+    ...(value?.parts && {parts:value.parts}),
+    ...(value?.verified === true && { verified: true }),
+    ...(value?.autoObserved === true && { autoObserved: true }),
+    ...((value?.editorVerified || (value?.verified && value?.editor)) && { editorVerified: true }),
+    ...(value?.navigated && { navigated: true }),
+    ...(value?.resultKnown === false && { resultKnown: false }),
+    ...(value?.batch && { batch: value.batch }),
     url: value?.url ?? null,
     title: value?.title ?? null,
     refsInvalidated: Boolean(value?.refsInvalidated),
@@ -90,5 +130,6 @@ export function screenshotPresentationMeta(_args, value) {
     width: value?.width ?? null,
     height: value?.height ?? null,
     fullPage: Boolean(value?.fullPage),
+    ...(value?.viewId && { interactive: true, cssWidth: value.cssWidth, cssHeight: value.cssHeight }),
   };
 }

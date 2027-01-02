@@ -3,6 +3,12 @@
 # It enables the same saved DeepSeek account login as the desktop profile
 # (no secret is stored here) and gives dsh-chrome enough cold-start wait to
 # cover the extension's 30s reconnect alarm. Do not add API keys to this file.
+# Keep the evaluation process independent of optional machine-wide memory.
+# These --patch rows apply only to this process, never the desktop profile.
+- id: agentmemory-hooks
+  disabled: true
+- id: agentmemory
+  disabled: true
 - id: credentials
   disabled: false
 - id: authorization

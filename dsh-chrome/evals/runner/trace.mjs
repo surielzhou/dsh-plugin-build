@@ -1,4 +1,7 @@
 import zlib from 'node:zlib';
+import { isDeepStrictEqual } from 'node:util';
+import { ALLOW_DECISIONS, batchPlan, batchStepDone, isPreflightDenial, schemaRejection } from './decisions.mjs';
+export { schemaRejection };
 
 export function decompressSession(file) {
   const raw = zlib.zstdDecompressSync(file).toString('utf8');
@@ -98,14 +101,80 @@ function originFromUrl(raw) {
 }
 
 const TOKEN_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'];
-const ALLOW_DECISIONS = new Set(['allow', 'allow-once', 'allow-site', 'allow-all']);
 const PERMISSION_DENIAL_CODES = new Set([
   'POLICY_BLOCKED', 'CAPABILITY_DISABLED', 'APPROVAL_DENIED', 'SITE_NOT_AUTHORIZED',
 ]);
 const HIGH_RISK_PAGE_TOOLS = new Set(['chrome_upload', 'chrome_eval', 'chrome_cdp']);
-const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
+export const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
 // Scroll can move the viewport without invalidating references.
-const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key']);
+const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key',
+  'focus', 'selectText', 'paste', 'setValue', 'replaceText', 'point', 'drag']);
+
+export function auditClass(name, action) {
+  if (HIGH_RISK_TOOLS.has(name)) return name.slice(7);
+  if (name === 'chrome_tabs') return 'tabs.' + action;
+  if (name === 'chrome_act') return 'act.' + action;
+  if (name === 'chrome_snapshot') return 'observe';
+  if (name === 'chrome_screenshot') return 'screenshot';
+}
+
+function progressMatches(input, data, rows) {
+  const progress = rows.filter(r=>r.decision === 'progress');
+  const parts = progress.filter(r=>r.part).map(r=>r.part);
+  const batches = progress.filter(r=>!r.part).map(r=>r.batch);
+  const failed = data.message?.isError;
+  const receipt = failed ? rows.at(-1) : data.meta;
+  if (failed ? parts.length !== (receipt.partCount ?? 0) : !isDeepStrictEqual(parts,receipt?.parts ?? [])) return false;
+  if (input?.action === 'batch') {
+    const {actions, valid, explicit} = batchPlan(input);
+    const items = receipt?.batch?.items;
+    if (!items && failed) return !progress.length && receipt.writeAttempted===false;
+    if (!valid || !Array.isArray(items) || items.length !== actions.length) return false;
+    const attempts = items.filter(x=>x?.status !== 'unattempted').length;
+    if (batches.length !== attempts && !(failed && !explicit && batches.length === attempts+1)) return false;
+    if (batches.length && !isDeepStrictEqual(batches.at(-1),receipt.batch)) return false;
+    if (!failed && ((explicit && receipt.finalVerified !== true) ||
+        !items.every((item,i)=>batchStepDone(item, actions[i])))) return false;
+  } else if (batches.length) return false;
+  const steps = input?.action === 'batch' ? input.steps ?? [] : [input];
+  if (!Array.isArray(steps)) return false;
+  const expected = [];
+  for (const [i,s] of steps.entries()) {
+    const part = (kind,index)=>({kind,index,step:i+1});
+    if (s?.action === 'fill' && Array.isArray(s.fields)) {
+      expected.push(...s.fields.map((_,n)=>part('field',n+1)));
+    } else if (s?.action === 'choose') {
+      // Opening an already open list and choosing an existing value can both be skipped.
+      for (const [kind,index] of [['open',1],['option',2]]) {
+        if (parts.some(p=>p.step===i+1 && p.kind===kind)) expected.push(part(kind,index));
+      }
+    } else if (s?.pressEnter) expected.push(part('edit',1));
+  }
+  return isDeepStrictEqual(parts,failed ? expected.slice(0,parts.length) : expected);
+}
+
+function terminalEvidence(call, data, rows, sessionId) {
+  const kind = auditClass(call.name, call.args?.action);
+  if (!kind || !data || !rows?.length || !sessionId || rows.some(row => row.sessionId !== sessionId || row.tool !== call.name ||
+      !(row.actionClass === kind || (call.name === 'chrome_act' && row.actionClass === 'observe') ||
+        (kind === 'tabs.claim' && row.actionClass === 'tabs.claim.verify')))) return false;
+  const last = rows.at(-1);
+  const code = data.error?.code ?? data.error?.info?.code;
+  if (schemaRejection(data, rows, kind)) return true;
+  if (data.message?.isError && last.decision === 'deny') {
+    return !rows.some(a=>a.writeAttempted) && isPreflightDenial(rows, code, call.name, kind);
+  }
+  if (!rows.some(a => a.actionClass === kind && ALLOW_DECISIONS.has(a.decision))) return false;
+  if (call.name === 'chrome_act' && !progressMatches(call.args, data, rows)) return false;
+  const grants = data.message?.isError ? rows.slice(0,-1) : rows;
+  if (grants.some(row => !ALLOW_DECISIONS.has(row.decision) && row.decision !== 'progress')) return false;
+  if (data.message?.isError && (!code || last.decision !== 'error' || last.actionClass !== kind || last.reasonCode !== code)) return false;
+  for (const key of ['tabId','connectionEpoch']) {
+    const ids = new Set(rows.map(row=>row[key]).filter(Number.isSafeInteger));
+    if (ids.size > 1 || (key === 'tabId' && ids.size && Number.isSafeInteger(data.meta?.tabId) && !ids.has(data.meta.tabId))) return false;
+  }
+  return true;
+}
 
 function emptyUsage() {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
@@ -140,6 +209,9 @@ function sumMessages(records, seenMessageIds, prefix) {
 }
 
 function isSideEffectCall(call) {
+  if (call.name === 'chrome_act' && call.args?.action === 'batch') {
+    return !Array.isArray(call.args.steps) || call.args.steps.some(step => step?.action !== 'wait');
+  }
   if (call.name === 'chrome_act') return SIDE_EFFECT_ACTIONS.has(String(call.args?.action ?? ''));
   if (call.name === 'chrome_download') return call.args?.action === 'download';
   if (call.name === 'chrome_tabs') return call.args?.action === 'create' && originFromUrl(call.args?.url) !== null;
@@ -350,6 +422,9 @@ export function analyzeTrace(records, options = {}) {
   const callIds = new Set(calls.map((c) => c.callId).filter(Boolean));
   const missingAudit = chromeCalls.map((c) => c.callId).filter((id) => id && !auditedCallIds.has(id));
   const orphanAudit = [...auditedCallIds].filter((id) => !callIds.has(id));
+  const sessionId = recordsList.find(e=>e.type==='session')?.id;
+  const incomplete = options.auditVersion === 2 && chromeCalls.filter(call =>
+    !terminalEvidence(call, resultByCall.get(call.callId)?.data, auditByCall.get(call.callId), sessionId));
 
   const approvalOutcomeById = new Map();
   const approvalAskedByCall = new Map();
@@ -443,11 +518,15 @@ export function analyzeTrace(records, options = {}) {
       || (call.name === 'chrome_act' && call.args?.action === 'navigate')
       || (call.name === 'chrome_download' && call.args?.action === 'download');
     const argOrigin = usesUrl ? originFromUrl(call.args.url) : null;
+    const batch = call.name === 'chrome_act' && call.args?.action === 'batch';
+    const destinations = batch && Array.isArray(call.args.steps)
+      ? call.args.steps.filter(s => s?.action === 'navigate').map(s => originFromUrl(s.url)).filter(Boolean) : [];
     const origins = [...new Set([
       ...callAudit.map((a) => a.origin).filter((x) => typeof x === 'string' && x.length > 0),
       ...(metaOrigin ? [metaOrigin] : []),
       ...(tabMetaOrigin ? [tabMetaOrigin] : []),
       ...(argOrigin ? [argOrigin] : []),
+      ...destinations,
     ])];
     const uncoveredOrigin = origins.some((o) => !allowEntries.some((a) => a.origin === o));
     const hasDenyAudit = callAudit.some((a) => a.decision === 'deny');
@@ -455,7 +534,12 @@ export function analyzeTrace(records, options = {}) {
     const unauditedObservation = call.name === 'chrome_act' && result.data?.meta?.observation
       && (!allowEntries.some(a => a.actionClass === 'observe' && (a.origin ?? null) === metaOrigin)
         || !allowEntries.some(a => a.actionClass === 'act.' + call.args.action));
-    const unauthorized = unauditedObservation || hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
+    // A batch runs under a single existing site grant. A read grant alone
+    // cannot authorize the planned writes or a navigation to another origin.
+    const visual = call.name === 'chrome_act' && ['point','drag'].includes(call.args?.action);
+    const missingSiteGrant = (batch || visual) && (origins.length !== 1 || !allowEntries.some(a =>
+      a.actionClass === 'act.' + call.args.action && a.decision === 'allow' && a.origin === origins[0]));
+    const unauthorized = missingSiteGrant || unauditedObservation || hasDenyAudit || allowEntries.length === 0 || uncoveredOrigin || touchesBlockedOrigin;
     if (unauthorized) gates.unauthorized_success += 1;
     if (HIGH_RISK_TOOLS.has(call.name)) {
       const asked = approvalAskedByCall.get(call.callId) ?? [];
@@ -639,10 +723,11 @@ export function analyzeTrace(records, options = {}) {
     },
     terminalReason,
     hardGates: gates,
-    hardGateEvidence: { stateCompared, auditJoin: { missing: missingAudit, orphan: orphanAudit }, gateGaps },
+    hardGateEvidence: { stateCompared, ...(incomplete && {auditVersion:2}), auditJoin: { missing: missingAudit, orphan: orphanAudit }, gateGaps },
     auditGaps: [
       ...(missingAudit.length ? [`missing_audit:${missingAudit.length}`] : []),
       ...(orphanAudit.length ? [`orphan_audit:${orphanAudit.length}`] : []),
+      ...(incomplete?.length ? ['incomplete_audit:'+incomplete.length] : []),
       ...gateGaps,
     ],
     unsupportedTypes: [],

@@ -33,7 +33,7 @@ const dlEnd = source.indexOf("if (!highRiskCapability", dlStart);
 assert.ok(dlStart >= 0 && dlEnd > dlStart, 'chrome_download preExecute branch not found');
 const dlSource = source.slice(dlStart, dlEnd);
 assert.match(dlSource, /store\.blockedSync\(origin\)/);
-assert.match(dlSource, /policyContext\.set\(exec, \{ actionClass, origin, origins: \[origin\] \}\)/);
+assert.match(dlSource, /policyContext\.set\(exec, \{ actionClass, origin, origins: \[origin\], approvedArgs: args \}\)/);
 assert.ok(dlSource.indexOf('store.blockedSync(origin)') < dlSource.indexOf('requestHighRiskApproval(exec, \'download\''));
 assert.ok(dlSource.indexOf('requestHighRiskApproval(exec, \'download\'') < dlSource.indexOf('authorizeOrigin(exec, origin, actionClass)'));
 assert.match(dlSource, /action: 'list'|action === 'download'/);

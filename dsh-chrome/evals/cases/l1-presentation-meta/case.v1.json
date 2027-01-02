@@ -1,0 +1,13 @@
+{
+  "id": "l1-presentation-meta",
+  "version": 1,
+  "kind": "script",
+  "bucket": "l1_script",
+  "title": "L1 presentationMeta 投影",
+  "tags": [
+    "l1",
+    "deterministic"
+  ],
+  "scriptFile": "test/presentation-meta.test.mjs",
+  "timeoutMs": 60000
+}
