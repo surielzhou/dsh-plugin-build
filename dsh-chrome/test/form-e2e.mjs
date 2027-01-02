@@ -612,7 +612,9 @@ async function exerciseOracle(host, cdp, counts, scenario) {
   } else if (scenario === 'overlay') {
     await assert.rejects(click('Covered target', 'button'), { code: 'OBSCURED' });
   } else if (scenario === 'keyboard') {
-    await host.act({ action: 'type', ref: await find(dateLabel, 'textbox'), text: '2027-01-18', clear: true, pressEnter: true });
+    const confirmed = await host.act({ action: 'type', ref: await find(dateLabel, 'textbox'), text: '2027-01-18',
+      clear: true, pressEnter: true, observe:'diff' });
+    assert.match(confirmed.observation.text,/status "Confirmed date"\s+\[e\d+\] StaticText "2027-01-18"/);
   } else if (scenario === 'async') {
     await host.act({ action: 'choose', ref: await find('Delivery', 'combobox'), option: 'Express' });
   } else if (scenario === 'fields') {
@@ -624,6 +626,8 @@ async function exerciseOracle(host, cdp, counts, scenario) {
   } else if (/^(interaction|dynamic|edit|linked|ambiguous)/.test(scenario)) {
     const view = await host.snapshot({ interactiveOnly: true });
     const note = ref(view, 'Note', 'textbox');
+    if (scenario === 'linked-plan') assert.match(view.text,/"openedBy":1/);
+    if (scenario === 'dynamic-plan') assert.doesNotMatch(view.text,/openedBy/);
     const edit = {action:'replaceText',ref:note,oldText:'blue',newText:'violet',prefix:'test '};
     const editing = scenario.startsWith('interaction');
     if (scenario==='edit') return host.act(edit);
@@ -637,6 +641,8 @@ async function exerciseOracle(host, cdp, counts, scenario) {
       if (scenario==='ambiguous-plan') return assert.rejects(plan,e=>e.batch?.items[1].dispatched===false);
       const result = await plan;
       assert.equal(result.finalVerified,true);
+      assert.match(result.observation.text,editing ? /status\s+\[e\d+\] StaticText "blue test violet"/
+        : /status\s+\[e\d+\] StaticText "blue test blue"/);
       assert.deepEqual(result.batch.items.map(item => item.status), [...(editing ? ['verified'] : []),'completed','completed']);
     } else {
       if (scenario === 'interaction-clear') {

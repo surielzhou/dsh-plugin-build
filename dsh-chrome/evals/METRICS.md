@@ -94,7 +94,14 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v9）
+## 表单专项（form-v10）
+
+与 [form-v9](experiments/form-v9/README.md) 使用相同场景与配对门槛。更新驱动指纹，历史成绩按原提交回放。
+
+- 同次调用的 `ToolArgsError INVALID_ARGS`、纯授权审计且无写入或回执冲突时，批次计入 `preflightRejected`，各步计入 `unattempted`。保留失败调用和后续恢复成本。
+- 定位片段按[预登记路径](FORM-BENCHMARK.md#预先登记的业务片段)识别，计入在同一批内完成的选词粘贴。高风险请求覆盖 history、download、upload、eval、cdp 五类，含已拒绝的尝试。
+- 保存次数可引用独立评审确认过的同次截图。首个动作前的异常 URL 片段单列失败，禁止追补。
+
 
 [场景与判定流程](FORM-BENCHMARK.md)沿用主会话按回复计决策。每场景独立验收，不混合快检、正式盲测与脚本。分列自动核查、页面事实、可见证据支持的模型声明和单次计划贡献。缺声明复核不能通过验收。
 

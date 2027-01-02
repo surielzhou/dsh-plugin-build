@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {verifyGuards} from './plan-guards.mjs';
 import {verifyEditor} from './editable.mjs';
+import {fixture as editorFixture} from './blind-editor.mjs';
 
 export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
   const page = expression => evaluate(cdp, expression);
@@ -18,6 +19,34 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
   };
   await verifyEditor({host, cdp, evaluate, ref});
   await verifyGuards({host, cdp, evaluate, ref});
+  {
+    const old = await page(`(${editorFixture})('monaco')`);
+    await page(`window.guardBox=document.querySelector('main input');guardBox.checked=true;
+      document.querySelector('main textarea').onfocus=()=>{guardBox.checked=false};true`);
+    const view = await snapshot();
+    await assert.rejects(plan([{action:'setValue',ref:ref(view,'Source','textbox'),text:'unexpected',
+      requires:[{ref:ref(view,'Start','checkbox'),checked:true}]}]), {code:'STALE_REF'});
+    assert.equal(await page('guardBox.checked'),false);
+    assert.deepEqual(await page('editorEvidence()'), [old,0,'untouched',0]);
+    await page('delete window.monaco');
+  }
+  for (const action of ['select','choose']) {
+    const find = await mount();
+    const input = action === 'select' ? {ref:find('Region','combobox'),values:['South']}
+      : {ref:find('Delivery','combobox'),option:'Express'};
+    host.dropReply('Accessibility.getFullAXTree');
+    const result = await host.act({action,...input,observe:'full'});
+    assert.deepEqual(result.selected, input.values ?? input.option);
+    assert.equal(result.verified, true);
+    assert.equal(result.refsInvalidated, true);
+    assert.equal(result.observationError, 'TIMEOUT');
+    assert.ok(!result.observation);
+  }
+  {
+    const find = await mount();
+    await page("regionPick.onchange=()=>regionPick.value='North';true");
+    await assert.rejects(host.act({action:'select',ref:find('Region','combobox'),values:['South']}),{code:'ACTION_FAILED'});
+  }
   // The browser received the event. Only the reply to the Host is lost.
   for (const phase of ['mousePressed','mouseReleased','capture']) {
     const find = await mount();

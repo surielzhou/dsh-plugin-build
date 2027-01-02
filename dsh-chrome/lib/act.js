@@ -583,7 +583,7 @@ export async function runChromeAct(options, page) {
       const editor = prepared ? prepared.editor : await probeEditor({ refCall, objectId, objectGroup });
       if (editor) {
         if (!clear) throw new ChromeBridgeError('INVALID_ACTION', 'No write sent. Use setValue for a complete editor document.');
-        return await replaceEditor({ refCall, writeRef, text, editor, settle: async result => {
+        return await replaceEditor({ refCall, writeRef, text, editor, requirements: options.requirements, settle: async result => {
           if (!args.waitFor) await settleAfterAction(call, before, timeouts.navigationMs, signal, isUrlAuthorized);
           return finish(result, before);
         } });
@@ -638,11 +638,16 @@ export async function runChromeAct(options, page) {
             return { error: "OPTION_NOT_FOUND" };
           }
         }
+        const expected = matched.map(opt => opt.value);
         for (const opt of options) opt.selected = false;
         for (const opt of matched) opt.selected = true;
         this.dispatchEvent(new Event("input", { bubbles: true }));
         this.dispatchEvent(new Event("change", { bubbles: true }));
-        return { selected: Array.from(this.selectedOptions || []).map((opt) => opt.value) };
+        const selected = Array.from(this.selectedOptions);
+        if (!this.isConnected || selected.length !== matched.length || selected.some((opt, i) => opt !== matched[i] || opt.value !== expected[i])) {
+          return { error: "SELECTION_CHANGED" };
+        }
+        return { selected: selected.map(opt => opt.value) };
       }
     `, values);
     if (result?.error === 'NOT_A_SELECT') {
@@ -654,7 +659,7 @@ export async function runChromeAct(options, page) {
     if (!Array.isArray(result?.selected) || result.error) {
       throw new ChromeBridgeError('ACTION_FAILED', 'Could not verify the control. Check the page before another action.');
     }
-    return finish({ selected: result.selected }, before);
+    return finish({ selected: result.selected, verified: true }, before);
   }
 
   if (action === 'scroll') {
@@ -833,16 +838,16 @@ async function runPlan(options, page) {
       goals.set(family(ref),pins);
       producers.set(family(ref),{checked,pin:pins[0]});
     }
-    const read = async index => {
+    const read = async (index, afterOpen = false) => {
       if (step.locator && await locate(step.locator) !== refs.get(ref).backendDOMNodeId) changed();
       if (step.locator?.openedBy) {
         const opener = step.locator.openedBy;
-        await prepared[opener-1].read();
         if (!await callOnPanel(panels.get(opener),node)) changed();
+        await prepared[opener-1].read(undefined, true);
       }
       let state;
       for (const pin of index === undefined ? pins : [pins[index]]) {
-        state = await callOn(call, pin, 'function () { return this.read(); }');
+        state = await callOn(call, pin, 'function (afterOpen) { return this.read(afterOpen); }', afterOpen);
         if (!state) changed();
       }
       if (action === 'key' && !state.focused) changed();

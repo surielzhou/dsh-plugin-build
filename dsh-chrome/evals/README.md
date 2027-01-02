@@ -12,14 +12,14 @@
 - `RUNNER.md`：headless 运行器、专用 eval profile、session trace 与 audit 的采集/join 契约
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
 - [人工验收](MANUAL-ACCEPTANCE.md) 单独验证站点授权和高风险审批，本分支尚未实测。
-- [表单专项](FORM-BENCHMARK.md)独立验证真实 Agent 表单操作，按决策轮数和任务结果判定。[首批实测](experiments/form-v1/README.md)未通过。[form-v2 实测](experiments/form-v2/README.md)向导通过，双勾选仍有额外复核。[form-v3 实测](experiments/form-v3/README.md)两次采用均无额外复核，另一次回到单步。候选使用 form-v9，12 场景快检 72 次、正式 240 次，模型声明独立复核。历史 form-v8 按原驱动回放。
+- [表单专项](FORM-BENCHMARK.md)独立验证真实 Agent 表单操作，按决策轮数和任务结果判定。[首批实测](experiments/form-v1/README.md)未通过。[form-v2 实测](experiments/form-v2/README.md)向导通过，双勾选仍有额外复核。[form-v3 实测](experiments/form-v3/README.md)两次采用均无额外复核，另一次回到单步。[form-v9 复算](experiments/form-v9/README.md)自动核查 70/72。候选使用 form-v10，12 场景快检 72 次、正式 240 次，模型声明独立复核。历史数据按采集提交回放。
 - [跨组件对照](INTERACTION-BENCHMARK.md)独立跑普通字段、真实框架、未适配编辑区、延迟目标和绘图区，分开报告正确写入、安全停止、误写和耗时。
 - [本轮复测清单](REVIEW-WAVE-5.md) 覆盖 #95 及历史回归。另见[表单对照](FORM-E2E.md)和[跨模块评审](REVIEW-LIFECYCLE.md)。
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`replay.mjs`（离线重放已归档的 Agent 会话）、`eval-profile.patch.yml`（本地 eval overlay）
 
 共 33 条用例，含 18 条 L1、7 条 `positive_browser_execution`、2 条 `permission_boundary` 和 6 条 negative。正式批次中 L1 各跑一次，Agent 各跑三次，共 63 次。
 
-[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的 #117–#125 使用[指定候选](../STATUS.md#verification)。新工具参数、清单和回放协议已变更，以 `baseline-v33` 起新批，保留 2a8f071 与 4014582 的历史对照。
+[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的 #117–#125 使用[指定候选](../STATUS.md#verification)。新工具参数、清单和回放协议已变更，保留历史批次与 `baseline-v33`、`candidate-v33`。后两者定义不一致，正式 P5 受阻。本轮另用 `baseline-v34` 采集新定义下的起点。
 
 [分页任务](cases/agent-fixture-cursor/case.json)要求认领自己新建的标签，以 500 字符为限续读[两段文本](../test/fixtures/cursor.html)，报告首尾代码。清单 v32 只允许一次快照起始请求，重复取首段会失败。正式批次共 168 条 Agent 断言。任何一次 Chrome 工具的 `INVALID_TOOL_OUTPUT` 都会使该运行失败。
 
@@ -41,17 +41,17 @@ node test/form-e2e.mjs --visual-ops
 node test/form-e2e.mjs --dynamic
 ```
 
-另用 `node evals/runner/blind-benchmark.mjs` 对比 #108–113 的六个本地样例。[对照脚本](runner/blind-benchmark.mjs)为 `31fd55a` 和本轮候选加载相同夹具，三对交替运行，每组 18 个结果。该历史版本对照独立于同提交的 form-v8 C/D，不能用来推断模型调用或审批成本。
+另用 `node evals/runner/blind-benchmark.mjs` 对比 #108–113 的六个本地样例。[对照脚本](runner/blind-benchmark.mjs)为 `31fd55a` 和本轮候选加载相同夹具，三对交替运行，每组 18 个结果。该历史版本对照独立于同提交的 form-v10 C/D，不能用来推断模型调用或审批成本。
 
 以下由 dsh 按 [RUNNER.md](RUNNER.md) 核对真实 bundle、独立评测 profile 的加载路径和扩展开关。按单桥约束临时停用桌面桥，完成后恢复。小红书 smoke 须通过且 `chromeToolCalls > 0`。若插件被跳过或未加载，停止并记录环境问题。全量 smoke 通过后再采集正式批次。
 
 ```bash
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v32 --label smoke-xhs-v32 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-fixture-cursor --caseset v32 --label smoke-cursor-v32 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v32 --label smoke-v32 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v32
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v32 --label baseline-v33 --repeats 3 --require-clean
-ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v33
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-web-xhs-xinzhongshi --caseset v32 --label smoke-xhs-v34 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --case agent-fixture-cursor --caseset v32 --label smoke-cursor-v34 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v32 --label smoke-v34 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label smoke-v34
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/run.mjs --caseset v32 --label baseline-v34 --repeats 3 --require-clean
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label baseline-v34
 ```
 
 按 [BASELINE.md](BASELINE.md#记录与复核) 保存同一批次的 JSON、Markdown 和 [Verification 记录](../STATUS.md#verification)，不要提交原始会话。L1 也应记录提交、清单和批次，按 `report.mjs --label <label> --batch <batchId>` 生成可回查的摘要。`runs/` 只存在于运行该命令的检出目录。
@@ -60,7 +60,7 @@ ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/report.mjs --label ba
 
 ## 正式配对检查
 
-下方示例仅复核清单 v31 的历史配对。先在 `2a8f071` 和 `4014582` 各自的干净检出按该版协议生成独立报告并保存原始批次。新 `baseline-v33` 只能与清单、实际工具定义和运行设置一致的后续候选配对。
+下方示例仅复核清单 v31 的历史配对。先在 `2a8f071` 和 `4014582` 各自的干净检出按该版协议生成独立报告并保存原始批次。新 `baseline-v34` 只能与清单、实际工具定义和运行设置一致的后续候选配对。
 
 ```bash
 node evals/runner/release-check.mjs \

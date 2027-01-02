@@ -97,6 +97,8 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
         else if (role === 'form' || role === 'main') item.rank = Math.min(item.rank, PRIORITY.content);
         else if (SHELL.has(role) && item.rank > PRIORITY.popup) item.rank = PRIORITY.shell;
         else if (role === 'link' && item.rank === PRIORITY.regular) item.rank = PRIORITY.link;
+        if (partial && !item.parent) item.parent = byId.get(node.parentId);
+        item.feedback = ['StaticText','statictext'].includes(role) && ['status','alert'].includes(item.parent?.role?.value);
         ordered.push(item);
       }
       // An unnamed section may surface as a generic AX container. Only
@@ -135,7 +137,7 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
       const container = item === group;
       const nearby = group != null && item.context === group;
       const control = INTERACTIVE.has(role) && role !== 'link';
-      const relevant = control || CONTEXT.has(role) || POPUPS.has(role) ||
+      const relevant = control || item.feedback || CONTEXT.has(role) || POPUPS.has(role) ||
         item.node.properties?.some(p => p.name === 'editable');
       if (container) item.activeGroup = true;
       if (container || item === focused || (nearby && relevant)) item.active = true;
@@ -157,7 +159,7 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
   return ordered;
 }
 
-function project({ node, parent, depth, groupId, groupRole, rank, activeGroup }, interactiveOnly, collapsed, batch) {
+function project({ node, parent, depth, groupId, groupRole, rank, activeGroup, feedback }, interactiveOnly, collapsed, batch) {
   const role = truncate(clean(node.role?.value), 40);
   const title = clean(node.name?.value);
   const description = DOCUMENTS.has(role) && clean(node.description?.value);
@@ -170,8 +172,6 @@ function project({ node, parent, depth, groupId, groupRole, rank, activeGroup },
   // the local-observation check and allow a wider read.
   const interactive = INTERACTIVE.has(role) || (!DOCUMENTS.has(role) && !CONTEXT.has(role)
     && !SHELL.has(role) && (props.get('focusable') === true || props.get('editable') != null));
-  // Chrome often exposes the message only on a text child of an unnamed status.
-  const feedback = (role === 'StaticText' || role === 'statictext') && ['status','alert'].includes(parent?.role?.value);
   if (interactiveOnly && !feedback && !interactive && !CONTEXT.has(role) && !POPUPS.has(role) && !collapsed && !activeGroup) return;
   const password = role.toLowerCase() === 'password' || node.inputType === 'password'
     || props.get('type') === 'password' || props.get('inputType') === 'password'
@@ -186,6 +186,9 @@ function project({ node, parent, depth, groupId, groupRole, rank, activeGroup },
     role: role || 'node', name: truncate(name, 200), value: truncate(value, 160),
     ...(rank <= PRIORITY.popup && { popup: true }),
     ...(activeGroup && { activeGroup: true }),
+    ...(feedback && { feedback: true }),
+    ...(batch && role === 'button' && node.backendDOMNodeId != null && [false,'false'].includes(props.get('expanded'))
+      && ![true,'true'].includes(props.get('disabled')) && { disclosure: true }),
     ...(known && { checked: checked === true || checked === 'true' }),
     ...(batch && known && node.backendDOMNodeId != null
       && ['form', 'region'].includes(groupRole)
@@ -220,7 +223,7 @@ function difference(rows, previous, anchor, fullNodes) {
     if (was) matched = true;
     const changed = was ? was.signature !== signature(row) : previous.complete && id != null;
     const target = anchor != null && anchor === id;
-    if (changed || target || row.focused || row.activeGroup || row.popup || ['alert', 'status'].includes(row.role)) {
+    if (changed || target || row.focused || row.activeGroup || row.popup || row.feedback || ['alert', 'status'].includes(row.role)) {
       keep.add(i);
       if (row.focused) focus = i;
       if (target || center < 0 || (row.focused && rows[center].backendDOMNodeId !== anchor)) center = i;
@@ -309,7 +312,7 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
   const refs = new Map();
   const delivered = [];
   const lines = [];
-  const candidates = [];
+  const candidates = [], disclosures = [];
   const textMode = view.mode === 'text';
   const count = textMode ? view.text.length : view.rows.length;
   let end = offset;
@@ -332,6 +335,7 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
       chars += line.length + 1;
       if (row.removed) continue;
       if (row.batchCandidate) candidates.push({ ref, row });
+      if (row.disclosure) disclosures.push(ref);
       const { role, name, nodeId, backendDOMNodeId, groupId } = row;
       refs.set(ref, { ref, role, name, nodeId, backendDOMNodeId, ...(groupId != null && { groupId }),
         ...(typeof row.checked === 'boolean' && { checked: row.checked }) });
@@ -358,6 +362,10 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
       : '[snapshot truncated: cache limit. Request a narrower AX scope with within or interactiveOnly.]');
   }
   const truncated = !!truncatedBy;
+  if (!offset && !truncated && disclosures.length === 1 && !view.diff) {
+    const hint = `[If the next button is known in a linked panel, batch steps can wait for it. [{"action":"click","ref":"${disclosures[0]}"},{"action":"click","locator":{"role":"button","name":"<exact name>","openedBy":1}}]. Number from 1, use requires for prior edits. Never guess.]`;
+    if (lines.join('\n').length + 1 + hint.length <= maxChars) lines.push(hint);
+  }
   if (!offset && !truncated && candidates.length === 2) {
     const [a, b] = candidates;
     if (a.row.groupId != null && a.row.groupId === b.row.groupId && a.row.backendDOMNodeId !== b.row.backendDOMNodeId) {

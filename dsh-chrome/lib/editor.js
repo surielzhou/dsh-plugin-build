@@ -109,8 +109,12 @@ function bindEditor() {
   const verify = () => same() && typeof expected === 'string' && bound.read() === expected;
   return {
     ready, verify,
-    replace(text) {
-      if (!ready() || (bound.focus && (!bound.focus() || !ready()))) return false;
+    replace(text, ...requirements) {
+      const allowed = () => requirements.every(p => p.verify() === true);
+      if (!ready()) return false;
+      if (!allowed()) return 'stale';
+      if (bound.focus && (!bound.focus() || !ready())) return false;
+      if (bound.focus && !allowed()) return 'stale';
       expected = text;
       if (!bound.write(text)) return false;
       if (bound.documentAfterWrite) model = bound.documentAfterWrite();
@@ -130,17 +134,19 @@ export async function probeEditor({ refCall, objectId, objectGroup }) {
   throw new ChromeBridgeError('INVALID_ACTION', 'Cannot confirm a writable full document for this ref. Inspect the editor before replacing text.');
 }
 
-export async function replaceEditor({ refCall, writeRef, text, editor, settle }) {
+export async function replaceEditor({ refCall, writeRef, text, editor, settle, requirements = [] }) {
   async function invoke(call, fn, ...args) {
     const result = await call('Runtime.callFunctionOn', {
-      objectId: editor, functionDeclaration: String(fn), arguments: args.map(value => ({ value })), returnByValue: true,
+      objectId: editor, functionDeclaration: String(fn), arguments: args, returnByValue: true,
     });
     return !result?.exceptionDetails && result?.result?.value;
   }
   if (await invoke(refCall, function () { return this.ready(); }) !== true) {
     throw new ChromeBridgeError('STALE_REF', 'The editor or its document changed before replacement.');
   }
-  const kind = await invoke(writeRef, function (text) { return this.replace(text); }, text);
+  const kind = await invoke(writeRef, function (...args) { return this.replace(...args); },
+    { value: text }, ...requirements.map(objectId => ({ objectId })));
+  if (kind === 'stale') throw new ChromeBridgeError('STALE_REF', 'Editor or prerequisite changed before replacement.');
   const uncertain = () => new ChromeBridgeError('ACTION_FAILED', 'Could not verify the full document. Do not repeat the write.');
   if (!['monaco', 'codemirror'].includes(kind)) throw uncertain();
   const result = await settle({ typed: text.length, cleared: true, editor: kind, verified: true });

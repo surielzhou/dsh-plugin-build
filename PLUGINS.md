@@ -11,7 +11,7 @@
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
 | **dsh-ojingjing** | [`dsh-ojingjing/`](dsh-ojingjing/) | `Testing` | 深海脉冲三栏皮肤与鲸鱼女仆回合反馈 | 0.4.0 三种外观与快捷栏通过 Mac 实机复测，24/24，独立复核通过。待 Windows 缩放与性能验证 | 2027-01-02 |
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持草稿。[操作规格 v1.0](dsh-chrome/docs/specs/dsh-chrome-actions.md) · T10 候选复核，待同版盲测与独立评审 | 2027-01-02 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 草稿，已修审批、计划与评测问题，待 form-v10 同版盲测和独立评审 | 2027-01-02 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 多人各带 DSH 共同开发，跟踪任务、交接与验收 | 已[对照三款 DSH 竞品源码](dsh-team/docs/research/14-architecture-comparison.md)。建议先验证接收人能否独立复测、识别过期报告，架构未定 | 2027-01-02 |
 | **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件如何从使用记录中提出、验证和评审改进 | [20 篇论文与 20 个讨论串](dsh-rsi/docs/research/11-rsi-evidence-guide.md) · [30 个高星仓库](dsh-rsi/docs/research/12-github-snapshot.md) · 07–10 待定，尚无实现 | 2027-01-02 |
 
@@ -22,9 +22,9 @@
 - **功能**：DSH 浏览器能力插件。目标形态为「自研 Chrome MV3 扩展 + 本机桥 + DSH Host 插件」，优先接管日常 Chrome（既有登录态、已开标签页），保留隔离浏览器模式；能力全开（含上传/下载、history、JS 求值、完整 CDP），审批采用 Codex 式站点 + 动作模型。首版本机自用，不做 `@Chrome` 提及 UI。
 - **当前阶段**：`Usable`（M1–M3 完成，S1–S6 最终验收通过；已知限制已记录）。
 - **当前分工**　Codex 负责分支修复，dsh 复现和测试，Gemini 评审。
-- **当前进度**　#117–#125 已在 [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 分支实现。`4014582` 的 candidate-v32 为 63/63，六场景为 36/36，局部编辑与延迟预览为 0/6。新候选 [`1d7f592`](https://github.com/surielzhou/dsh-plugin-build/commit/1d7f5923adc32ba92782fdb8b1468c8a18dcadaa) 已通过 [L1 18/18](dsh-chrome/evals/reports/smoke-form-v32-l1.md)，在隔离 Chrome 核验局部替换、动态目标及指针释放后跳转，分开测量单步与批次耗时，并补齐授权后执行失败的审计。
+- **当前进度**　[PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 的 `4e7206b` 用 v32 单构建通过 63/63。[form-v9 快检](dsh-chrome/evals/experiments/form-v9/README.md)自动核查 70/72，D 有 11/36 次使用批次，明确面板定位 0/6。本轮在原分支修复 #130、#132–#137，补强 #124、#125 的观察与提示。
 - **规格**：[dsh-chrome/docs/specs/dsh-chrome-bridge.md](dsh-chrome/docs/specs/dsh-chrome-bridge.md)（v1.0 已获评审通过）。
-- **下一步**　dsh 先按[同版检查](dsh-chrome/evals/FORM-BENCHMARK.md#复测步骤)核对 PR #98 的完整提交与已加载 bundle，再做 v32、form-v9 与原单复测。另待 Gemini 独立评审和人工授权核实。
+- **下一步**　dsh 按[同版检查](dsh-chrome/evals/FORM-BENCHMARK.md#复测步骤)复测 PR #98 的完整提交，核对新工具定义与原单。Gemini 独立复核，另验真实任务授权和审批卡。
 - **详情**：[README](dsh-chrome/README.md) · [STATUS](dsh-chrome/STATUS.md) · [最终验收](dsh-chrome/docs/FINAL-ACCEPTANCE.md) · [v1 Wayfinder](dsh-chrome/.scratch/dsh-chrome-bridge/map.md) · [评估与优化 Wayfinder](dsh-chrome/.scratch/dsh-chrome-evaluation/map.md) · [research notes](dsh-chrome/docs/research/)
 
 ### dsh-team

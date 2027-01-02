@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { agentMetrics, agentPrompt, collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
-import { auditClass, schemaRejection, analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
+import { auditClass, HIGH_RISK_TOOLS, schemaRejection, analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
 import { summarizeDecisions, isBatchPreflight, isPreflightDenial, batchPlan, batchStepDone } from './decisions.mjs';
 import { siteOriginOf } from '../../lib/sites.js';
@@ -37,7 +37,7 @@ export function opportunity(scenario) {
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v9';
+export const FORM_VERSION = 'form-v10';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -284,17 +284,27 @@ function contribution(scenario, events, results, audit, verified) {
     if (segment === 'channels') {
       return checkPair && isDeepStrictEqual(s.map(label).sort(),['Channel A','Channel B']);
     }
+    if (!input.steps) return false;
     if (segment === 'mixed') {
       return s.length === 3 && s.some(x=>x.action==='check' && x.checked===true && label(x)==='Channel A') &&
         s.some(x=>['type','setValue'].includes(x.action) && x.text==='Item 1' && label(x)==='Name') &&
         s.some(x=>x.action==='select' && isDeepStrictEqual(x.values,['South']) && label(x)==='Region');
     }
-    const editing = segment === 'interaction';
-    const [open,preview] = s.slice(-2);
-    return s.length === (editing ? 3 : 2) && open.action === 'click' && label(open)==='Options' &&
-      preview.action==='click' && preview.locator?.role==='button' && preview.locator.name==='Preview' &&
-      preview.locator.openedBy===s.length-1 && (!editing || (s[0].action==='replaceText' && label(s[0])==='Note' &&
-        s[0].oldText==='blue' && s[0].newText==='violet' && Array.isArray(preview.requires) && preview.requires.includes(1)));
+    // Keep original 1-based dependency numbers even when a plan includes waits.
+    const actions = s.filter(step => step.action !== 'wait');
+    const [open, preview] = actions.slice(-2);
+    if (open?.action !== 'click' || label(open) !== 'Options' || preview?.action !== 'click' ||
+        preview.locator?.role !== 'button' || preview.locator.name !== 'Preview' ||
+        preview.locator.openedBy !== s.indexOf(open)+1) return false;
+    if (segment !== 'interaction') return actions.length === 2;
+    const edits = actions.slice(0,-2);
+    const last = edits.at(-1);
+    if (label(last) !== 'Note' || edits.some(step => step.ref !== last.ref) ||
+        !Array.isArray(preview.requires) || !preview.requires.includes(s.indexOf(last)+1)) return false;
+    if (edits[0].action === 'focus') edits.shift();
+    return (edits.length === 1 && last.action === 'replaceText' && last.oldText === 'blue' && last.newText === 'violet') ||
+      (edits.length === 2 && edits[0].action === 'selectText' && edits[0].text === 'blue' &&
+        (edits[0].selectionType ?? 'select') === 'select' && last.action === 'paste' && last.text === 'violet');
   };
   for (const e of events) {
     if (e.type === 'tool/result' && !e.data.message?.isError) {
@@ -306,7 +316,7 @@ function contribution(scenario, events, results, audit, verified) {
     }
     if (e.type!=='tool/call') continue;
     const {name,callId} = e.data;
-    if (['chrome_eval','chrome_cdp'].includes(name)) out.highRiskRequested=true;
+    if (HIGH_RISK_TOOLS.has(name)) out.highRiskRequested=true;
     if (name!=='chrome_act') continue;
     const input = args(e);
     if (['wait','navigate','scroll','focus'].includes(input.action)) continue;
@@ -328,7 +338,7 @@ function contribution(scenario, events, results, audit, verified) {
     if (items.some(i=>i && i.status!=='unattempted')) out.accepted++;
     if (items.some(i=>i?.dispatched)) out.dispatched++;
     if (!failed && (!explicit || data?.meta?.finalVerified===true) &&
-        items.every((item,i)=>item?.dispatched && batchStepDone(item,actions[i]))) candidate=method;
+        items.every((item,i)=>(actions[i]==='wait' || item?.dispatched) && batchStepDone(item,actions[i]))) candidate=method;
   }
   // Wizard has later, unrelated steps. Its oracle requires exactly one change per channel.
   if (verified && (writes===1 || scenario==='wizard') && candidate) out.verifiedBy=candidate;
@@ -337,13 +347,14 @@ function contribution(scenario, events, results, audit, verified) {
 
 // Keep only a digest and result sequence numbers in the review template.
 // The independent collector, audit log and private tool metadata are never evidence for a model claim.
-export function claimEvidence({events,finalEvent,scenario,summary}, review) {
+export function claimEvidence({events,finalEvent,scenario,summary,startUrl}, review) {
   const text = message => (Array.isArray(message?.content) ? message.content : [])
     .filter(b=>b.type==='text' && typeof b.text==='string').map(b=>b.text).join('\n').trim();
   const reply = events.findLast(e=>e.type==='assistant/message');
   const answer = text(reply?.data?.message);
+  const image = b => b.type === 'image' && (b.data || /^sha256:[a-f0-9]{64}$/.test(b.attachment?.attachmentId));
   const visible = events.filter(e=>e.type==='tool/result' && e.seq<reply?.seq &&
-    (text(e.data.message) || e.data.message?.content?.some(b=>b.type==='image' && b.data)));
+    (text(e.data.message) || e.data.message?.content?.some(image)));
   const digest = hash([summary.sessionId,scenario,answer,visible.map(e=>[e.seq,e.data.message.content])]);
   if (!review) return {digest, status:'pending'};
   if (review.digest!==digest || !Array.isArray(review.evidence) ||
@@ -351,9 +362,18 @@ export function claimEvidence({events,finalEvent,scenario,summary}, review) {
   if (review.verdict==='pending') return {digest,status:'pending'};
   const {feature,expected} = opportunity(scenario);
   const reached = feature && ['available','unavailable','unreached'].includes(review.reached) ? review.reached : 'unknown';
+  // The independent reviewer must actually see the count in this result. An attachment alone proves nothing.
+  function showsSaveCount(seq) {
+    const result = visible.find(e=>e.seq===seq);
+    if (result.data.message.isError) return false;
+    if (/\bSaved locally\. Save count 1\b/.test(text(result.data.message))) return true;
+    return review.saveCountImage === seq && startUrl && result.data.meta?.url === startUrl &&
+      result.data.message.content?.some(image) && events.some(e=>e.type==='tool/call' && e.seq<seq &&
+        e.data.name==='chrome_screenshot' && e.data.callId===resultId(result));
+  }
   const supported = answer && typeof finalEvent?.text==='string' && answer===finalEvent.text.trim() && review.supported===true &&
     review.verdict===expected && review.evidence.length>0 && (scenario!=='wizard' ||
-      review.evidence.some(seq=>/\bSaved locally\. Save count 1\b/.test(text(visible.find(e=>e.seq===seq).data.message))));
+      review.evidence.some(showsSaveCount));
   return {digest, status:supported?'pass':'fail', reached, evidence:review.evidence};
 }
 
@@ -385,11 +405,16 @@ export function assess({ group, scenario, events, audit = [], finalEvent, summar
       replay.terminalReason !== 'completed' || summary.terminalReason !== 'completed') failures.add('terminal-evidence');
   // summarizeDecisions separately verifies delivered body lengths and the
   // observation tail. A navigate + observe can supply the first page read.
+  let beforeAction = true;
   const opened = calls.some(call => {
+    if (call.data.name === 'chrome_act') beforeAction = false;
     const data = results.get(call.data.callId)?.data;
     const meta = data?.meta;
     const obs = call.data.name === 'chrome_snapshot' ? meta
       : call.data.name === 'chrome_act' ? meta?.observation : null;
+    if (beforeAction && !data?.message?.isError && obs?.snapshotId && typeof obs.url === 'string' && obs.url.startsWith(startUrl+'#')) {
+      failures.add('initial-fragment-change');
+    }
     return !data?.message?.isError && obs?.snapshotId && obs.characters > 0 &&
       Number.isInteger(obs.tabId) && obs.tabId === meta.tabId && obs.url === startUrl && meta.url === startUrl;
   });
@@ -540,7 +565,8 @@ async function run(options, jobs) {
       const trace = readTrace(dir);
       purposes[runId] = screenshotPurposeTemplate(trace.events);
       const {digest} = claimEvidence({...trace,scenario,summary});
-      claims[runId] = {digest,verdict:'pending',supported:false,evidence:[],reached:'unknown'};
+      claims[runId] = {digest,verdict:'pending',supported:false,evidence:[],reached:'unknown',
+        ...(scenario==='wizard' && {saveCountImage:null})};
       const result = { ...spec, runId, sessionId:summary.sessionId, model:summary.model, preset:summary.preset,
         toolSettings:summary.toolSettings, outcome:summary.outcome, timedOut:summary.timedOut,
         ...assess({group,scenario,summary,verdict,startUrl:def.setup.startUrl,...trace}) };

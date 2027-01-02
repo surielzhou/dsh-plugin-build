@@ -21,15 +21,15 @@ export function planSchema(singleProperties) {
   const properties = { action: { type: 'string', required: true, enum: Object.keys(keys) } };
   properties.locator = {
     type: 'object', additionalProperties: false,
-    description: 'Later click/check only. Instead of ref, target one newly appearing AX role and exact name after an earlier action. Example steps: [{"action":"click","ref":"e1"},{"action":"click","locator":{"role":"button","name":"Details"}}]. Stop if a decision is needed.',
+    description: 'Later click/check instead of ref. Waits for a unique new role and exact name.',
     properties: {
       role: {type: 'string', required: true, enum: [...clicks,...checks]},
       name: {type: 'string', required: true},
-      openedBy: {type:'integer', description:'Earlier click number (1-based). Require its linked panel.'},
+      openedBy: {type:'integer', description:'Scope to panel opened by click step # (1-based).'},
     },
   };
   properties.requires = {
-    type:'array', description:'Before this step recheck earlier state steps (1-based) or exact current ref conditions together. Never replay an uncertain write.',
+    type:'array', description:'Recheck state step numbers (1-based) or exact ref conditions together before acting.',
     items:{oneOf:[{type:'integer'}, {type:'object', additionalProperties:false, properties:{
       ref:{type:'string',required:true}, checked:{type:'boolean'}, value:{type:'string'}, values:{type:'array',items:{type:'string'}},
     }}]},
@@ -43,7 +43,7 @@ export function planSchema(singleProperties) {
   }
   return {
     type: 'array',
-    description: `batch: 1–${maxSteps} ordered actions using current snapshot refs. Default observe:diff. Native date/time requires type with a valid full value and clear:true. check needs ref and checked. key requires ref. No Enter or submit. Same-origin navigation only as the last step.`,
+    description: `1–${maxSteps} ordered steps, current refs, default diff. check: ref + checked. key needs ref. Native dates: type full value, clear:true. Same-origin navigation last.`,
     items: { type: 'object', additionalProperties: false, properties },
   };
 }
@@ -110,6 +110,10 @@ export function validatePlan(steps) {
     outputs.push(targets);
     for (const id of targets) producers.set(id,i+1);
     if (action === 'fill') {
+      if (targets.length > 1 && requires?.some(c => Number.isSafeInteger(c)
+        ? outputs[c-1].some(id => targets.includes(id)) : targets.includes(c.ref))) {
+        reject('A multi-field fill cannot require a field it also writes. Split the step.');
+      }
       refs.push(...targets);
       for (const id of targets) selections.delete(id);
     }

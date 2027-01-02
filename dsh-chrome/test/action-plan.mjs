@@ -63,6 +63,9 @@ invalid([click,{...next,requires:[1]}]);
 invalid([checked,{...next,locator:{...next.locator,openedBy:1}}]);
 invalid([click,{...next,locator:{...next.locator,openedBy:2}}]);
 invalid([{action:'fill',fields},{action:'setValue',ref:fields[0].ref,text:'changed'},{...click,requires:[1]}]);
+invalid([{action:'type',ref:'e4',text:'x',clear:true},{action:'fill',fields,requires:[1]}]);
+invalid([{action:'fill',fields,requires:[{ref:'e5',value:'alpha'}]}]);
+assert.deepEqual(validatePlan([{action:'fill',fields,requires:[{ref:'e6',checked:true}]}]),['e6','e4','e5']);
 const edit = { action:'replaceText', ref:'e1', oldText:'red', newText:'blue' };
 assert.deepEqual(validatePlan([edit]), ['e1']);
 for (const args of [{oldText:''}, {newText:''}, {oldText:'x'.repeat(2049)}, {prefix:1}, {selectionType:'after'}, {ref:undefined}]) {

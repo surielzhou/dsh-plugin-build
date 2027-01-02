@@ -446,6 +446,31 @@ for (const [name, args] of [
   }
 }
 
+// #130: a valid human answer may take longer than the execution budget.
+for (const choice of ['Allow once', 'Allow for this site', 'expired', 'queue']) {
+  let elapsed = 0, prompts = 0;
+  const { act, page, db } = await setup({ grantA:false, userQuestions:{ async ask() {
+    if (++prompts === 2) elapsed += choice === 'expired' ? 120001 : 61000;
+    const answer = prompts === 2 && ['Allow for this site','expired'].includes(choice) ? 'Allow for this site' : 'Allow once';
+    return { answers: [{ id:'chrome-site-access', selected:[answer] }] };
+  }} });
+  const start = Date.now();
+  const clock = mock.method(Date, 'now', () => start + elapsed);
+  try {
+    if (choice === 'queue') {
+      page.onStep = step => { if (step === 'tabs.list' && prompts === 1) elapsed += 59000; };
+      page.beforeExecute = () => { elapsed += 2000; };
+    }
+    const pending = act({action:'click', ref:'e1', observe:'none'});
+    if (choice === 'expired') assert.equal(await pending,'SITE_NOT_AUTHORIZED');
+    else if (choice === 'queue') await assert.rejects(pending,{code:'TIMEOUT'});
+    else assert.equal((await pending).ok, true);
+    assert.equal(prompts, 2);
+    assert.equal(!!db.state.siteGrants[A], choice === 'Allow for this site');
+    assert.equal(page.requests.includes('Input.dispatchMouseEvent'), choice.startsWith('Allow'));
+  } finally { clock.mock.restore(); }
+}
+
 // #58: the second prompt is for the click. Losing the socket while the
 // user decides must stop dispatch, even if they answer "Allow once".
 {
@@ -1855,6 +1880,13 @@ for (const experimentalBatch of [undefined, true, false]) {
   assert.equal(result.batch, undefined);
   assert.equal(await act({action:'click',ref:'e1'}), 'STALE_REF');
   assert.ok((await call('chrome_snapshot', {})).snapshotId);
+}
+
+{
+  const {actTool} = await setup();
+  const rendered = status => actTool.output.render({}, {action:'fill',ok:true,fields:[{ref:'e1',status}]})[0].text;
+  assert.match(rendered('completed'),/fields matched on readback/);
+  assert.doesNotMatch(rendered('failed'),/fields matched on readback/);
 }
 
 // Explicit rollback hides both plan forms from schema and Host.

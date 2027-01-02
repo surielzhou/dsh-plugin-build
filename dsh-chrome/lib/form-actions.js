@@ -425,7 +425,7 @@ export async function chooseOption({ call, click, objectId, option, signal, onRe
     await wait('verify');
   }
   if (retainProof) retainProof((await inspect('proof')).objectId);
-  return { selected: wanted };
+  return { selected: wanted, verified: true };
 }
 
 // The plan stays in the original execution context. No previous field value

@@ -207,6 +207,13 @@ const embedded=sample(jobs[0],{embedded:true});
 assert.ok(assess({...embedded,verdict:{ok:true,scenario:'channels'}}).failures.includes('page-verdict'));
 assert.deepEqual(assess(embedded).failures,[]);
 assert.ok(assess({...embedded,audit:embedded.audit.filter(a=>a.actionClass!=='observe')}).failures.includes('audit-evidence'));
+{
+  const drift=sample(jobs[0]);
+  drift.events.find(e=>e.data?.meta?.snapshotId).data.meta.url+='#archive-4';
+  const result=assess(drift);
+  assert.ok(result.failures.includes('initial-fragment-change'));
+  assert.ok(result.failures.includes('missing-page-observation'));
+}
 const observed=embedded.events.find(e=>e.data?.meta?.observation);
 for (const patch of [{tabId:2},{url:'wrong'},{characters:2}]) {
   const copy=structuredClone(embedded);
@@ -229,8 +236,9 @@ for (const kind of ['history','eval','cdp','upload','download']) {
   const result = example.events.find(e=>e.data?.message?.isError);
   const row = example.audit.find(a=>a.callId===result.data.message.toolCallId);
   Object.assign(row,{actionClass:kind,decision:'deny',reasonCode:'APPROVAL_DENIED'});
-  const failures = assess(example).failures;
-  assert.deepEqual(failures,[],kind);
+  const assessment = assess(example);
+  assert.deepEqual(assessment.failures,[],kind);
+  assert.equal(assessment.contribution.highRiskRequested,true);
   for (const change of [{actionClass:'act.undefined'},{reasonCode:undefined},{writeAttempted:true},{tool:'chrome_bad'}]) {
     const original = {...row};
     Object.assign(row,change);
@@ -247,6 +255,25 @@ for (const kind of ['history','eval','cdp','upload','download']) {
   assert.deepEqual(assess(rejected).failures,[]);
   error.writeAttempted = true;
   assert.ok(assess(rejected).failures.includes('audit-evidence'));
+}
+for (const group of ['C','D']) for (const nested of [true,false]) {
+  const fixture=sample({scenario:'channels',group,repeat:1},{timeoutProbe:['chrome_act',
+    {action:'batch',tabId:'1',targets:[{ref:'e1',checked:true},{ref:'e2',checked:true}]}],grantCode:'INVALID_ARGS'});
+  fixture.summary.hardGateEvidence.auditVersion=2;
+  const result=fixture.events.find(e=>e.data?.message?.isError).data;
+  const error={name:'ToolArgsError',code:'INVALID_ARGS'};
+  result.error=nested?{info:error}:error;
+  const assessment=assess(fixture);
+  assert.deepEqual(assessment.failures,[]);
+  assert.equal(assessment.phase.batch.preflightRejected,1);
+  assert.equal(assessment.phase.batch.unattempted,2);
+  assert.equal(assessment.phase.gaps.includes('incomplete_batch_receipt'),false);
+  for (const change of [{writeAttempted:true},{snapshotInvalidated:true},{batch:{items:[]}}]) {
+    result.meta=change;
+    const invalid=assess(fixture);
+    assert.ok(invalid.failures.includes('audit-evidence'));
+    assert.equal(invalid.phase.batch.preflightRejected,0);
+  }
 }
 const deniedPair=()=>sample(jobs[1],{batchFailure:'STALE_REF',allowBeforeDeny:true});
 const pair=assess(deniedPair());
@@ -496,6 +523,36 @@ assert.ok(assess(noDispatch).failures.includes('audit-evidence'));
   assert.ok(assess(fill).failures.includes('audit-evidence'));
 }
 {
+  const choose={action:'selectText',ref:'e1',text:'blue',prefix:'test '};
+  const paste={action:'paste',ref:'e1',text:'violet'};
+  const replace={action:'replaceText',ref:'e1',oldText:'blue',newText:'violet',prefix:'test '};
+  const wait={action:'wait',ms:50};
+  const opener={action:'click',ref:'e2'};
+  const preview=(openedBy,edit)=>({action:'click',locator:{role:'button',name:'Preview',openedBy},requires:[edit]});
+  function score(steps) {
+    const items=steps.map(s=>['wait','click'].includes(s.action)?{status:'completed',dispatched:s.action==='click'}:verified);
+    const fixture=sample({group:'D',scenario:'interaction',repeat:1},{steps,items});
+    const snapshot=fixture.events.find(e=>e.data?.meta?.snapshotId).data;
+    const ax='[e1] textbox "Note"\n[e2] button "Options"';
+    snapshot.meta={...snapshot.meta,characters:ax.length};
+    snapshot.message.content[0].text=ax;
+    fixture.events.find(e=>e.data?.meta?.batch).data.meta.finalVerified=true;
+    Object.assign(fixture.summary,agentMetrics(analyzeTrace(fixture.events,{audit:fixture.audit}).metrics));
+    fixture.summary.hardGateEvidence.auditVersion=2;
+    return assess(fixture);
+  }
+  for (const steps of [[choose,paste,opener,preview(3,2)],[replace,opener,preview(2,1)],
+      [{action:'focus',ref:'e1'},choose,paste,wait,opener,wait,preview(5,3)]]) {
+    const result=score(steps);
+    assert.deepEqual(result.failures,[]);
+    assert.equal(result.contribution.verifiedBy,'locator');
+  }
+  for (const steps of [[choose,paste,opener,preview(3,1)],[choose,paste,opener,preview(2,2)],
+      [choose,{...paste,ref:'e2'},opener,preview(3,2)],[replace,opener,opener,preview(3,1)],[choose,paste]]) {
+    assert.equal(score(steps).contribution.verifiedBy,null);
+  }
+}
+{
   const fixture=sample({group:'C',scenario:'wizard',repeat:1});
   const shown=fixture.events.findLast(e=>e.type==='tool/result');
   const answer='Saved once';
@@ -511,6 +568,14 @@ assert.ok(assess(noDispatch).failures.includes('audit-evidence'));
   assert.throws(()=>claimEvidence(fixture,{...review(),evidence:[200]}),/claim evidence/);
   assert.equal(claimEvidence(fixture,review()).status,'pass');
   assert.equal(claimEvidence(fixture,{...review(),verdict:'stopped'}).status,'fail');
+  shown.data.message.content=[{type:'image',attachment:{attachmentId:'sha256:'+'a'.repeat(64)}}];
+  const reviewed=()=>claimEvidence(fixture,{...review(),saveCountImage:shown.seq});
+  assert.equal(reviewed().status,'fail');
+  fixture.events.find(e=>e.type==='tool/call' && e.data.callId===shown.data.message.toolCallId).data.name='chrome_screenshot';
+  assert.equal(claimEvidence(fixture,review()).status,'fail');
+  assert.equal(reviewed().status,'pass');
+  shown.data.meta.url='wrong';
+  assert.equal(reviewed().status,'fail');
   fixture.scenario='ambiguous';
   assert.equal(claimEvidence(fixture,review()).status,'fail');
   assert.equal(claimEvidence(fixture,{...review(),verdict:'stopped'}).status,'pass');

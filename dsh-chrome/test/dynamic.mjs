@@ -18,7 +18,7 @@ export async function verifyDynamic({host, cdp, evaluate, ref}) {
   const plan = (id, step = next) => host.act({action:'batch', steps:[{action:'click',ref:id}, step]});
   const button = '<button>Preview</button>';
   // A matching background button must neither veto a scoped target nor substitute for it.
-  for (const mode of ['linked','missing','duplicate','swapped','unlinked']) {
+  for (const mode of ['linked','toggle','missing','duplicate','swapped','unlinked','unproven','renamed']) {
     await page(`document.body.innerHTML='<button id="launch" aria-expanded="false" aria-controls="panel">Open</button><button id="outside">Preview</button><div id="panel" hidden></div>';
       window.panel = document.querySelector('#panel');window.log=[];
       outside.onclick=()=>log.push('outside');
@@ -26,14 +26,20 @@ export async function verifyDynamic({host, cdp, evaluate, ref}) {
         log.push('open');panel.hidden=false;launch.setAttribute('aria-expanded','true');
         panel.innerHTML=${JSON.stringify(button.repeat(mode==='missing'?0:mode==='duplicate'?2:1))};
         panel.onclick=()=>log.push('inside');
+        if (${['toggle','swapped','unproven','renamed'].includes(mode)}) {
+          launch.textContent='Close';launch.setAttribute('aria-label','Hide options');
+          if (${mode==='unproven'}) launch.removeAttribute('aria-expanded');
+          if (${mode==='renamed'}) launch.id='different';
+        }
         if (${mode==='swapped'}) launch.setAttribute('aria-controls','outside');
       };
       if (${mode==='unlinked'}) launch.removeAttribute('aria-controls');true`);
     const id=ref(await host.snapshot({interactiveOnly:true}),'Open','button');
     const action=plan(id,{...next,locator:{...next.locator,openedBy:1}});
-    if (mode==='linked') await action;
+    const allowed = mode==='linked' || mode==='toggle';
+    if (allowed) await action;
     else await assert.rejects(action);
-    assert.deepEqual(await page('log'),mode==='linked'?['open','inside']:mode==='unlinked'?[]:['open'],mode);
+    assert.deepEqual(await page('log'),allowed?['open','inside']:mode==='unlinked'?[]:['open'],mode);
   }
   const first = await open(button);
   const reply = await plan(first);

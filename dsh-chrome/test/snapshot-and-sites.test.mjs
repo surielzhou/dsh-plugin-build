@@ -104,6 +104,17 @@ for (const line of [
 ]) assert.ok(panel.text.includes(line), line);
 assert.doesNotMatch(JSON.stringify(panel), /private/);
 
+// A conditional hint may only use a fresh, visible, enabled trigger, with batch access.
+{
+  const button = field(12, 'button', 'Open', {expanded:false});
+  const hint = (nodes, batch=true, maxChars=12000) => renderPage(prepareAx(nodes, {batch,partial:true}), {maxChars}).text;
+  assert.match(hint([button]), /"ref":"e1".*"openedBy":1/);
+  assert.doesNotMatch(hint([button],false), /openedBy/);
+  assert.doesNotMatch(hint([button],true,100), /openedBy/);
+  assert.doesNotMatch(hint([field(12,'button','Open',{expanded:false,disabled:true})]), /openedBy/);
+  assert.doesNotMatch(hint([button,field(13,'button','Other',{expanded:false})]), /openedBy/);
+}
+
 // #79. The shell itself is selectable, but its 450 links must not bury the form.
 const links = Array.from({ length: 450 }, (_, i) => field(100 + i, 'link', 'Navigation ' + i));
 const tree = [

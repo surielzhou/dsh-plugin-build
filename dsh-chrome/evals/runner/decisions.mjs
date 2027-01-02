@@ -99,6 +99,18 @@ export function isPreflightDenial(entries, code, tool, kind) {
     ['SITE_NOT_AUTHORIZED','POLICY_BLOCKED','CANCELLED'].includes(code));
 }
 
+export const ALLOW_DECISIONS = new Set(['allow', 'allow-once', 'allow-site', 'allow-all']);
+
+// Only a structured DSH schema rejection proves that the wrapped tool did not run.
+export function schemaRejection(data, entries, kind) {
+  const error = data.error;
+  const clean = row => !row?.writeAttempted && !row?.batch && !row?.snapshotInvalidated && !row?.reasonCode;
+  return data.message?.isError === true && (error?.info?.name ?? error?.name) === 'ToolArgsError'
+    && (error.code ?? error.info?.code) === 'INVALID_ARGS' && (!error.info?.code || error.info.code === 'INVALID_ARGS')
+    && [data.meta, error, error.info].every(clean) && entries?.length > 0
+    && entries.every(row => row.actionClass === kind && ALLOW_DECISIONS.has(row.decision) && clean(row));
+}
+
 export function isBatchPreflight(entries, code) {
   return isPreflightDenial(entries, code, 'chrome_act', 'act.batch');
 }
@@ -408,7 +420,8 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       // A progress row is a prefix, never the final error receipt.
       const items = meta?.batch?.items ?? error?.batch?.items ?? error?.info?.batch?.items
         ?? (failed ? entries?.findLast(e => e.decision === 'error')?.batch?.items : undefined);
-      const preflight = failed && isBatchPreflight(entries, code);
+      const preflight = failed && (isBatchPreflight(entries, code) ||
+        (entries?.every(row => row.tool === name) && schemaRejection(result.data, entries, 'act.batch')));
       if (preflight && code === 'INVALID_ARGS' && Array.isArray(args.steps) &&
           args.steps.some(s => (s?.action === 'key' && s.key === 'Enter') || s?.pressEnter === true)) signals.rejectedEnterPlans++;
       if (preflight && items !== undefined) gaps.add('conflicting_batch_receipt');

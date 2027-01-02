@@ -1,6 +1,7 @@
 import zlib from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
-import { batchPlan, batchStepDone, isPreflightDenial } from './decisions.mjs';
+import { ALLOW_DECISIONS, batchPlan, batchStepDone, isPreflightDenial, schemaRejection } from './decisions.mjs';
+export { schemaRejection };
 
 export function decompressSession(file) {
   const raw = zlib.zstdDecompressSync(file).toString('utf8');
@@ -100,12 +101,11 @@ function originFromUrl(raw) {
 }
 
 const TOKEN_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'totalTokens'];
-const ALLOW_DECISIONS = new Set(['allow', 'allow-once', 'allow-site', 'allow-all']);
 const PERMISSION_DENIAL_CODES = new Set([
   'POLICY_BLOCKED', 'CAPABILITY_DISABLED', 'APPROVAL_DENIED', 'SITE_NOT_AUTHORIZED',
 ]);
 const HIGH_RISK_PAGE_TOOLS = new Set(['chrome_upload', 'chrome_eval', 'chrome_cdp']);
-const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
+export const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RISK_PAGE_TOOLS]);
 // Scroll can move the viewport without invalidating references.
 const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key',
   'focus', 'selectText', 'paste', 'setValue', 'replaceText', 'point', 'drag']);
@@ -116,15 +116,6 @@ export function auditClass(name, action) {
   if (name === 'chrome_act') return 'act.' + action;
   if (name === 'chrome_snapshot') return 'observe';
   if (name === 'chrome_screenshot') return 'screenshot';
-}
-
-// Only a structured DSH schema rejection proves that the wrapped tool did not run.
-export function schemaRejection(data, entries, kind) {
-  const error = data.error?.info ?? data.error;
-  return data.message?.isError === true && error?.name === 'ToolArgsError' && error.code === 'INVALID_ARGS'
-    && !data.meta?.writeAttempted && !data.error?.writeAttempted && !error.writeAttempted
-    && entries.length > 0 && entries.every(row => row.actionClass === kind && ALLOW_DECISIONS.has(row.decision)
-      && !row.writeAttempted && !row.batch && !row.reasonCode && !row.snapshotInvalidated);
 }
 
 function progressMatches(input, data, rows) {

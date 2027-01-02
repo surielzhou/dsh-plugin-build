@@ -13,14 +13,19 @@ export function pinTarget(action, checked, values, condition) {
   const captions = labels();
   const ownText = !this.isContentEditable && (action === 'click'
     || (action === 'check' && !captions.length && !this.getAttribute('aria-label')));
+  const canExpand = action === 'click' && this.getAttribute('aria-expanded') === 'false';
+  const caption = () => [this.getAttribute('aria-label'), ownText ? this.textContent : null];
+  const initialCaption = JSON.stringify(caption());
   const identity = () => JSON.stringify([this.id, this.name, this.type, this.getAttribute('role'),
-    this.getAttribute('aria-label'), this.getAttribute('aria-labelledby'), this.title, this.getAttribute('placeholder'),
+    this.getAttribute('aria-labelledby'), this.title, this.getAttribute('placeholder'),
     ...captions.map(label => [label?.textContent, label?.getAttribute('aria-label')]),
-    action === 'check' ? this.value : null,
-    ownText ? this.textContent : null]);
+    action === 'check' ? this.value : null]);
   const initial = identity();
   const choices = [];
-  const read = () => {
+  const read = afterOpen => {
+    // Only the pinned opener of a proven panel may change its own caption on expansion.
+    const expanded = afterOpen && canExpand && this.getAttribute('aria-expanded') === 'true';
+    if (!expanded && JSON.stringify(caption()) !== initialCaption) return false;
     const current = labels();
     if (!this.isConnected || this.ownerDocument !== document || this.getRootNode() !== root
       || current.length !== captions.length || current.some((label, i) => label !== captions[i])

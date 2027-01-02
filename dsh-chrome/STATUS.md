@@ -8,8 +8,8 @@
 
 ## Current
 
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft，基线 `1d7f592`。按[冻结规格](docs/specs/dsh-chrome-actions.md)与[开发计划](docs/action-implementation-plan.md)推进。dsh 先按[同版检查](evals/FORM-BENCHMARK.md#复测步骤)核对 PR #98 的完整提交与已加载 bundle，再做 v32、form-v9 与原单复测。另待 Gemini 独立评审和人工授权核实。
-- [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。分支已同步 main `af0d645`。本轮修复针对 `4e7206b` 的 [P1 #130](https://github.com/surielzhou/dsh-plugin-build/issues/130) 和 #132–#137。#124 动态目标和 #125 短任务还需同版盲测。
+- [dsh 最新复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8297813093)的 candidate-v33 63/63，已关闭 #108、#119、#127、#128。[form-v9 复算](evals/experiments/form-v9/README.md)快检 70/72，D 11/36 次使用批次，8/15 个预标片段核实。操作决策总数 249→229，差值中位数 0。没有 Gemini 对最新提交的独立通过意见。
 
 ## 历史进展
 
@@ -31,6 +31,9 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] #130 人工站点审批独立计时，保留外层取消与已用预算。#132 全文替换在聚焦后复核前提，#133 多字段填表提前拒绝自相冲突的前提。#136 已核实的选择在附加观察超时时保留结果。#137 原触发器展开时可更改自身标签，仍须核对面板归属。
+- [x] #134 框架参数拒绝的回放与预检计数统一。#135 支持选择后粘贴及中间只读等待，原步骤号不变。form-v10 覆盖五种高风险请求、截图人工举证和动作前 URL 异常。#124、#125 调整折叠控件提示、状态文字排序和成功填表回执。见[实测与待验项](#verification)。
 
 - [x] T10 的本地候选检查。同版盲测、人工授权与独立评审待验收。`setValue`、`fill` 等编辑在聚焦后再次核对前提。单步和批次都使用原调用截止时间。隔离测试新增按下后的取消与重新认领。
 
@@ -166,8 +169,8 @@
 
 ## Next
 
-1. dsh 先按[同版检查](evals/FORM-BENCHMARK.md#复测步骤)核对 PR #98 的完整提交与已加载 bundle，再做 v32、form-v9 与原单复测。另待 Gemini 独立评审和人工授权核实。
-2. Codex 按[切换顺序](docs/specs/dsh-chrome-actions.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](docs/specs/dsh-chrome-actions.md#93-当前开放评审的覆盖)。
+1. dsh 按[同版检查](evals/FORM-BENCHMARK.md#复测步骤)核对 PR 最新干净提交与加载的 bundle。保留 v33 原件，按清单 v32 跑 smoke、baseline-v34 和 form-v10 快检。优先核实 linked / interaction 定位、keyboard / async 确认、fields 停止与 wizard 首屏。正式盲测另开 240 次，不补跑替换失败样本。
+2. dsh 在原单复测 #130 与 #132–#137。Gemini 独立复核本轮及 #109–#113、#116、#122–#125 的证据。按[人工验收](evals/MANUAL-ACCEPTANCE.md)核实 #114、#115。合并、默认推广、发布分别判断。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -177,11 +180,11 @@
 
 ## Blockers / Decisions needed
 
-- 默认评测 profile 在本轮检查时指向 `8deb562`，与本工作区不一致。正式入口拒绝采集，未更改 profile。脚本验证、旧档回放均不计入候选真实验收。
+- `4e7206b` 的加载版本已通过原件核实。该事实限当次测试，dsh 已按记录恢复日常环境。本轮未改 profile、未替换安装包，待新提交重新核对加载路径。
 
 - 基线在原按钮清理释放时三次触发提交。候选尝试避开原目标，指针捕获仍可能触发实际点击。真实取消时序、拖拽、延后生效和跨会话并发须另验。
 
-- 五批旧数据每场景仅 3 对，没有事先标记的可组合片段。缺少每场景 10 对的新盲测、短任务对照和相同工具定义下的正式升级评测。旧版复算无法证明通用批次稳定节省决策或降低费用。
+- form-v9 声明复核 72 条待办，截图用途 52 项待标。两个异常保留。P5 的 v33 两版工具定义不一致。新候选的自然采用、正式每场景 10 对、成本和人工审批尚无通过证据。
 
 - 写前审计缺口已在模拟故障下加拦截。真实存储故障未测。当前接口不能由页面终值推断保存次数，缺少独立依据时必须保留未知。
 - 现场值仍可能随输入改变。批次显式声明跨控件依赖，保存前核对业务对象与实际结果。
@@ -194,6 +197,13 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 4e7206b 复测回放与本轮候选（2027-01-02）
+
+- 原版 `form-report.mjs` 的 `verifyIndex` 复算 72 份。candidate-v33 的 `replay.mjs` 对齐原档，45 份 Agent、168 断言、0 失败、0 硬门槛违规。未把单构建结果计成 P5。两份页面失败和成本明细见[复算](evals/experiments/form-v9/README.md)。
+- 分支本地 `node --test test/*.test.mjs` 18/18。安装版 DSH 0.4.0-rc.2 执行 `test/host-actions.test.mjs --installed-dsh`，三项 OK。模拟等待 61 秒后两种授权可执行，超审批窗口不保存授权，预检与排队合计耗尽预算仍停。未操作真实授权卡。
+- `node evals/runner/run.mjs --validate --caseset v32` 校验 33 项，`node test/replay.mjs` 45 份通过、2 份旧版拒绝。form-v10 计划 72 / 240 次，驱动及清单见[复测步骤](evals/FORM-BENCHMARK.md#复测步骤)。计划数不计实测。
+- 隔离 Chrome 159.0.8154.113 的 `test/form-e2e.mjs` 逐项运行 `--plan`、`--dynamic`、`--oracle`、`--blind`、`--text-ops`、`--visual-ops`、`--cursor`、`--control`、`--batch` 和 `--pairs=1` 通过。聚焦使前提失效时全文写入 0 次，切换标签文案只点面板内目标，选择后丢附加快照保留结果。状态栏文字在输入确认和预览时可见。未采集新提交的真实 Agent 结果。
 
 ### T10 候选复核，待同版盲测与独立评审（2027-01-02）
 

@@ -4,7 +4,7 @@
 
 ## Baseline 状态
 
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 按 [STATUS 所列候选](../STATUS.md#verification) 使用 [v32 清单](casesets/v32.json)，SHA-256 为 `3fe31f8d4d6a9876750a8863977e6a1168559a8875b45dba0289da64a1aa8464`。#117–#125 新增局部替换并改变工具定义，使用 `baseline-v33` 和 form-v8。v31 的 `baseline-v32` 与 `candidate-v32` 按原版本分别留存。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 按 [STATUS 所列候选](../STATUS.md#verification) 使用 [v32 清单](casesets/v32.json)，SHA-256 为 `3fe31f8d4d6a9876750a8863977e6a1168559a8875b45dba0289da64a1aa8464`。历史 `baseline-v33` 和 `candidate-v33` 实际工具定义不同，禁止作为正式 P5 配对。保留[旧版实测](experiments/form-v9/README.md)，本轮工具说明和评测归因有变化，重新采集 `baseline-v34` 和 form-v10。v31 的 `baseline-v32` 与 `candidate-v32` 按原版本分别留存。
 - v32 更新快照、act、展示元数据、Host、决策、轨迹、表单事件与回放共八条 L1。15 个 Agent 任务与 168 条断言保持不变。新增 `dynamic` 是专项，单独报告。
 - 上一版 v31 更新七条 L1，分别为 `l1-act-helpers`、`l1-host-actions`、`l1-presentation-meta`、`l1-decisions`、`l1-eval-trace`、`l1-form-oracle` 和 `l1-form-benchmark`。15 条 Agent 任务保持不变。盲测合成页和人工审批验收独立记录，不能增加正式样本数。
 

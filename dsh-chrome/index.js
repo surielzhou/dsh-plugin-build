@@ -372,7 +372,7 @@ export function apply(ctx, config) {
           params = {...params,params:{...params.params,x:-1,y:-1}};
         }
         const response = await send(method,params,options,check);
-        if (expired) throw new ChromeBridgeError('TIMEOUT','Batch deadline expired.');
+        if (expired) throw new ChromeBridgeError('TIMEOUT', 'Chrome action deadline expired.');
         if (denied && params.method?.startsWith('Input.')) checkOrigin(exec,entry,entry.url,policy.pageOrigin);
         return response;
       },
@@ -940,6 +940,12 @@ export function apply(ctx, config) {
       return policyDeny('No interactive approver is available to grant Chrome site access.', 'SITE_NOT_AUTHORIZED');
     }
 
+    const policy = policyContext.get(exec);
+    const started = Date.now();
+    if (started >= policy?.callDeadline) {
+      await auditDeny(exec, origin, actionClass, 'TIMEOUT');
+      return policyDeny('Chrome action deadline expired before site approval.', 'TIMEOUT');
+    }
     let answer;
     try {
       answer = await userQuestions.ask({
@@ -971,6 +977,14 @@ export function apply(ctx, config) {
       return policyDeny(`Chrome site authorization was not given: ${errorMessage(error)}`, code);
     }
 
+    const waited = Math.max(0, Date.now() - started);
+    if (exec.signal?.aborted || waited >= DEFAULTS.approvalTimeoutMs) {
+      const code = exec.signal?.aborted ? 'CANCELLED' : 'SITE_NOT_AUTHORIZED';
+      await auditDeny(exec, origin, actionClass, code);
+      return policyDeny('Site approval was cancelled or expired.', code);
+    }
+    // Pause only for the human prompt. Preflight, queueing and observation still share one budget.
+    if (policy?.callDeadline) policy.callDeadline += waited;
     const item = Array.isArray(answer?.answers)
       ? answer.answers.find((entry) => entry.id === 'chrome-site-access')
       : undefined;
@@ -979,7 +993,6 @@ export function apply(ctx, config) {
       : null;
 
     if (choice === 'Allow once') {
-      const policy = policyContext.get(exec);
       (policy.onceOrigins ??= []).push(origin);
       return allow('allow-once');
     }
@@ -1598,7 +1611,7 @@ export function apply(ctx, config) {
     action: {
       type: 'string', required: true,
       enum: ['navigate', 'back', 'forward', 'reload', 'click', ...textActions, 'select', 'choose', 'fill', 'scroll', 'key', 'wait', 'point', 'drag', ...(DEFAULTS.experimentalBatch ? ['batch'] : [])],
-      description: 'One action suffices for a single edit. Replace a unique part: replaceText with oldText/newText and optional exact prefix/suffix. Full value: setValue. Append: type. For selection use selectText then paste, never type. Focus: focus. Known fields in one form: fill. Native select: select. Linked ARIA list: choose waits for options. Use pressEnter only on a standalone input. Drawing surfaces: point or drag after interactive screenshot.'
+      description: 'Prefer one action when possible. Partial edit: replaceText with oldText/newText and exact prefix/suffix as needed. Full value: setValue. Append: type. For a selection use selectText then paste, never type. Grouped fields: fill. Native select: select. Linked ARIA listbox: choose opens, waits and selects. Requested Enter on a standalone text/search input: type with pressEnter:true. Drawing: point or drag after interactive screenshot.'
         + (DEFAULTS.experimentalBatch ? BATCH_ACTION_HINT : ''),
     },
     observe: { type: 'string', enum: ['none', 'diff', 'full'], description: 'Default diff for mixed steps and continuing a form on a granted site. Use none to skip or full for a new view.' },
@@ -1606,7 +1619,7 @@ export function apply(ctx, config) {
       properties: { text: { type: 'string' }, selector: { type: 'string' }, quiet: { type: 'integer' }, timeoutMs: { type: 'integer' } } },
     ...(DEFAULTS.experimentalBatch && {
       targets: { type: 'array',
-        description: 'batch: set two native checkboxes in one group to known states. Requires existing site access. Stops on change. Check partial results before acting.',
+        description: 'Two known states, one native checkbox group. Site grant required. Never replay uncertain writes.',
         items: { type: 'object', additionalProperties: false, properties: {
           ref: { type: 'string', required: true }, checked: { type: 'boolean', required: true },
         } } },
@@ -1662,7 +1675,7 @@ export function apply(ctx, config) {
         if (value?.typed !== undefined) lines.push(`typed characters: ${value.typed}`);
         if (value?.button) lines.push(`button: ${value.button} × ${value.clickCount ?? 1}`);
         if (value?.editor && value.verified) lines.push(value.editor + ' full document replacement verified.');
-        else if (value?.verified) lines.push(value.pressedEnter ? 'Text verified before Enter.' : 'Requested edit or focus verified.');
+        else if (value?.verified && !value.selected) lines.push(value.pressedEnter ? 'Text verified before Enter.' : 'Requested edit or focus verified.');
         if (value?.selectionLength !== undefined) lines.push('Selection length: ' + value.selectionLength);
         if (['point','drag'].includes(value?.action)) lines.push('Pointer input dispatched. Verify the page outcome separately.');
         if (value?.pressedEnter) lines.push('Enter dispatched.');
@@ -1678,7 +1691,12 @@ export function apply(ctx, config) {
             }
           }
         }
-        if (value?.fields) lines.push(value.fields.map(f => f.ref + ' ' + f.status).join(', '));
+        if (value?.fields) {
+          lines.push(value.fields.map(f => f.ref + ' ' + f.status).join(', '));
+          if (value.ok && value.fields.length && value.fields.every(f => f.status === 'completed')) {
+            lines.push('All requested fields matched on readback. Stop here if only filling was requested.');
+          }
+        }
         if (value?.settled) lines.push('Wait condition met.');
         if (value?.observation) {
           const obs = value.observation;
