@@ -6,9 +6,9 @@
 
 ## Current
 
-- 0.4.0 待评审修复复核和 Desktop 原生管理器重载，验证三种外观及回切。
-
 ## Done
+
+- 0.4.0 @ d319b88 已合入 main。独立复核通过，#131 已关闭。尚待本机安装验证。
 
 - 0.4.0 @ e2e495c 独立评审发现 [#131](https://github.com/surielzhou/dsh-plugin-build/issues/131)。宿主与皮肤选用相反明暗时，命令输出及附件移除图标的前景与背景分属两套配色。已配对覆盖两项背景、Shiki 语法和 JSON 树的配色。
 
@@ -49,6 +49,7 @@
 
 ## Blockers
 
+- 本机管理器显示的是已启用的 0.3.1。0.4.0 的 Desktop 重载及三种外观持久化验收需先确认本地包更新。
 - 环境没有直接可调用的 plugin_manager 和 cordis_inspect。Desktop 原生管理器可操作，但没有直接读到工具返回的 application 或 warnings 结构。
 - 窗口截图偶有缓存。0.3.0 已取得深色对话与编队原生截图，0.3.1 按管理器和原生辅助功能树核验。未量化流畅度或逐帧核验动作。
 - 管理器将包链接到本地目录。迁移时保留旧目录便于回退，两个包不要同时启用。
@@ -56,6 +57,8 @@
 ## Verification
 
 ### 0.4.0 · 三种外观和布局
+
+从 GitHub main 全新检出 d319b88，16 个文件与本地版本逐字节一致，双入口语法、`git diff --check` 及 23/23 测试通过。在该版本的干净归档运行 `pnpm pack`，包内共 13 个文件，package.json 解析后字段一致，其余 12 个文件逐字节一致，包含 PNG 原图、运行 WebP 和双语说明。
 
 按安装版 DSH `0.4.0-rc.2` 的 `dsh-doc`、ThemeRuntime、ConfigForms 和插槽契约核对。使用同一版 Node 运行 `node --check index.js`、`node --check client.js`、`node --test tests/check.mjs` 与 `git diff --check`。另用宿主的 schemastery 实测默认值、全部三种选择和非法值拒绝。
 
