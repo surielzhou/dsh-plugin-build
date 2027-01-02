@@ -10,7 +10,7 @@ export function editOptions({ action, text = '', oldText, newText, clear, prefix
 
 // Runs on the pinned node. The old document, selection and expected result
 // stay in one short-lived CDP object group and never cross the bridge.
-export function editField(mode, { action, text, oldText, clear, prefix = '', suffix = '', selectionType = 'select', expectedSelection, password }, prior) {
+export function editField(mode, { action, text, oldText, clear, prefix = '', suffix = '', selectionType = 'select', expectedSelection, password }, prior, ...requirements) {
   if (!(this instanceof Element)) return false;
   const { localName, type } = this;
   const input = localName === 'input';
@@ -96,10 +96,13 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   };
   if (mode === 'probe') return true;
   if (mode !== 'prepare') return false;
+  // Scroll, focus and input handlers can invalidate a dependency inside the same CDP request.
+  const allowed = () => requirements.every(p => p.verify() === true);
+  if (!allowed()) return false;
   this.scrollIntoView({ block: 'center', inline: 'center' });
-  if (!usable()) return false;
+  if (!usable() || !allowed()) return false;
   if (!paste) this.focus();
-  if (!focused() || value() !== previous) return false;
+  if (!focused() || value() !== previous || !allowed()) return false;
   const rect = this.getBoundingClientRect();
   const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
   if (!this.contains(hit)) return false;
@@ -127,7 +130,7 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
       inputType: text ? 'insertReplacementText' : 'deleteContentBackward',
       data: text || null, cancelable: true, bubbles: true, composed: true,
     }));
-    if (!accepted || !focused() || value() !== previous) return false;
+    if (!accepted || !focused() || value() !== previous || !allowed()) return false;
     if (editable) this.textContent = '';
     else {
       const proto = area ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -153,14 +156,15 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   }
   if (!ready()) return false;
   if (select) return { verify: (target = this) => target === this && ready() };
-  return { ready, verify, insert: !!text };
+  return { ready: () => ready() && allowed(), verify, insert: !!text };
 }
 
-export async function dispatchEdit({ call, objectId, objectGroup, input, onDispatch, prior, onPrepared }) {
+export async function dispatchEdit({ call, objectId, objectGroup, input, onDispatch, prior, onPrepared, requirements=[] }) {
   const fail = () => new ChromeBridgeError('ACTION_FAILED', 'Could not confirm the edit or selection. Check the current state before continuing. Do not repeat the write.');
   const execute = mode => call('Runtime.callFunctionOn', {
     objectId, objectGroup, functionDeclaration: String(editField), returnByValue: mode === 'probe',
-    arguments: [{ value: mode }, { value: input }, ...(prior ? [{ objectId: prior }] : [])],
+    arguments: [{ value: mode }, { value: input }, prior ? {objectId:prior} : {value:null},
+      ...requirements.map(objectId=>({objectId}))],
   }, undefined, mode === 'prepare' ? onDispatch : undefined);
   // Do not mark a known mismatch as dispatched. Check again in the same
   // page invocation that will actually focus or send the paste.

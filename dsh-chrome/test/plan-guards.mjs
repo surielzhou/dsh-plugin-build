@@ -63,6 +63,15 @@ export async function verifyGuards({ host, cdp, evaluate, ref }) {
   const fields = '<form><input id="a" aria-label="One"><input id="b" aria-label="Two">'+
     '<input type="checkbox" aria-label="A" id="ca" checked><input type="checkbox" aria-label="B" id="cb">'+
     '<button type="button" id="preview">Preview</button></form>';
+  // The focus handler can invalidate a freshly checked cross-field condition.
+  for (const action of ['setValue','fill']) {
+    const f=await mount(fields, "byId('a').onfocus=()=>byId('ca').checked=false;");
+    const one=f('One','textbox');
+    const step=action==='fill' ? {action,fields:[field(one,'x'),field(f('Two','textbox'),'y')]}
+      : {action,ref:one,text:'x'};
+    await assert.rejects(plan([{...step,requires:[{ref:f('A','checkbox'),checked:true}]}]));
+    assert.deepEqual(await page('[ca.checked,a.value,b.value]'),[false,'',''],action);
+  }
   for (const mode of ['conflict','final','ok','changed','overwrite','subset']) {
     const f=await mount(fields,`
       window.previews=0;byId('preview').onclick=()=>previews++;

@@ -65,6 +65,7 @@ export function validatePlan(steps) {
       || typeof step.action !== 'string' || !Object.hasOwn(keys, step.action)) reject('Expected a single action.');
     const { action, ref, locator, modifiers } = step;
     if (Object.keys(step).some(k => !['action','locator','requires'].includes(k) && !keys[action].includes(k))) reject('Unexpected action parameter.');
+    const earlierRefs = refs.length;
     const {requires, ...args} = step;
     validateFormArgs(args);
     if (Object.hasOwn(step,'requires')) {
@@ -87,7 +88,7 @@ export function validatePlan(steps) {
     }
     if (Object.hasOwn(step,'locator')) {
       const roles = action === 'click' ? clicks : action === 'check' ? checks : [];
-      if (!refs.length || Object.hasOwn(step,'ref') || !locator || typeof locator !== 'object'
+      if (!earlierRefs || Object.hasOwn(step,'ref') || !locator || typeof locator !== 'object'
         || ![null,Object.prototype].includes(Object.getPrototypeOf(locator))
         || Object.keys(locator).some(key => !['role','name','openedBy'].includes(key))
         || (Object.hasOwn(locator,'openedBy') && (!Number.isInteger(locator.openedBy) || locator.openedBy < 1 ||

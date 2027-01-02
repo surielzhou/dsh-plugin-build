@@ -304,18 +304,18 @@ export function apply(ctx, config) {
     // also requires the same binding, even if the snapshot changed.
     const sendBound = (method, params, options) =>
       request(method, params, { ...options, waitForConnectionMs: 0 }, check);
-    // Bound each transport call by the remaining batch budget, including
+    // Bound each transport call by the remaining action budget, including
     // document probes. Input releases retain their independent cleanup budget.
-    function batchOptions(options) {
+    function boundedOptions(options) {
       const policy = policyContext.get(exec);
       const deadline = policy?.batchDeadline ?? policy?.callDeadline;
       if (!deadline) return options;
       const left = deadline - Date.now();
-      if (left <= 0) throw new ChromeBridgeError('TIMEOUT', 'Batch deadline expired.');
+      if (left <= 0) throw new ChromeBridgeError('TIMEOUT', 'Chrome action deadline expired.');
       return { ...options, timeoutMs: Math.min(options?.timeoutMs ?? DEFAULTS.toolTimeoutMs, left) };
     }
     async function readExposedTab() {
-      const listed = await sendBound('tabs.list', {}, batchOptions({ timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal }));
+      const listed = await sendBound('tabs.list', {}, boundedOptions({ timeoutMs: DEFAULTS.toolTimeoutMs, signal: exec.signal }));
       check();
       if (!Array.isArray(listed?.tabs)) throw new ChromeBridgeError('INTERNAL', 'Invalid tab list.');
       const tab = listed.tabs.find(item => item.tabId === tabId);
@@ -341,10 +341,10 @@ export function apply(ctx, config) {
           }};
         }
         const bounded = policy?.callDeadline && (method === 'debugger.attach' || guard !== check);
-        if (bounded) options = batchOptions(options);
+        if (bounded) options = boundedOptions(options);
         const result = await request(method, params, { ...options, waitForConnectionMs: 0 }, check, bounded ? () => {
             guard();
-            batchOptions(options);
+            boundedOptions(options);
             if (policy.batchDeadline) checkOrigin(exec, entry, entry.url, policy.pageOrigin);
           } : guard);
         if (tracked && policy.delivery) policy.delivery.acknowledged++;
@@ -1246,7 +1246,7 @@ export function apply(ctx, config) {
     if (highRiskCapability) context.approvedArgs = args;
     if (exec.name === 'chrome_act') {
       context.actArgs = args;
-      if (args.action === 'batch') context.callDeadline = Date.now() + DEFAULTS.actionTimeoutMs;
+      context.callDeadline = Date.now() + DEFAULTS.actionTimeoutMs;
     }
     policyContext.set(exec, context);
     let tab;

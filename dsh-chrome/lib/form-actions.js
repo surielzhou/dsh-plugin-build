@@ -465,13 +465,14 @@ export function prepareFields(...nodes) {
   return plan.every(current) && { plan, current };
 }
 
-function fillOne(index, text, clear) {
+function fillOne(index, text, clear, ...requirements) {
   const field = this.plan[index];
   const { node } = field;
   const ready = () => this.current(field) && document.activeElement === node;
-  if (!this.current(field)) return false;
+  const allowed = () => requirements.every(p=>p.verify() === true);
+  if (!this.current(field) || !allowed()) return false;
   node.focus();
-  if (!ready()) return false;
+  if (!ready() || !allowed()) return false;
   const expected = (clear ? '' : node.value) + text;
   const proto = node.localName === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
@@ -506,7 +507,7 @@ export function fillFailure(error, results, refusal) {
   return failure;
 }
 
-export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, onReadback, verifyField, onPart }) {
+export async function fillFields({ call, resolve, fields, signal, deadline, onDispatch, onReadback, verifyField, onPart, requirements=[] }) {
   const results = fields.map(({ ref }) => ({ ref, status: 'unattempted' }));
   let refusal;
   try {
@@ -525,6 +526,7 @@ export async function fillFields({ call, resolve, fields, signal, deadline, onDi
       await verifyField?.(i);
       const left = remaining(deadline, signal);
       const args = [i, field.text, field.clear !== false].map(value => ({ value }));
+      args.push(...requirements.map(objectId=>({objectId})));
       const result = await invoke(call, plan, fillOne, args, left, {
         onSent() {
           // The final document/ref check can still refuse this field.

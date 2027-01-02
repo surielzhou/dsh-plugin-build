@@ -136,5 +136,19 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
     assert.equal(answer.url, action==='back'?url:url+'?p=2');
     assert.ok(answer.observation.snapshotId);
   }
+  // Reclaim last. The old owner may no longer send even a cleanup release.
+  for (const change of ['cancel','reclaim']) {
+    const find=await mount();
+    await page('window.hits=[0,0,0];send.onpointerdown=()=>hits[0]++;send.onclick=()=>hits[1]++;show.onclick=()=>hits[2]++;true');
+    const controller = new AbortController();
+    host.onPress(change==='cancel' ? ()=>controller.abort() : host.reclaim);
+    await assert.rejects(host.act({action:'click',ref:find('Submit','button')},controller.signal),
+      {code:change==='cancel'?'CANCELLED':'CONNECTION_LOST'});
+    const {delivery} = host.lastAudit();
+    assert.equal(delivery.releases,Number(change==='cancel'));
+    const hits=await page('[...hits,window.sent]');
+    assert.deepEqual(hits,[1,0,0,0]);
+    console.log('INPUT_LOSS',change,hits);
+  }
   console.log('FORM_PLAN_OK', steps.map(s=>s.action), 'navigation 4, negative 5');
 }

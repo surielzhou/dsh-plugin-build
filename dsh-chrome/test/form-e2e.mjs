@@ -116,7 +116,7 @@ async function registerHost(cdp, counts, origin) {
   hook.deregister();
   const tools = new Map();
   const agent = { session: { id: 'form-fixture' } };
-  let guard, policy, drop, seq = 0;
+  let guard, policy, drop, afterPress, seq = 0;
   const evalFixture = blindOnly && process.argv.every(arg=>!arg.startsWith('--case=') || arg==='--case=navigation');
   let approved = false;
   const approval = evalFixture && { async request({toolName,displayReason}) {
@@ -142,6 +142,11 @@ async function registerHost(cdp, counts, origin) {
       const pending = cdp(payload.method, payload.params);
       options?.onSent?.();
       const result = await pending;
+      if (afterPress && payload.params?.type==='mousePressed') {
+        const interrupt = afterPress;
+        afterPress = undefined;
+        await interrupt();
+      }
       if (drop && (payload.params?.type === drop || payload.method === drop)) {
         drop = undefined;
         throw Object.assign(Error('Lost response'), { code: 'TIMEOUT', retryable: true });
@@ -164,9 +169,9 @@ async function registerHost(cdp, counts, origin) {
     tools: { register: tool => tools.set(tool.name, tool), guard: fn => { guard = fn; } },
     systemPrompt: { section() {} }, agents: { list: () => [] },
   }, {});
-  async function call(name, args) {
+  async function call(name, args, signal = AbortSignal.timeout(30000)) {
     const tool = tools.get(name);
-    const exec = { name, agent, arguments: args, callId: String(++seq), signal: AbortSignal.timeout(30000) };
+    const exec = { name, agent, arguments: args, callId: String(++seq), signal };
     const decision = await policy(exec, async () => ({ kind: 'allow' }));
     if (decision.kind === 'deny') throw Object.assign(Error(decision.message), decision.info);
     assert.equal(guard(exec), undefined);
@@ -188,6 +193,11 @@ async function registerHost(cdp, counts, origin) {
   if (cursorOnly) assert.deepEqual(JSON.parse(JSON.stringify(claim)), claim, 'claim must be lossless JSON');
   return {
     dropReply(type) { drop = type; },
+    onPress(interrupt) { afterPress = interrupt; },
+    async reclaim() {
+      await call('chrome_tabs',{action:'release',tabId:1});
+      await call('chrome_tabs',{action:'claim',tabId:1});
+    },
     lastAudit: () => state.audit.at(-1),
     navigateFixture() {
       assert.ok(evalFixture && origin?.startsWith('http://127.0.0.1:'));
@@ -198,7 +208,7 @@ async function registerHost(cdp, counts, origin) {
     },
     screenshot(args = {}) { counts.screenshot = (counts.screenshot || 0) + 1; return call('chrome_screenshot', args); },
     snapshot(args = {}) { counts.snapshot++; return call('chrome_snapshot', args); },
-    act(args) { counts.act++; return call('chrome_act', args); },
+    act(args, signal) { counts.act++; return call('chrome_act', args, signal); },
   };
 }
 

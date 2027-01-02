@@ -2050,14 +2050,15 @@ for (const code of ['NOT_A_SELECT', 'OPTION_NOT_FOUND', 'unknown']) {
 }
 
 // Preflight and waiting for the slot use the original call budget.
-{
+for (const single of [false,true]) {
   const { act,args,page,presses } = await batchHost();
   const now = Date.now();
   const clock = mock.method(Date,'now',()=>now);
   page.beforeExecute = () => clock.mock.mockImplementation(()=>now+61000);
   try {
-    await assert.rejects(act(args),{code:'TIMEOUT'});
+    await assert.rejects(act(single ? {action:'key',key:'Tab',observe:'none'} : args),{code:'TIMEOUT'});
     assert.deepEqual(presses,[]);
+    assert.ok(!page.requests.includes('Input.dispatchKeyEvent'));
   } finally { clock.mock.restore(); }
 }
 

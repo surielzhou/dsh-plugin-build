@@ -80,12 +80,21 @@ Chrome 159.0.8154.113，`--plan` 在同一合成页交替执行三对输入、�
 node evals/runner/form-benchmark.mjs --plan --repeats 3
 node evals/runner/form-benchmark.mjs --plan --repeats 10
 test "$(git rev-parse HEAD)" = "$CANDIDATE_COMMIT" || exit 1
+ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" --input-type=module -e '
+  import {collectProvenance} from "./evals/runner/run.mjs";
+  import {checkSource} from "./evals/runner/form-benchmark.mjs";
+  const p = collectProvenance();
+  console.log(p.runnerCommit, p.loadedPluginCommit, p.loadedPluginMatchesRunner);
+  checkSource(p, process.argv[1], "D");
+' "$CANDIDATE_COMMIT" || exit 1
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --repeats 3 --commit "$CANDIDATE_COMMIT"
 # 正式验收另开独立批次
 ELECTRON_RUN_AS_NODE=1 "$DSH_NODE_EXECUTABLE" evals/runner/form-benchmark.mjs --repeats 10 --commit "$CANDIDATE_COMMIT"
 ```
 
 每场景 C/D 顺序交替，短任务 300 秒，向导 1,200 秒。可用 `--cases linked,ambiguous` 单独采集，保留该次计划指纹和所有结果。A/B 只比较提示效果。超时、失败、重读和恢复全计，环境错误、权限违规、载入版本不符或清理失败时停下。每个批次保留 `index.json` 和原件，不删对、不追补。
+
+若上述检查失败，停止采样。由 dsh 在获准的评测环境通过 bundle 安装流程切到指定提交，再用新会话确认版本与工具定义。工作区直接运行的 L1 脚本不能证明评测 profile 载入了候选。
 
 ## 判定与交接
 

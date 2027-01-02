@@ -536,7 +536,7 @@ export async function runChromeAct(options, page) {
         });
       } else if (action === 'fill') {
         result = await fillFields({ call: grouped, resolve, fields: args.fields, signal,
-          deadline: Date.now() + timeouts.navigationMs, onDispatch, onReadback: options.onReadback, verifyField: options.verifyField, onPart:options.onPart });
+          deadline: Date.now() + timeouts.navigationMs, onDispatch, onReadback: options.onReadback, verifyField: options.verifyField, requirements:options.requirements, onPart:options.onPart });
       } else {
         const { objectId } = await resolve(args.ref);
         result = await chooseOption({ call: grouped, objectId, option: args.option, signal, onReadback: options.onReadback,
@@ -588,7 +588,7 @@ export async function runChromeAct(options, page) {
           return finish(result, before);
         } });
       }
-      const edit = await dispatchEdit({ call: refCall, objectId, objectGroup, input, onDispatch,
+      const edit = await dispatchEdit({ call: refCall, objectId, objectGroup, input, onDispatch, requirements:options.requirements,
         prior:action === 'paste' && selections?.get(objectId), onPrepared: read => { verify = read; } });
       if (action === 'selectText') selections?.set(objectId,edit.handle);
       else selections?.delete(objectId);
@@ -945,7 +945,7 @@ async function runPlan(options, page) {
         // The next locator already polls in the pinned document. Do not
         // sleep for navigation before looking for that explicit condition.
         const {requires, ...args} = step;
-        await runChromeAct({ ...options, refs, action, args, onDispatch, verifyStep,
+        await runChromeAct({ ...options, refs, action, args, onDispatch, verifyStep, requirements,
           verifyField: async index => { await read(index); await checkInputs(index); },
           retainProof: handle => { if (!handle) changed(); goals.get(family(step.ref)).push(handle); },
           onPart:(kind,index) => options.onPart?.(kind,index,i+1),

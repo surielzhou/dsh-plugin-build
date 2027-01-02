@@ -44,6 +44,7 @@ for (const step of [
 const next = { action:'click', locator:{ role:'button', name:'Continue' } };
 assert.deepEqual(validatePlan([click,next]), ['e1']);
 invalid([next]);
+invalid([{...next,requires:[{ref:'e1',checked:true}]}]);
 for (const step of [
   {...next, ref:'e2'}, {...next, clickCount:2}, {...next, button:'right'}, {...next, modifiers:['Alt']},
   {...next, locator: {role:'link',name:'Open'}}, {...next, locator:{...next.locator,index:1}},
