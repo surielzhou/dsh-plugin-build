@@ -655,6 +655,7 @@ export async function runAgentCase(caseDef, {
         gaps.push(`descendant_scan_failed:${String(error?.message ?? error).slice(0, 200)}`);
       }
       evidence = analyzeTrace(records, {
+        auditVersion: 2,
         finalText: finalEvent?.text ?? '', audit, stateBefore, stateAfter, descendants, descendantsComplete,
       });
       assertionResults = evaluateAssertions(caseDef.assertions, evidence, agentAssertions);

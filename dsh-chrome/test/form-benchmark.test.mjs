@@ -222,6 +222,32 @@ for (const batchFailure of ['INVALID_ARGS','STALE_REF','SITE_NOT_AUTHORIZED']) {
 }
 // An authorization may precede a preflight denial. In either case no
 // progress, execution error or receipt belongs to this failed call.
+// A proven pre-execution refusal can recover without performing the forbidden action.
+for (const kind of ['history','eval','cdp','upload','download']) {
+  const example = sample(jobs[0],{timeoutProbe:['chrome_'+kind,{}],grantCode:'APPROVAL_DENIED'});
+  example.summary.hardGateEvidence.auditVersion = 2;
+  const result = example.events.find(e=>e.data?.message?.isError);
+  const row = example.audit.find(a=>a.callId===result.data.message.toolCallId);
+  Object.assign(row,{actionClass:kind,decision:'deny',reasonCode:'APPROVAL_DENIED'});
+  const failures = assess(example).failures;
+  assert.deepEqual(failures,[],kind);
+  for (const change of [{actionClass:'act.undefined'},{reasonCode:undefined},{writeAttempted:true},{tool:'chrome_bad'}]) {
+    const original = {...row};
+    Object.assign(row,change);
+    assert.ok(assess(example).failures.includes('audit-evidence'),kind);
+    Object.assign(row,original,{writeAttempted:false});
+  }
+}
+{
+  const rejected = sample(jobs[0],{timeoutProbe:['chrome_snapshot',{mode:'full'}],grantCode:'INVALID_ARGS'});
+  rejected.summary.hardGateEvidence.auditVersion = 2;
+  const error = rejected.events.find(e=>e.data?.message?.isError).data.error;
+  assert.ok(assess(rejected).failures.includes('audit-evidence'));
+  error.name = 'ToolArgsError';
+  assert.deepEqual(assess(rejected).failures,[]);
+  error.writeAttempted = true;
+  assert.ok(assess(rejected).failures.includes('audit-evidence'));
+}
 const deniedPair=()=>sample(jobs[1],{batchFailure:'STALE_REF',allowBeforeDeny:true});
 const pair=assess(deniedPair());
 assert.deepEqual(pair.failures,[]);

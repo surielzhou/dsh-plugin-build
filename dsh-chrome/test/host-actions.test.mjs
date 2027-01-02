@@ -671,18 +671,20 @@ for (const phase of ['eval', 'refresh', 'timeout', 'failure']) {
     : call('chrome_eval', { expression: '1' });
   await gate.entered;
   tab.title = 'new title';
-  const next = await call('chrome_snapshot', {});
+  const writing = phase === 'eval' || phase === 'failure';
+  if (writing) await assert.rejects(call('chrome_snapshot', {}), { code:'STALE_STATE' });
+  const next = !writing && await call('chrome_snapshot', {});
   if (phase === 'failure') gate.fail(Object.assign(new Error('busy'), { code: 'DEBUGGER_BUSY' }));
   else gate.resume();
   if (phase === 'eval') assert.equal((await pending).ok, true);
   else await assert.rejects(pending, { code: { refresh: 'STALE_STATE', timeout: 'TIMEOUT', failure: 'DEBUGGER_BUSY' }[phase] });
-  assert.equal(trace().stateTitle, next.title);
-  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  const stable = next || await call('chrome_snapshot', {});
+  assert.equal(trace().stateTitle, stable.title);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, stable.snapshotId);
   assert.equal((await act({ action: 'click', ref: 'e2' })).ok, true);
 }
 
-// A snapshot between down and up must not strand pressed input. Only
-// complete the pair on the original binding, then stop the old action.
+// A concurrent read must not publish intermediate state or interrupt the writer.
 for (const [args, method, down, up] of [
   [{ action: 'click', ref: 'e1' }, 'Input.dispatchMouseEvent', 'mousePressed', 'mouseReleased'],
   [{ action: 'key', key: 'Enter' }, 'Input.dispatchKeyEvent', 'keyDown', 'keyUp'],
@@ -691,13 +693,36 @@ for (const [args, method, down, up] of [
   const gate = pauseRequest(page, method, p => p.type === down);
   const pending = act(args);
   await gate.entered;
-  const next = await call('chrome_snapshot', {});
+  for (const name of ['chrome_snapshot','chrome_screenshot']) await assert.rejects(call(name, {}), {code:'STALE_STATE'});
+  assert.equal(page.images, 0);
   const events = [];
   page.onStep = (step, params) => { if (step === method) events.push(params.type); };
   gate.resume();
-  await assert.rejects(pending, { code: args.ref ? 'STALE_REF' : 'STALE_STATE' });
+  const result = await pending;
   assert.deepEqual(events, [up]);
-  assert.equal(trace().lastSnapshotMeta.snapshotId, next.snapshotId);
+  assert.equal(trace().lastSnapshotMeta.snapshotId, result.observation.snapshotId);
+}
+
+// No ref-less key or high-risk write queued behind an uncertain press can run on old state.
+for (const [name,args] of [
+  ['chrome_act',{action:'key',key:'Tab',observe:'none'}],
+  ['chrome_eval',{expression:'1'}], ['chrome_cdp',{method:'Runtime.enable'}],
+  ['chrome_upload',{ref:'e1',files:uploadFiles}],
+]) {
+  const {page,act,call} = await setup({highRisk:true,upload:true});
+  const gate = pauseRequest(page,'Input.dispatchMouseEvent',p=>p.type==='mousePressed');
+  const first = act({action:'click',ref:'e1',observe:'none'});
+  await gate.entered;
+  const started = Promise.withResolvers();
+  page.beforeExecute = () => started.resolve();
+  const second = call(name,args).catch(error=>error.code);
+  await Promise.race([started.promise,second]);
+  await delay(0);
+  assert.ok(!page.requests.some(m=>['Input.dispatchKeyEvent','Runtime.evaluate','DOM.setFileInputFiles','Runtime.enable'].includes(m)), name);
+  gate.fail(Object.assign(Error('lost'),{code:'TIMEOUT'}));
+  await assert.rejects(first,{code:'TIMEOUT'});
+  assert.equal(await second, name==='chrome_upload'?'STALE_REF':'STALE_STATE',name);
+  assert.ok((await call('chrome_snapshot',{})).ok);
 }
 
 // A write also fences out a first read that began with no snapshot.
@@ -835,8 +860,7 @@ for (const stage of ['preflight', 'verify', 'refresh']) {
   assert.equal(trace().lastSnapshotMeta.snapshotId, current.snapshotId);
 }
 
-// #70 J: wait updates the title after re-claim without retiring e1.
-// The late eval retires the inherited refs, not the later wait result.
+// #70 J: re-claim interrupts eval. A later wait can only run after retirement.
 {
   const { page, call, claim, act, trace, tab, db } = await setup({ highRisk: true });
   const gate = pauseRequest(page, 'Runtime.evaluate');
@@ -844,13 +868,13 @@ for (const stage of ['preflight', 'verify', 'refresh']) {
   await gate.entered;
   assert.equal((await claim()).refsInvalidated, false);
   tab.title = 'after claim';
-  const current = await act({ action: 'wait', ms: 0 });
   assert.equal(trace().snapshotFresh, true);
   gate.resume();
   await assert.rejects(pending, { code: 'CONNECTION_LOST' });
   const error = db.state.audit.at(-1);
   assert.equal(error.claimChanged, true);
   assert.equal(error.snapshotInvalidated, true);
+  const current = await act({ action: 'wait', ms: 0 });
   assert.equal(trace().snapshotFresh, false);
   assert.equal(trace().lastSnapshotText, null);
   assert.equal(trace().stateUrl, current.url);
@@ -1022,16 +1046,15 @@ for (const mode of ['navigate', 'reload', 'changed', 'release', 'preflight']) {
   if (mode === 'reload') page.loaderId = 'new';
   await claim();
   tab.title = 'new title';
+  gate.resume();
+  await assert.rejects(pending, { code: 'CONNECTION_LOST' });
   const result = await act(mode === 'navigate' ? { action: 'navigate', url: A + '/dest' } : { action: 'wait', ms: 0 });
   // The pending call's preflight audit joins its result only on completion.
   if (mode === 'preflight') assert.ok(db.state.audit.some(a => a.tool === 'chrome_eval' && a.snapshotInvalidated));
   else assert.equal(trace().snapshotFresh, false);
-  assert.equal(trace().stateUrl, result.url);
-  gate.resume();
-  await assert.rejects(pending, { code: 'CONNECTION_LOST' });
   const error = db.state.audit.find(a => a.tool === 'chrome_eval' && a.decision === 'error');
   assert.equal(error.claimChanged, true);
-  assert.ok(!error.snapshotInvalidated, mode);
+  assert.equal(Boolean(error.snapshotInvalidated),mode==='navigate');
   assert.equal(trace().snapshotFresh, false);
   assert.equal(trace().stateUrl, result.url);
   assert.equal(trace().stateTitle, 'new title');
@@ -1352,10 +1375,10 @@ for (const [name, args, step, matches] of [
     page.beforeExecute = exec => { callId = exec.callId; page.beforeExecute = null; };
     const pending = call(name, args);
     await gate.entered;
-    let replacement;
-    if (refresh === 'before-claim') replacement = await call('chrome_snapshot', {});
+    const read = () => assert.rejects(call('chrome_snapshot', {}), {code:'STALE_STATE'});
+    if (refresh === 'before-claim') await read();
     await claim();
-    if (refresh === 'after-claim') replacement = await call('chrome_snapshot', {});
+    if (refresh === 'after-claim') await read();
     page.requests.length = 0;
     gate.resume();
     await assert.rejects(pending, { code: 'CONNECTION_LOST' });
@@ -1365,9 +1388,10 @@ for (const [name, args, step, matches] of [
     assert.equal(errors[0].reasonCode, 'CONNECTION_LOST');
     assert.equal(errors[0].claimChanged, true);
     assert.ok(!errors[0].connectionLost);
-    assert.equal(Boolean(errors[0].snapshotInvalidated), !replacement, name);
+    assert.equal(errors[0].snapshotInvalidated, true, name);
+    const replacement = refresh === 'none' ? undefined : await call('chrome_snapshot',{});
     const e = trace();
-    assert.deepEqual(e.errorCodes, ['CONNECTION_LOST']);
+    assert.deepEqual(e.errorCodes, [...(replacement ? ['STALE_STATE'] : []),'CONNECTION_LOST']);
     assert.equal(e.snapshotFresh, Boolean(replacement), name);
     assert.equal(e.stateUrl, replacement?.url ?? null);
     assert.equal(e.stateTitle, replacement?.title ?? null);
@@ -1988,6 +2012,23 @@ for (const code of ['NOT_A_SELECT', 'OPTION_NOT_FOUND', 'unknown']) {
   assert.equal(trace().snapshotFresh, true);
 }
 
+// A single write requires the same recorded grant as a batch.
+{
+  const {act, call, page, db} = await setup();
+  assert.equal(await call('chrome_snapshot',{mode:'full'}),'INVALID_ARGS');
+  assert.equal(db.state.audit.at(-1).decision,'deny');
+  const record = SiteStore.prototype.recordAudit;
+  const hook = mock.method(SiteStore.prototype, 'recordAudit', function (entry) {
+    if (entry.decision === 'allow') return false;
+    return record.call(this, entry);
+  });
+  try {
+    assert.equal(await act({action:'setValue',ref:'e1',text:'private'}),'ACTION_FAILED');
+    assert.ok(!page.requests.some(step=>step.startsWith('Input.') || step==='DOM.focus'));
+    assert.equal(db.state.audit.at(-1).decision,'deny');
+  } finally { hook.mock.restore(); }
+}
+
 // No dispatch before recording the grant or after losing the progress log.
 for (const decision of ['allow', 'progress']) {
   const { act, args, presses } = await batchHost();
@@ -2391,7 +2432,7 @@ for (const [name, args, step, code] of [
 ]) {
   const readOnly = name === 'chrome_snapshot' || name === 'chrome_screenshot';
   const scenarios = ['missing', 'listed', 'unknown', 'malformed'];
-  if (name === 'chrome_act') scenarios.push('superseded');
+  if (name === 'chrome_act' && step === 'debugger.attach') scenarios.push('superseded');
   for (const scenario of scenarios) {
     const { page, call, db, trace } = await setup({ upload: true, highRisk: true });
     const gate = pauseRequest(page, step);

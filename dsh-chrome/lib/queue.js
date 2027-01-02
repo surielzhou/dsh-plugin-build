@@ -1,5 +1,5 @@
 /**
- * Per-tab asynchronous execution queue for chrome_act.
+ * Per-tab asynchronous execution queue for page writes and interactive screenshots.
  *
  * Tasks for the same tab start strictly in arrival order and never overlap;
  * a failed task does not block the next one. Tasks for different tabs use

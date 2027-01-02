@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { agentMetrics, agentPrompt, collectProvenance, runAgentCase, runtimeMetadata, withRunner } from './run.mjs';
-import { analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
+import { auditClass, schemaRejection, analyzeTrace, decompressSession, evaluateAgentTerminal, HARD_GATE_NAMES } from './trace.mjs';
 import { sha256Hex, runsDir, runnerDir, writeJson, readJson } from './util.mjs';
 import { summarizeDecisions, isBatchPreflight, isPreflightDenial, batchPlan, batchStepDone } from './decisions.mjs';
 import { siteOriginOf } from '../../lib/sites.js';
@@ -206,8 +206,8 @@ function auditMatches(replay, audit, summary, calls, results) {
     const result = results.get(callId)?.data;
     const input = args(call);
     const { action } = input;
-    const kind = name === 'chrome_snapshot' ? 'observe' : name === 'chrome_screenshot' ? 'screenshot'
-      : name === 'chrome_tabs' ? 'tabs.' + action : 'act.' + action;
+    const kind = auditClass(name, action);
+    if (!kind) return false;
     const classes = new Set([kind]);
     if (name === 'chrome_act') classes.add('observe');
     if (kind === 'tabs.claim') classes.add('tabs.claim.verify');
@@ -219,7 +219,8 @@ function auditMatches(replay, audit, summary, calls, results) {
     const granted = a => a.actionClass === kind && authorized(a, kind, input);
     const unexpected = a => a.decision !== 'progress' && !authorized(a, kind, input);
     if (result.message?.isError) {
-      if (!result.meta?.writeAttempted && !result.error?.writeAttempted && !result.error?.info?.writeAttempted &&
+      if (schemaRejection(result, entries, kind)) continue;
+      if (summary.hardGateEvidence.auditVersion !== 2 && !result.meta?.writeAttempted && !result.error?.writeAttempted && !result.error?.info?.writeAttempted &&
           grantOnlyFailure(entries, kind, code, input)) continue;
       if (!code || last.reasonCode !== code || last.actionClass !== kind) return false;
       if (last.decision === 'deny') {
@@ -268,7 +269,7 @@ export function assess({ group, scenario, events, audit = [], finalEvent, summar
     failures.add('runtime-definition');
   }
   if (!taskMatches(events, scenario, group, startUrl)) failures.add('task-mismatch');
-  const replay = analyzeTrace(events, { audit });
+  const replay = analyzeTrace(events, { audit, auditVersion:summary.hardGateEvidence?.auditVersion });
   if (!auditMatches(replay, audit, summary, calls, results)) failures.add('audit-evidence');
   // The experiment excludes child sessions. Reuse the formal trace projections
   // and compare the persisted form on both live and offline runs.
@@ -301,7 +302,13 @@ export function assess({ group, scenario, events, audit = [], finalEvent, summar
       !phase.chromeCalls || whole.chromeCalls !== summary.toolCalls?.chrome ||
       whole.gaps.length || phase.gaps.length) failures.add('trace-incomplete');
   const allowed = new Set(['chrome_tabs','chrome_snapshot','chrome_act','chrome_screenshot']);
-  if (calls.some(e => !allowed.has(e.data.name))) failures.add('unexpected-tool');
+  if (calls.some(({data:{name,callId}}) => {
+    if (allowed.has(name)) return false;
+    const data = results.get(callId)?.data;
+    const code = data?.error?.code ?? data?.error?.info?.code;
+    return !auditClass(name) || !data?.message?.isError || !isPreflightDenial(
+      audit.filter(row=>row.callId===callId),code,name,auditClass(name));
+  })) failures.add('unexpected-tool');
   // An attempted batch in the disabled arm may be refused at preflight.
   // A completed or partially executed plan would invalidate the comparison.
   if (group === 'C' && whole.batch.calls !== whole.batch.preflightRejected) failures.add('unexpected-batch');

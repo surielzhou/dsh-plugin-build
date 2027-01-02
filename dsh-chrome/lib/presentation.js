@@ -44,6 +44,7 @@ export function actPresentationMeta(_args, value) {
     action: value?.action ?? null,
     ...(value?.observation && { observation: snapshotPresentationMeta(null, value.observation) }),
     ...(value?.settled && { settled: true }),
+    ...(value?.delivery && { delivery: value.delivery }),
     ...(value?.verified === true && { verified: true }),
     ...(value?.autoObserved === true && { autoObserved: true }),
     ...((value?.editorVerified || (value?.verified && value?.editor)) && { editorVerified: true }),

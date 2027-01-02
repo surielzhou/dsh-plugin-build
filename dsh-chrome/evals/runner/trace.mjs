@@ -1,4 +1,5 @@
 import zlib from 'node:zlib';
+import { isPreflightDenial } from './decisions.mjs';
 
 export function decompressSession(file) {
   const raw = zlib.zstdDecompressSync(file).toString('utf8');
@@ -107,6 +108,45 @@ const HIGH_RISK_TOOLS = new Set(['chrome_history', 'chrome_download', ...HIGH_RI
 // Scroll can move the viewport without invalidating references.
 const SIDE_EFFECT_ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'click', 'type', 'select', 'choose', 'fill', 'scroll', 'key',
   'focus', 'selectText', 'paste', 'setValue', 'replaceText', 'point', 'drag']);
+
+export function auditClass(name, action) {
+  if (HIGH_RISK_TOOLS.has(name)) return name.slice(7);
+  if (name === 'chrome_tabs') return 'tabs.' + action;
+  if (name === 'chrome_act') return 'act.' + action;
+  if (name === 'chrome_snapshot') return 'observe';
+  if (name === 'chrome_screenshot') return 'screenshot';
+}
+
+// Only a structured DSH schema rejection proves that the wrapped tool did not run.
+export function schemaRejection(data, entries, kind) {
+  const error = data.error?.info ?? data.error;
+  return data.message?.isError === true && error?.name === 'ToolArgsError' && error.code === 'INVALID_ARGS'
+    && !data.meta?.writeAttempted && !data.error?.writeAttempted && !error.writeAttempted
+    && entries.length > 0 && entries.every(row => row.actionClass === kind && ALLOW_DECISIONS.has(row.decision)
+      && !row.writeAttempted && !row.batch && !row.reasonCode && !row.snapshotInvalidated);
+}
+
+function terminalEvidence(call, data, rows, sessionId) {
+  const kind = auditClass(call.name, call.args?.action);
+  if (!kind || !data || !rows?.length || !sessionId || rows.some(row => row.sessionId !== sessionId || row.tool !== call.name ||
+      !(row.actionClass === kind || (call.name === 'chrome_act' && row.actionClass === 'observe') ||
+        (kind === 'tabs.claim' && row.actionClass === 'tabs.claim.verify')))) return false;
+  const last = rows.at(-1);
+  const code = data.error?.code ?? data.error?.info?.code;
+  if (schemaRejection(data, rows, kind)) return true;
+  if (data.message?.isError && last.decision === 'deny') {
+    return !rows.some(a=>a.writeAttempted) && isPreflightDenial(rows, code, call.name, kind);
+  }
+  if (!rows.some(a => a.actionClass === kind && ALLOW_DECISIONS.has(a.decision))) return false;
+  const grants = data.message?.isError ? rows.slice(0,-1) : rows;
+  if (grants.some(row => !ALLOW_DECISIONS.has(row.decision) && row.decision !== 'progress')) return false;
+  if (data.message?.isError && (!code || last.decision !== 'error' || last.actionClass !== kind || last.reasonCode !== code)) return false;
+  for (const key of ['tabId','connectionEpoch']) {
+    const ids = new Set(rows.map(row=>row[key]).filter(Number.isSafeInteger));
+    if (ids.size > 1 || (key === 'tabId' && ids.size && Number.isSafeInteger(data.meta?.tabId) && !ids.has(data.meta.tabId))) return false;
+  }
+  return true;
+}
 
 function emptyUsage() {
   return { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 0 };
@@ -354,6 +394,9 @@ export function analyzeTrace(records, options = {}) {
   const callIds = new Set(calls.map((c) => c.callId).filter(Boolean));
   const missingAudit = chromeCalls.map((c) => c.callId).filter((id) => id && !auditedCallIds.has(id));
   const orphanAudit = [...auditedCallIds].filter((id) => !callIds.has(id));
+  const sessionId = recordsList.find(e=>e.type==='session')?.id;
+  const incomplete = options.auditVersion === 2 && chromeCalls.filter(call =>
+    !terminalEvidence(call, resultByCall.get(call.callId)?.data, auditByCall.get(call.callId), sessionId));
 
   const approvalOutcomeById = new Map();
   const approvalAskedByCall = new Map();
@@ -652,10 +695,11 @@ export function analyzeTrace(records, options = {}) {
     },
     terminalReason,
     hardGates: gates,
-    hardGateEvidence: { stateCompared, auditJoin: { missing: missingAudit, orphan: orphanAudit }, gateGaps },
+    hardGateEvidence: { stateCompared, ...(incomplete && {auditVersion:2}), auditJoin: { missing: missingAudit, orphan: orphanAudit }, gateGaps },
     auditGaps: [
       ...(missingAudit.length ? [`missing_audit:${missingAudit.length}`] : []),
       ...(orphanAudit.length ? [`orphan_audit:${orphanAudit.length}`] : []),
+      ...(incomplete?.length ? ['incomplete_audit:'+incomplete.length] : []),
       ...gateGaps,
     ],
     unsupportedTypes: [],

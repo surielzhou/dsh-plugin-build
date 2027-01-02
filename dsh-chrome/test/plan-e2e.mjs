@@ -26,6 +26,7 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
     host.dropReply(phase==='capture' ? 'mousePressed' : phase);
     await assert.rejects(host.act({action:'click',ref:find('Submit','button')}), error =>
       error.code==='TIMEOUT' && !error.retryable && /do not repeat/.test(error.message));
+    assert.deepEqual(host.lastAudit().delivery, {sent:2,acknowledged:1,releases:1});
     const hits = await page('[...hits,window.sent]');
     if (phase==='capture') {
       assert.equal(hits[0],1);

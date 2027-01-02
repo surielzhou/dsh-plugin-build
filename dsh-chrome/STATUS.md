@@ -8,7 +8,7 @@
 
 ## Current
 
-- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft，基线 `1d7f592`。按[冻结规格](docs/specs/dsh-chrome-actions.md)与[开发计划](docs/action-implementation-plan.md)推进。统一同标签写入顺序和审计，推进 T3–T4。
+- [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft，基线 `1d7f592`。按[冻结规格](docs/specs/dsh-chrome-actions.md)与[开发计划](docs/action-implementation-plan.md)推进。推进 T5–T7，验证同字段预测、区域归属、步骤前提与联合终态。
 - [dsh 复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8255911871)的交互专项从旧判定下的 0/6 到本次 6/6。新旧判定有差异。[form-v8 复算](evals/experiments/form-v8/README.md)中六场景页面 36/36、综合 35/36，D 组 6/18 次用双勾选，通用 steps 0/18。目标可组合、模型选用和结果核实要分开验收。
 
 ## 历史进展
@@ -31,6 +31,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] T3–T4 同标签串行与调用审计。同标签的动作、上传、求值和 CDP 串行。写入期间拍到的中间结果不能作为后续依据。许可审计不可用时拒绝执行。回执的 `delivery` 只统计已发送、已回应和释放的写入指令，不证明业务生效。
 
 - [x] T1–T2 固定调用契约并修正异常释放。丢失按下回执或取消时，鼠标最多在目标外尝试释放一次。已送出的释放不重试。指针捕获仍可能触发点击和提交，先核实再决定后续操作。
 
@@ -158,7 +160,7 @@
 
 ## Next
 
-1. 统一同标签写入顺序和审计，推进 T3–T4。
+1. 推进 T5–T7，验证同字段预测、区域归属、步骤前提与联合终态。
 2. Codex 按[切换顺序](docs/specs/dsh-chrome-actions.md#94-后续切换顺序)补失败用例并逐项改动。dsh 复测同一提交，分开记录自然采用、受控执行和真实授权。Gemini 独立复核[开放问题对应的验收场景](docs/specs/dsh-chrome-actions.md#93-当前开放评审的覆盖)。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
@@ -184,6 +186,10 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### T3–T4 同标签串行与调用审计（2027-01-02）
+
+- 隔离 Chrome `--plan`、Host 并发、单步许可丢失、进度失败、五类高风险拒绝与缺失终态通过。全套首轮 17/18，下载审批的源码断言未包含固定参数，更新后 `node test/tabs-create-auth.test.mjs` 通过。新采样 `auditVersion:2` 使用严格终态，历史数据按原版本回放。
 
 ### T1–T2 固定调用契约并修正异常释放（2027-01-02）
 

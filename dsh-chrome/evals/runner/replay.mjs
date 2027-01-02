@@ -94,7 +94,7 @@ function compareAudit(evidence, summary) {
   // Offline replay cannot reconstruct the profile or runner-only gaps.
   requireMatch('dataQualityGaps (audit)',
     evidence.auditGaps.filter(g => g !== 'grant_state_unavailable'),
-    summary.dataQualityGaps.filter(g => /^(missing_audit|orphan_audit)(:|$)/.test(g)));
+    summary.dataQualityGaps.filter(g => /^(missing_audit|orphan_audit|incomplete_audit)(:|$)/.test(g)));
 }
 
 function replayAgent(summary, metadata, dir, definition, agentAssertions, inspect) {
@@ -109,7 +109,7 @@ function replayAgent(summary, metadata, dir, definition, agentAssertions, inspec
   const audit = lines('audit.jsonl');
   for (const item of audit) requireMatch('audit.sessionId', item.sessionId, summary.sessionId);
   const evidence = analyzeTrace(records, {
-    audit, finalText: finalEvent?.text ?? '', descendants: readChildren(dir, metadata),
+    audit, auditVersion: summary.hardGateEvidence?.auditVersion, finalText: finalEvent?.text ?? '', descendants: readChildren(dir, metadata),
   });
   if (!evidence.metrics.usage.complete) throw new ReplayError('Unsupported incomplete usage in raw session');
   compareAudit(evidence, summary);

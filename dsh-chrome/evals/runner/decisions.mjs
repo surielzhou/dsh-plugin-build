@@ -80,7 +80,7 @@ const isSite = value => typeof value === 'string' && siteOriginOf(value) === val
 
 export function isPreflightDenial(entries, code, tool, kind) {
   const deny = entries?.at(-1);
-  if (!isId(code) || deny?.decision !== 'deny' || deny.reasonCode !== code ||
+  if (entries?.some(a=>a.writeAttempted) || !isId(code) || deny?.decision !== 'deny' || deny.reasonCode !== code ||
       deny.tool !== tool || deny.actionClass !== kind || deny.batch) return false;
   if (entries.length === 1) return true;
   const before = entries[0];

@@ -150,9 +150,9 @@ async function registerHost(cdp, counts, origin) {
     };
   });
   // Grant only the ephemeral loopback origin, in memory for this child.
-  let state = origin && { version: 1, siteGrants: { [origin]: { createdAt: 1, lastUsedAt: 1 } },
+  let state = { version: 1, siteGrants: origin ? { [origin]: { createdAt: 1, lastUsedAt: 1 } } : {},
     allowAllSites: false, blockedOrigins: [], audit: [] };
-  const storage = origin && { open: async () => ({
+  const storage = { open: async () => ({
     global: { get: () => state, set: async value => { state = value; } }, close: async () => {},
   }) };
   const attachments = { async saveImage({data}) {

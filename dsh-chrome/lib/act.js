@@ -271,7 +271,7 @@ async function inputPair(call, release, method, down, up, onDispatch) {
   } catch (error) {
     // Abort may race the acknowledgement. Never release on a pre-dispatch
     // denial or retry a press. A lost binding also prevents cleanup.
-    if (sent) await release(method, up, true).catch(() => {});
+    if (sent && ['TIMEOUT','CANCELLED'].includes(error?.code)) await release(method, up, true).catch(() => {});
     throw error;
   }
   await release(method, up);

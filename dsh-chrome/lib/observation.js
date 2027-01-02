@@ -75,6 +75,9 @@ function cachePage(state, entry, page) {
 }
 
 export function validateSnapshot(args) {
+  if (args.mode !== undefined && !['ax','text'].includes(args.mode)) {
+    throw new ChromeBridgeError('INVALID_ARGS', 'Use ax or text for snapshot mode.');
+  }
   if (args.cursor !== undefined && (typeof args.cursor !== 'string' || !args.cursor
     || args.mode !== undefined || args.within !== undefined || args.interactiveOnly !== undefined)) {
     throw new ChromeBridgeError('INVALID_ARGS', 'Use cursor alone with optional tabId and maxChars.');
@@ -189,6 +192,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   // No awaits after the final document check. Session-wide refs are
   // allocated only for delivered lines, including on a continuation.
   checked();
+  binding.checkPublication();
   const token = randomUUID();
   const page = renderPage(view, {
     maxNodes: settings.snapshotMaxNodes, maxChars, startRef: state.nextRef,
