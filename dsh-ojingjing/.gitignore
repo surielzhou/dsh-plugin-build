@@ -1,0 +1,3 @@
+# Only the reviewed animation sheet ships with the plugin.
+/lib/assets/*.webp
+!/lib/assets/maid-a55aea35b179.webp

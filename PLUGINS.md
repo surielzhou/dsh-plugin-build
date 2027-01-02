@@ -10,8 +10,10 @@
 
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
+| **dsh-ojingjing** | [`dsh-ojingjing/`](dsh-ojingjing/) | `Testing` | 深海脉冲三栏皮肤与鲸鱼女仆回合反馈 | 0.4.0 三种外观与快捷栏通过 Mac 实机复测，24/24，独立复核通过。待 Windows 缩放与性能验证 | 2027-01-02 |
 | **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持草稿。[操作规格 v1.0](dsh-chrome/docs/specs/dsh-chrome-actions.md) · T10 候选复核，待同版盲测与独立评审 | 2027-01-02 |
-| **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 研究基于 DSH 的多人团队开发插件：用可追溯的任务、消息、租约与产物推进协作 | 调研轮完成（5 张 research 票 resolved，4 张 open）：有条件可行，推荐「本机 DSH 薄插件 + 显式团队协议 + Team Hub」；待用户定主拓扑、v0 场景与通信边界（尚无实现） | 2026-12-26 |
+| **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 多人各带 DSH 共同开发，跟踪任务、交接与验收 | 已[对照三款 DSH 竞品源码](dsh-team/docs/research/14-architecture-comparison.md)。建议先验证接收人能否独立复测、识别过期报告，架构未定 | 2027-01-02 |
+| **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件如何从使用记录中提出、验证和评审改进 | [20 篇论文与 20 个讨论串](dsh-rsi/docs/research/11-rsi-evidence-guide.md) · [30 个高星仓库](dsh-rsi/docs/research/12-github-snapshot.md) · 07–10 待定，尚无实现 | 2027-01-02 |
 
 ## 插件详情
 
@@ -29,9 +31,17 @@
 
 - **功能（规划中）**：让多名开发者使用 DSH 共同开发、推进任务，并定义插件间可验证的通信机制。当前**没有可安装实现**。
 - **当前阶段**：`Research`（2026-12-26 起）。
-- **当前重点**：调研轮完成——已核对 DSH 0.3.0-rc.5 原生协作基线，调研 MCP/A2A/ACP/AG-UI、多 Agent 编排与人类/分布式协作先例及安全治理；给出「本机 DSH 薄插件 + 显式团队协议 + Team Hub」推荐架构与 H1–H6 验证假设。
+- **当前重点**　结合[论文、社区与开源项目](dsh-team/docs/research/10-team-reference-index.md)及[竞品源码](dsh-team/docs/research/14-architecture-comparison.md)，建议先比较普通 PR 评论、人工模板与 DSH 辅助复测。若需自动处理争抢或断线接管，再验证独立 Hub。尚未进行多机实验。
 - **下一步**：用户先决定 [票 05 主拓扑与信任边界](dsh-team/.scratch/dsh-team-research/issues/05-topology-and-trust.md)，再定 v0 场景/协议（06/07）并做最小验证（08）；通过后进入 `Spec`，当前不写 bundle、不改 profile。
 - **详情**：[README](dsh-team/README.md) · [STATUS](dsh-team/STATUS.md) · [研究地图](dsh-team/.scratch/dsh-team-research/map.md) · [可行性综合](dsh-team/docs/research/05-feasibility-and-architecture.md)
+
+### dsh-rsi
+
+- **功能（规划中）**：基于 DSH 机制的插件自改进控制面——证据采集、候选账本、隔离评测、独立评审、人工发布门禁、回滚与元改进。当前**没有可安装实现**。
+- **当前阶段**：`Research`（2026-12-26 起）。
+- **当前重点**　[本轮导读](dsh-rsi/docs/research/11-rsi-evidence-guide.md)对读论文、社区争论与源码，分别考察等预算重试、经验迁移和改进流程本身的收益。[仓库快照](dsh-rsi/docs/research/12-github-snapshot.md)新增 14 项，复核 16 项。未运行第三方项目。
+- **下一步**：用户决定 [07 定位与自治](dsh-rsi/.scratch/dsh-rsi-research/issues/07-positioning-and-autonomy.md)、[08 事实源与隐私](dsh-rsi/.scratch/dsh-rsi-research/issues/08-truth-and-storage.md)、[09 MVP 与验收](dsh-rsi/.scratch/dsh-rsi-research/issues/09-mvp-and-acceptance.md)、[10 评测引擎复用 vs 自研](dsh-rsi/.scratch/dsh-rsi-research/issues/10-eval-engine-build-vs-adopt.md) 后进入 `Spec`；当前不写 bundle、不安装、不改 profile。
+- **详情**：[README](dsh-rsi/README.md) · [STATUS](dsh-rsi/STATUS.md) · [研究地图](dsh-rsi/.scratch/dsh-rsi-research/map.md) · [综合建议（提案）](dsh-rsi/docs/research/00-synthesis.md) · [参考总索引](dsh-rsi/docs/research/10-rsi-reference-index.md) · [调研笔记](dsh-rsi/docs/research/)
 
 ## 维护约定
 

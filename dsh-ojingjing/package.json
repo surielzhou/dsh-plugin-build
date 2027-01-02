@@ -1,0 +1,26 @@
+{
+  "name": "@local/dsh-ojingjing",
+  "version": "0.4.0",
+  "description": "dsh-ojingjing · Classic Deep Ocean & Morning Tide / 经典深海与浅海晨曦",
+  "private": true,
+  "type": "module",
+  "engines": { "dsh": "0.4.0-rc.2" },
+  "peerDependencies": { "@deepseek-ai/schemastery": "3.21.0" },
+  "peerDependenciesMeta": { "@deepseek-ai/schemastery": { "optional": true } },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./assets/*": "./lib/assets/*"
+  },
+  "files": ["index.js", "client.js", "lib/assets", "assets/whale-maid.png", "cordis.patch.yml", "locale/*.json", "docs", "icon.svg"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-chat", "@deepseek-ai/dsh-client-ui-workspace", "@deepseek-ai/dsh-client-ui-settings"]
+    }
+  }
+}
