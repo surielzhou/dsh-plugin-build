@@ -18,6 +18,17 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
     return (name,role)=>ref(view,name,role);
   };
   await verifyEditor({host, cdp, evaluate, ref});
+  {
+    const find = await mount();
+    const first = find('First','textbox'), last = find('Last','textbox');
+    const receipt = await plan([
+      {action:'fill',fields:[{ref:first,text:'a'},{ref:last,text:'b'}]},
+      {action:'setValue',ref:first,text:'c'},
+    ]);
+    assert.deepEqual(receipt.verification.goals,[{step:1,field:2,scope:'value'},{step:2,scope:'value'}]);
+    assert.equal(receipt.verification.state,'verified');
+    assert.equal(receipt.verification.outcome,'unknown');
+  }
   await verifyGuards({host, cdp, evaluate, ref});
   {
     const old = await page(`(${editorFixture})('monaco')`);
@@ -40,6 +51,7 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
     assert.equal(result.verified, true);
     assert.equal(result.refsInvalidated, true);
     assert.equal(result.observationError, 'TIMEOUT');
+    assert.deepEqual(result.verification.goals,[{step:1,scope:'selection'}]);
     assert.ok(!result.observation);
   }
   {
@@ -95,6 +107,7 @@ export async function verifyPlan({host, cdp, evaluate, ref, counts}) {
     {action:'wait',for:'Options opened',ms:500}
   ];
   const done=await plan(steps);
+  assert.deepEqual(done.verification.conditions,[8,9]);
   assert.deepEqual(done.batch.items.map(item=>item.status), [
     'verified','verified','completed','verified','verified','verified','completed','completed','completed'
   ]);

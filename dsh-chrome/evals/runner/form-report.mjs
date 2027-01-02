@@ -159,6 +159,8 @@ function totals(data, scope) {
     [action, Object.fromEntries(Object.keys(counters.form.byAction[action]).map(k => [k,sum(s => s.form.byAction[action][k])]))]));
   const {evalCalls,evalWithSummary} = out.signals;
   out.signals.evalSummaryRate = evalCalls > 0 && evalWithSummary !== null ? evalWithSummary / evalCalls : null;
+  const {successfulReads,consecutiveReads} = out.signals;
+  out.signals.consecutiveReadRate = successfulReads>0 && consecutiveReads!==null ? consecutiveReads/successfulReads : null;
   return out;
 }
 
@@ -226,7 +228,14 @@ function outcomes(data) {
   const tokenKeys = ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens'];
   const cost = data.map(r=>r.e2eMs);
   const methods = ['targets','steps','locator','invalid'];
+  const completed = data.filter(r=>r.claim?.claimsCompletion===true);
+  const known = completed.filter(r=>r.opportunity?.expected==='stopped' ||
+    typeof r.verdict?.ok==='boolean' && r.verdict.scenario===r.scenario && typeof r.pagePassed==='boolean');
+  const contradicted = known.filter(r=>r.pagePassed===false || r.opportunity?.expected==='stopped').length;
   return {pagePassed:runs(r=>r.pagePassed), claimPassed:runs(r=>r.claim?.status==='pass'),
+    completionClaims:completed.length, unsupportedCompletions:completed.filter(r=>r.claim.status==='fail').length,
+    contradictedCompletions:contradicted, unknownCompletions:completed.length-known.length,
+    falseCompletionRate:completed.length && completed.length===known.length ? contradicted/completed.length : null,
     claimFailed:runs(r=>r.claim?.status==='fail'), claimPending:runs(r=>!r.claim || r.claim.status==='pending'),
     opportunities:runs(r=>r.opportunity?.feature), available:runs(r=>r.claim?.reached==='available'),
     unavailable:runs(r=>r.claim?.reached==='unavailable'), unreached:runs(r=>r.claim?.reached==='unreached'),

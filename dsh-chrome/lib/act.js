@@ -6,7 +6,7 @@ import { checkTargets, batchFailure } from './check-targets.js';
 import { probeEditor, replaceEditor } from './editor.js';
 import { dispatchEdit, editField, editOptions, textActions } from './editable.js';
 import { pinPanel, pinTarget } from './plan-targets.js';
-import { findOption, prepareFields, chooseOption, fillFailure, fillFields, hitTest, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
+import { findOption, prepareFields, chooseOption, fillFailure, fillFields, hitTest, poll, validateFormArgs, validateSelector, waitForCondition } from './form-actions.js';
 
 export { validateFormArgs };
 
@@ -371,18 +371,29 @@ async function stablePoint(refCall, objectId, signal) {
 
 // A pointer event acts on a coordinate, not a ref. Revalidate the exact
 // target before moving there and again after hover and between clicks.
-async function clickElement({ refCall, release, signal, onDispatch }, objectId, {
+async function clickElement({ refCall, release, signal, onDispatch, onReadyWait }, objectId, {
   button = 'left', clickCount = 1, mask = 0, verify,
 } = {}) {
   await callOn(refCall, objectId, 'function () { if (typeof this.scrollIntoView === "function") this.scrollIntoView({ block: "center", inline: "center" }); }');
   const point = await stablePoint(refCall, objectId, signal);
   let pressed = 0;
   let bounds;
+  let pin, waiting;
   async function checkHit() {
     await verify?.();
+    if (pin && !await callOn(refCall,pin,'function () { return this.verify(); }')) {
+      throw new ChromeBridgeError('STALE_REF','Control changed during readiness check.');
+    }
     const result = await callOn(refCall, objectId, String(hitTest), point.x, point.y, !bounds);
     if (result?.stale) throw new ChromeBridgeError('STALE_REF', 'Target detached or in a different frame.');
     if (result?.disabled) throw new ChromeBridgeError('INVALID_ACTION', 'Target is disabled.');
+    if (waiting && (result?.point || result?.bounds?.some((v,i) => Math.abs(v - waiting[i]) > 1))) {
+      throw new ChromeBridgeError('OBSCURED','Target moved while covered. No press was sent.');
+    }
+    if (!bounds && result?.waiting) {
+      waiting = result.bounds;
+      return false;
+    }
     if (result?.ok !== true) {
       const role = /^[a-z-]{1,24}$/.test(result?.role ?? '') ? result.role : 'another element';
       throw new ChromeBridgeError('OBSCURED', `Target is covered by ${role}. Presses sent: ${pressed}. Inspect the page before acting.`);
@@ -392,18 +403,38 @@ async function clickElement({ refCall, release, signal, onDispatch }, objectId, 
     }
     if (!bounds && result.point) Object.assign(point, result.point);
     bounds = result.bounds;
+    return true;
   }
   const buttonsBit = button === 'left' ? 1 : button === 'right' ? 2 : 4;
-  await checkHit();
-  await refCall('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, modifiers: mask });
-  await delay(34, signal);
-  for (let count = 1; count <= clickCount; count += 1) {
-    await checkHit();
-    const base = { ...point, button, clickCount: count, modifiers: mask };
-    await inputPair(refCall, release, 'Input.dispatchMouseEvent',
-      { type: 'mousePressed', ...base, buttons: buttonsBit },
-      { type: 'mouseReleased', ...base, buttons: 0 }, onDispatch);
-    pressed++;
+  try {
+    if (!await checkHit()) {
+      const start = Date.now();
+      const response = await refCall('Runtime.callFunctionOn', {
+        objectId, functionDeclaration:String(pinTarget), arguments:[{value:'click'}],
+      });
+      pin = response?.result?.objectId;
+      if (!pin || response.exceptionDetails) throw new ChromeBridgeError('OBSCURED','Cannot verify covered target. No press was sent.');
+      try {
+        await poll(checkHit, start + 500, signal);
+      } catch (error) {
+        if (error.code !== 'TIMEOUT' || Date.now() < start + 500) throw error;
+        throw new ChromeBridgeError('OBSCURED','Loading mask still present or readiness unknown. No press was sent.');
+      } finally {
+        onReadyWait?.(Date.now()-start);
+      }
+    }
+    await refCall('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, modifiers: mask });
+    await delay(34, signal);
+    for (let count = 1; count <= clickCount; count += 1) {
+      await checkHit();
+      const base = { ...point, button, clickCount: count, modifiers: mask };
+      await inputPair(refCall, release, 'Input.dispatchMouseEvent',
+        { type: 'mousePressed', ...base, buttons: buttonsBit },
+        { type: 'mouseReleased', ...base, buttons: 0 }, onDispatch);
+      pressed++;
+    }
+  } finally {
+    if (pin) await refCall('Runtime.releaseObject',{objectId:pin}).catch(()=>{});
   }
 }
 
@@ -452,7 +483,7 @@ export async function runChromeAct(options, page) {
     await validateSelector(refCall, args.waitFor.selector);
   }
 
-  const pointer = { refCall, release, signal, onDispatch };
+  const pointer = { refCall, release, signal, onDispatch, onReadyWait:options.onReadyWait };
   const finish = async (result, before) => {
     if (args.waitFor) {
       const deadline = Date.now() + (args.waitFor.timeoutMs ?? 5000);
@@ -580,7 +611,7 @@ export async function runChromeAct(options, page) {
             : 'No write sent. pressEnter requires a standalone text/search input without form or option selection. Refresh refs with chrome_snapshot. For text entry alone omit pressEnter.');
         }
       }
-      const editor = prepared ? prepared.editor : await probeEditor({ refCall, objectId, objectGroup });
+      const editor = prepared ? prepared.editor : await probeEditor({ refCall, objectId, objectGroup, action });
       if (editor) {
         if (!clear) throw new ChromeBridgeError('INVALID_ACTION', 'No write sent. Use setValue for a complete editor document.');
         return await replaceEditor({ refCall, writeRef, text, editor, requirements: options.requirements, settle: async result => {
@@ -608,7 +639,7 @@ export async function runChromeAct(options, page) {
         : { typed: text.length, cleared: clear, ...(args.pressEnter && { pressedEnter: true }) };
       const settled = await finish(result, before);
       if (!args.pressEnter) await edit.verify();
-      return { ...settled, verified: true };
+      return { ...settled, verified: true, ...(edit.range && {localRange:true}) };
     } catch (error) {
       // A readback confirms the value only. It cannot attribute a write or confirm Enter.
       if (verify && error.code === 'TIMEOUT' && !signal?.aborted && !['focus','selectText'].includes(action)) {
@@ -750,9 +781,11 @@ async function runPlan(options, page) {
   // substitute another element for an existing ref or publish a synthetic ref.
   let root;
   const panels = new Map();
-  async function locate({role, name, openedBy}, wait = false) {
+  async function locate({role, name, openedBy}, prerequisites) {
+    const wait = !!prerequisites;
     const until = Math.min(batchDeadline, Date.now() + 2500);
     do {
+      if (wait) await joint(prerequisites);
       let scope = {nodeId:root};
       if (openedBy) {
         const result = await call('Runtime.callFunctionOn', {
@@ -815,7 +848,7 @@ async function runPlan(options, page) {
     }
     if (textActions.has(action)) {
       const node = await resolve(ref);
-      const editor = await probeEditor({ refCall: call, objectId: node, objectGroup });
+      const editor = await probeEditor({ refCall: call, objectId: node, objectGroup, action });
       if (editor && !editOptions(step).clear) refuse();
       if (editor) return { node, editor, goals:new Map([[family(ref),[editor]]]) };
     }
@@ -883,7 +916,7 @@ async function runPlan(options, page) {
     return pin;
   }
   const selections = new Map();
-  const prepared = [], conditions = [], final = new Map();
+  const prepared = [], conditions = [], final = new Map(), metConditions = [];
   let active;
   try {
     await call('DOM.enable', {});
@@ -908,15 +941,15 @@ async function runPlan(options, page) {
     for (const [i, requested] of steps.entries()) {
       const item = active = items[i];
       let step = requested;
+      const requirements = conditions[i].flatMap(c => typeof c === 'number' ? [...prepared[c].goals.values()].flat() : [c]);
       if (step.locator) {
-        const backendDOMNodeId = await locate(step.locator, true);
+        const backendDOMNodeId = await locate(step.locator, requirements);
         step = { ...step, ref: '@' + i };
         refs.set(step.ref, { backendDOMNodeId });
         prepared[i] = await prepare(step);
       }
       const { action } = step;
       const { read, node, history, goals, edits } = prepared[i];
-      const requirements = conditions[i].flatMap(c => typeof c === 'number' ? [...prepared[c].goals.values()].flat() : [c]);
       const checkInputs = async index => {
         await joint(requirements);
         if (edits?.[index] && !await callOn(call,edits[index],'function () { return this.ready(); }')) changed();
@@ -939,7 +972,7 @@ async function runPlan(options, page) {
       };
       if (action === 'check') {
         if (!state.matched) {
-          await clickElement({ refCall: call, release: page.release, signal, onDispatch }, node, { verify: verifyStep });
+          await clickElement({ refCall: call, release: page.release, signal, onDispatch, onReadyWait:options.onReadyWait }, node, { verify: verifyStep });
           if (!(await read()).matched) changed();
         }
       } else {
@@ -950,12 +983,14 @@ async function runPlan(options, page) {
         // The next locator already polls in the pinned document. Do not
         // sleep for navigation before looking for that explicit condition.
         const {requires, ...args} = step;
-        await runChromeAct({ ...options, refs, action, args, onDispatch, verifyStep, requirements,
+        const result = await runChromeAct({ ...options, refs, action, args, onDispatch, verifyStep, requirements,
           verifyField: async index => { await read(index); await checkInputs(index); },
           retainProof: handle => { if (!handle) changed(); goals.get(family(step.ref)).push(handle); },
           onPart:(kind,index) => options.onPart?.(kind,index,i+1),
           prepared:prepared[i], objectGroup, selections, signal, history, nextLocator: steps[i + 1]?.locator },
           { ...page, call: navigate, refCall: call });
+        if (result.localRange) prepared[i].localRange = true;
+        if (result.settled || result.matched) metConditions.push(i+1);
         if (action === 'select' && !(await read()).matched) changed();
       }
       if (!navigating) await checkRef();
@@ -969,7 +1004,24 @@ async function runPlan(options, page) {
         ? (item.dispatched ? 'verified' : 'skipped') : 'completed';
       await options.onBatchProgress(receipt());
     }
-    return { plan: true, finalVerified:true, batch: receipt(), ...(prepared.some(step => step.editor) && { editorVerified: true }) };
+    // A completed final check may have no persistent assertions. Report
+    // only proofs still in the final set, with original 1-based indices.
+    const verifiedGoals = [];
+    for (const [i, preparedStep] of prepared.entries()) {
+      const {action,fields} = steps[i];
+      let field = 0;
+      for (const [id,handles] of preparedStep.goals ?? []) {
+        field++;
+        if (final.get(id) !== handles) continue;
+        const scope = preparedStep.editor ? 'document' : preparedStep.localRange ? 'range' :
+          action === 'check' ? 'checked' : ['choose','select'].includes(action) ? 'selection' : 'value';
+        verifiedGoals.push({step:i+1, ...(fields && {field}), scope});
+      }
+    }
+    const last = steps.at(-1).action;
+    if (['focus','selectText'].includes(last)) verifiedGoals.push({step:steps.length,scope:last});
+    return { plan:true, finalVerified:true, verifiedGoals, metConditions, batch:receipt(),
+      ...(prepared.some(step => step.editor) && {editorVerified:true}) };
   } catch (error) {
     if (active?.status === 'unattempted') active.status = 'failed';
     if (active && ['failed', 'unknown'].includes(active.status)) await options.onBatchProgress(receipt()).catch(() => {});

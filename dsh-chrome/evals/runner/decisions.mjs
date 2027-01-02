@@ -227,6 +227,9 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
       settleQuiet: 0, settleWiden: 0, settleBusy: 0,
       continued: 0, truncated: 0, retruncated: 0, full: 0, partial: 0, partialTimeouts: 0, text: 0 },
     signals: { chooseSucceeded: 0, chooseFailed: 0, chooseUnknown: 0,
+      panelHints:0, pairHints:0, fillHints:0, hintedPlans:0, scopedAttempts:0, scopedCompleted:0, relationProbes:0, relationMs:0,
+      successfulReads:0, consecutiveReads:0, stateReceipts:0, noStateReceipts:0, rangeReceipts:0,
+      readyWaits:0, readyWaitMs:0,
       autoObserved: 0, textVerified: 0, replaceAttempted: 0, replaceVerified: 0, rejectedEnterPlans: 0,
       dynamicAttempted: 0, dynamicCompleted: 0, visualDispatched: 0,
       selectSucceeded: 0, selectFailed: 0, selectUnknown: 0,
@@ -304,6 +307,7 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
   const refetches = new Set();
   const recovered = new Set();
   const replanned = new Set();
+  let lastView;
   for (const call of chrome) {
     const { callId, name } = call.data;
     if (!planned.has(callId)) gaps.add('missing_block');
@@ -319,6 +323,67 @@ export function summarizeDecisions(events, { audit = [], screenshotPurposes = {}
     increment(summary.tools, TOOLS.has(name) ? name : 'other');
     const args = parseArgs(call.data.arguments);
     if (!args) gaps.add('invalid_arguments');
+    // Count only observations delivered before this decision. Calls in
+    // one model message cannot have learned from each other's results.
+    const obs = name === 'chrome_snapshot' ? meta : name === 'chrome_act' ? meta?.observation : null;
+    const prior = lastView && lastView.seq < planned.get(callId)?.seq &&
+      isCount(lastView.tab) && lastView.tab === meta?.tabId && isId(lastView.url) && lastView.url === meta.url ? lastView : null;
+    lastView = null;
+    if (name === 'chrome_act' && args?.action === 'batch' && Array.isArray(args.steps)) {
+      let used = false;
+      for (const [i,step] of args.steps.entries()) {
+        const n = step?.locator?.openedBy;
+        if (!Number.isInteger(n) || n<1 || n>i) continue;
+        signals.scopedAttempts++;
+        if (prior?.opener && args.steps[n-1]?.ref === prior.opener) used = true;
+        if (!failed && batchStepDone(meta?.batch?.items?.[i],step.action)) signals.scopedCompleted++;
+      }
+      if (used) signals.hintedPlans++;
+    }
+    if (message?.isError === false && obs?.mode === 'ax' && isCount(obs.tabId) && isId(obs.url)) {
+      const text = (Array.isArray(message.content) ? message.content : []).filter(b=>b.type==='text')
+        .map(b=>b.text).join('\n');
+      const hints = obs.hints ?? [];
+      const opener = Array.isArray(hints) && hints.includes('openedBy') &&
+        /^\[If the next button is known, [^\n]*"ref":"(e\d+)"\},\{"action":"click","locator":\{[^\n]*"openedBy":1/m.exec(text)?.[1];
+      if (!Array.isArray(hints) || hints.some(k=>!['targets','openedBy','fill'].includes(k)) ||
+          hints.includes('fill') && !text.includes('[Form fields ') ||
+          hints.includes('openedBy') && (!opener || !text.includes('['+opener+'] button ')) ||
+          hints.includes('targets') && !text.includes('[Same AX group:')) gaps.add('invalid_action_hint');
+      else {
+        if (isCount(obs.timing?.hintMs)) {
+          signals.relationProbes++;
+          signals.relationMs += obs.timing.hintMs;
+        }
+        if (opener) signals.panelHints++;
+        if (hints.includes('fill')) signals.fillHints++;
+        if (hints.includes('targets')) signals.pairHints++;
+        if (name==='chrome_snapshot' && !args?.cursor && !obs.continued) {
+          signals.successfulReads++;
+          if (prior) signals.consecutiveReads++;
+        }
+        lastView = {seq:result.seq,tab:obs.tabId,url:obs.url,opener};
+      }
+    }
+    if (name==='chrome_act' && message?.isError===false) {
+      if (isCount(meta?.readyWaitMs)) {
+        signals.readyWaits++;
+        signals.readyWaitMs += meta.readyWaitMs;
+      }
+      const proof = meta?.verification;
+      if (proof) {
+        if (!Array.isArray(proof.goals) || proof.state !== (proof.goals.length ? 'verified' : 'unknown') ||
+            proof.goals.some(g=>!Number.isInteger(g?.step) || g.step<1 ||
+              !READBACK_ACTIONS.has(args?.steps?.[g.step-1]?.action ??
+                (args?.targets?.[g.step-1] ? 'check' : g.step===1 ? args?.action : null))) ||
+            proof.outcome!=='unknown') gaps.add('invalid_verification_scope');
+        else {
+          if (proof.goals.length) signals.stateReceipts++;
+          else signals.noStateReceipts++;
+          if (proof.goals.some(g=>g?.scope==='range')) signals.rangeReceipts++;
+        }
+      }
+    }
     const timed = isCount(call.time) && isCount(result?.time) && call.time <= result.time;
     const interval = [call.time, result?.time];
     if (timed) times.chrome.push(interval);

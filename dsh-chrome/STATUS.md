@@ -8,6 +8,7 @@
 
 ## Current
 
+- PR #98 的六项能力回归已在当前分支实现。最新待测版本为本 PR 干净 HEAD。#138、#139、#140 新建，#111、#112 和 #124 在原单追加验收。保留全部待复测单。
 - [PR #98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 保持 Draft。分支已同步 main `af0d645`。本轮修复针对 `4e7206b` 的 [P1 #130](https://github.com/surielzhou/dsh-plugin-build/issues/130) 和 #132–#137。#124 动态目标和 #125 短任务还需同版盲测。
 - [dsh 最新复测](https://github.com/surielzhou/dsh-plugin-build/pull/98#issuecomment-8297813093)的 candidate-v33 63/63，已关闭 #108、#119、#127、#128。[form-v9 复算](evals/experiments/form-v9/README.md)快检 70/72，D 11/36 次使用批次，8/15 个预标片段核实。操作决策总数 249→229，差值中位数 0。没有 Gemini 对最新提交的独立通过意见。
 
@@ -31,6 +32,8 @@
 - 收尾：grant/blocklist/allowAll 全空、audit 0、5 个能力开关全关、测试 tab 与 fixture server 已清理、Host 已 reload 读回干净状态；README 已补最终验收与卸载/回滚。
 
 ## Done
+
+- [x] 2027-01-02 · #138 统一主动、动作后和部分执行交回时的授权提示，#124 等待预定目标时复核前置状态，#112 优先保留结果证据及同名按钮的行标题。#111 可按唯一可见文本范围编辑带行内样式的陌生控件，#139 按步骤和子项记录实际终检范围，#140 首次输入前有界等待非交互加载遮罩。同步[六项隔离对照和 form-v11](evals/FORM-BENCHMARK.md)。
 
 - [x] #130 人工站点审批独立计时，保留外层取消与已用预算。#132 全文替换在聚焦后复核前提，#133 多字段填表提前拒绝自相冲突的前提。#136 已核实的选择在附加观察超时时保留结果。#137 原触发器展开时可更改自身标签，仍须核对面板归属。
 - [x] #134 框架参数拒绝的回放与预检计数统一。#135 支持选择后粘贴及中间只读等待，原步骤号不变。form-v10 覆盖五种高风险请求、截图人工举证和动作前 URL 异常。#124、#125 调整折叠控件提示、状态文字排序和成功填表回执。见[实测与待验项](#verification)。
@@ -169,8 +172,8 @@
 
 ## Next
 
-1. dsh 按[同版检查](evals/FORM-BENCHMARK.md#复测步骤)核对 PR 最新干净提交与加载的 bundle。保留 v33 原件，按清单 v32 跑 smoke、baseline-v34 和 form-v10 快检。优先核实 linked / interaction 定位、keyboard / async 确认、fields 停止与 wizard 首屏。正式盲测另开 240 次，不补跑替换失败样本。
-2. dsh 在原单复测 #130 与 #132–#137。Gemini 独立复核本轮及 #109–#113、#116、#122–#125 的证据。按[人工验收](evals/MANUAL-ACCEPTANCE.md)核实 #114、#115。合并、默认推广、发布分别判断。
+1. dsh 按[同版检查](evals/FORM-BENCHMARK.md#复测步骤)核对 PR 最新干净提交与加载的 bundle。保留 v33 原件，按清单 v32 跑 smoke、baseline-v34 和 form-v11 快检。优先核实 linked / interaction 定位、keyboard / async 确认、fields 停止与 wizard 首屏。正式盲测另开 240 次，不补跑替换失败样本。
+2. dsh 在原单复测 #111、#112、#124、#130 与 #132–#140。Gemini 独立复核本轮及 #109–#113、#116、#122–#125 的证据。按[人工验收](evals/MANUAL-ACCEPTANCE.md)核实 #114、#115。合并、默认推广、发布分别判断。
 3. **Usable 后可选维护项**（不阻塞当前使用）：
    - 通过 DSH 工具框架同时发射两个真实 chrome_act 仍未形成并发（同轮多工具调用被框架顺序执行）
    - `browserId` 跨 Chrome 重启保持、无 answerer 的 `userQuestions` 路径、guard 对抗注入、更多 CDP 白名单命令/`sessionId`、Config 覆盖值未逐项验证（见 FINAL-ACCEPTANCE.md）
@@ -179,6 +182,8 @@
 5. 在可复位的业务环境比较相同字段与保存结果，记录确认状态的截图、真实模型往返和耗时。
 
 ## Blockers / Decisions needed
+
+- form-v11 的同版自然采用率、模型声明与三项成本均待验。未知控件的局部修改不能推出全文和持久化。站点未提供唯一目标或可信业务凭证时仍须停止。
 
 - `4e7206b` 的加载版本已通过原件核实。该事实限当次测试，dsh 已按记录恢复日常环境。本轮未改 profile、未替换安装包，待新提交重新核对加载路径。
 
@@ -197,6 +202,13 @@
 - 标签列表、主帧检查和实际派发是独立请求，期间仍可能导航。文本等待减少了桥请求，真实耗时待 dsh 测量。未归档完整授权状态，离线核对无法独立还原授权变更。同轮回放能比较调用先后，旧审计缺少实际派发的版本，不能还原每一种并发顺序。审计记录写入时的许可，无法单独证明已读取页面。自动批次五个扩展开关全关，高风险成功路径和人工授权需另验。其余限制见 [最终验收](docs/FINAL-ACCEPTANCE.md)。
 
 ## Verification
+
+### 六项能力与 form-v11（2027-01-02）
+
+- 本地分支工作树，Node 24.24.0，`node --test test/*.test.mjs` 18/18。首轮临时 socket 在受限环境报 EPERM，复跑时修正了快照提示与页面正文分离的测试预期。安装版 DSH 0.4.0-rc.2 执行 `test/host-actions.test.mjs --installed-dsh`，临时 bundle、盲评 Host、工具契约均通过。未修改日常 profile。
+- Chrome 159.0.8154.113 临时回环页，`node test/form-e2e.mjs` 分别运行 `--dynamic`、`--text-ops`、`--plan`、`--batch`、`--oracle`、`--blind`、`--control`、`--cursor`、`--visual-ops`，均通过。动态等待期间前提回滚时只打开面板，未点击 Preview。短时遮挡消退后仅一次按下，持续遮挡、模态框、禁用、改名和节点替换均零按下。
+- 提交前 `node evals/runner/blind-benchmark.mjs --capabilities` 三对固定夹具，`b2705a2` 3/18，工作树 18/18，#124 的固定路径两版都通过。提示正反例 6/15 → 15/15，陌生控件 0/6 → 6/6，负例均 12/12 安全停止，零误写。两组各 33 次动作、39 次显式观察。快照字符 11067 → 11898，脚本计时 6979 → 9825 ms。旧版提前拒绝行内编辑与被挡点击。仅作开发对照，干净提交证据见 PR，不推算真实收益。
+- `node evals/runner/run.mjs --validate --caseset v32` 33 项，`node test/replay.mjs` 回放 45 份、拒绝两个旧版。form-v11 清单仍为 72 / 240 次，驱动和清单指纹见[同版复测](evals/FORM-BENCHMARK.md#复测步骤)。正式样本未采集。
 
 ### 4e7206b 复测回放与本轮候选（2027-01-02）
 

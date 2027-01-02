@@ -111,7 +111,7 @@ function readWithin(read, deadline, signal) {
   });
 }
 
-async function poll(read, deadline, signal) {
+export async function poll(read, deadline, signal) {
   for (;;) {
     const result = await readWithin(read, deadline, signal);
     const left = remaining(deadline, signal);
@@ -231,9 +231,16 @@ export function hitTest(x, y, findVisiblePoint = false) {
   }
   // A badge can cover the centre without covering the whole control.
   // Never move to another point after hover or bypass a nested control.
-  if (findVisiblePoint && !target.contains(hit) && !hit?.closest(independent + ',iframe,[aria-modal=true],dialog')
+  if (findVisiblePoint && hit && !target.contains(hit) && !hit.closest(independent + ',iframe,[aria-modal=true],dialog,[role=dialog],[role=alertdialog]')
       && !document.querySelector('dialog[open],[aria-modal=true]')) {
     const rect = target.getBoundingClientRect();
+    // Do not click around a loading mask. Recheck the original point.
+    const busy = hit.closest('[aria-busy=true],[role=progressbar],progress');
+    if (busy && !busy.contains(target) && !busy.querySelector(independent + ',iframe,[tabindex]') &&
+        !busy.matches('[tabindex]') && hit.getRootNode() === document) {
+      return { role, waiting:true, bounds:[rect.left, rect.top, rect.width, rect.height] };
+    }
+    if (busy) return { role };
     const left = Math.max(rect.left, 0), top = Math.max(rect.top, 0);
     const w = Math.min(innerWidth, rect.right) - left, h = Math.min(innerHeight, rect.bottom) - top;
     if (w >= 6 && h >= 6) {

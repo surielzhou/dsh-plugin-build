@@ -11,7 +11,7 @@
 | 插件 | 目录 | 阶段 | 一句话功能 | 当前重点 | 最近更新 |
 |---|---|---|---|---|---|
 | **dsh-ojingjing** | [`dsh-ojingjing/`](dsh-ojingjing/) | `Testing` | 深海脉冲三栏皮肤与鲸鱼女仆回合反馈 | 0.4.0 三种外观与快捷栏通过 Mac 实机复测，24/24，独立复核通过。待 Windows 缩放与性能验证 | 2027-01-02 |
-| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 草稿，L1 与隔离盲评各 18/18，待 form-v10 同版盲测和独立评审 | 2027-01-02 |
+| **dsh-chrome** | [`dsh-chrome/`](dsh-chrome/) | `Usable` | 在 DSH 中操作日常 Chrome 的登录态与标签页 | [#98](https://github.com/surielzhou/dsh-plugin-build/pull/98) 草稿，六项操作能力隔离对照 18/18，待 form-v11 同版盲测和独立评审 | 2027-01-02 |
 | **dsh-team** | [`dsh-team/`](dsh-team/) | `Research` | 多人各带 DSH 共同开发，跟踪任务、交接与验收 | 已[对照三款 DSH 竞品源码](dsh-team/docs/research/14-architecture-comparison.md)。建议先验证接收人能否独立复测、识别过期报告，架构未定 | 2027-01-02 |
 | **dsh-rsi** | [`dsh-rsi/`](dsh-rsi/) | `Research` | 研究 DSH 插件如何从使用记录中提出、验证和评审改进 | [20 篇论文与 20 个讨论串](dsh-rsi/docs/research/11-rsi-evidence-guide.md) · [30 个高星仓库](dsh-rsi/docs/research/12-github-snapshot.md) · 07–10 待定，尚无实现 | 2027-01-02 |
 

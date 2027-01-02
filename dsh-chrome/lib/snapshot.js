@@ -70,7 +70,7 @@ function markers(role, attributes) {
 
 // Walk iteratively so deeply nested or cyclic documents cannot overflow the
 // call stack. A partial read can include disconnected neighbors.
-function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
+function orderedNodes(nodes, { within, partial, prioritize, groupId, large, anchor }) {
   const byId = new Map(nodes.map(n => [n.nodeId, n]));
   const target = within == null ? [] : nodes.filter(n => n.backendDOMNodeId === within);
   if (within != null && (target.length !== 1 || target[0].ignored)) {
@@ -98,7 +98,14 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
         else if (SHELL.has(role) && item.rank > PRIORITY.popup) item.rank = PRIORITY.shell;
         else if (role === 'link' && item.rank === PRIORITY.regular) item.rank = PRIORITY.link;
         if (partial && !item.parent) item.parent = byId.get(node.parentId);
-        item.feedback = ['StaticText','statictext'].includes(role) && ['status','alert'].includes(item.parent?.role?.value);
+        item.feedback = ['StaticText','statictext'].includes(role) &&
+          (item.inFeedback || ['status','alert'].includes(item.parent?.role?.value));
+        if (role === 'row') item.tableRow = {};
+        if (role === 'rowheader' && item.tableRow && node.name?.value &&
+          !node.properties?.some(p => ['protected','editable','password'].includes(p.name))) {
+          const header = truncate(clean(node.name.value), 48);
+          item.tableRow.header = item.tableRow.header === undefined ? header : null;
+        }
         ordered.push(item);
       }
       // An unnamed section may surface as a generic AX container. Only
@@ -118,12 +125,28 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
       // original groupId for scoped queries and checkbox recommendations.
       const context = !node.ignored && (GROUP_ROLES.has(role) || SHELL.has(role) || POPUPS.has(role)) ? item : item.context;
       for (let i = ids.length - 1; i >= 0; i--) {
-        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor, groupRole, context, panel });
+        stack.push({ node: byId.get(ids[i]), depth: depth + 1, parent: node, rank: item.rank, groupId: ancestor, groupRole, context, panel,
+          inFeedback: item.inFeedback || (!node.ignored && ['status','alert'].includes(role)),
+          tableRow: role === 'table' ? undefined : item.tableRow });
       }
     }
   }
   visit(root);
   if (within == null && (partial || !ordered.length)) for (const node of nodes) visit(node);
+  // Keep row headers inside the observed scope. Never use arbitrary cell
+  // values or row hints as locators or as proof of uniqueness.
+  const labels = new Map();
+  for (const item of ordered) {
+    const role = item.node.role?.value;
+    if (item.tableRow?.header && INTERACTIVE.has(role)) {
+      const key = role + ':' + clean(item.node.name?.value);
+      const other = labels.get(key);
+      if (other) {
+        item.rowHint = item.tableRow.header;
+        other.rowHint = other.tableRow.header;
+      } else labels.set(key, item);
+    }
+  }
   // Sort before the cache budget is applied. A dialog appended after a
   // long table must still be accessible on page one. Keep the DOM order
   // for equal ranks and for small ordinary documents.
@@ -141,7 +164,9 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
         item.node.properties?.some(p => p.name === 'editable');
       if (container) item.activeGroup = true;
       if (container || item === focused || (nearby && relevant)) item.active = true;
-      if (item.rank === PRIORITY.dialog) item.order = container || item === focused ? 0 : relevant ? 1 : 2;
+      if (anchor != null && item.node.backendDOMNodeId === anchor) item.order = -2;
+      else if (item.feedback || ['alert','status'].includes(role)) item.order = -1;
+      else if (item.rank === PRIORITY.dialog) item.order = container || item === focused ? 0 : relevant ? 1 : 2;
       else if (large && item.node === root && DOCUMENTS.has(role)) item.order = 3;
       else if (container || item === focused) item.order = 3;
       else if (nearby && relevant) item.order = 4;
@@ -159,7 +184,7 @@ function orderedNodes(nodes, { within, partial, prioritize, groupId, large }) {
   return ordered;
 }
 
-function project({ node, parent, depth, groupId, groupRole, rank, activeGroup, feedback }, interactiveOnly, collapsed, batch) {
+function project({ node, parent, depth, groupId, groupRole, rank, activeGroup, feedback, rowHint }, interactiveOnly, collapsed, batch) {
   const role = truncate(clean(node.role?.value), 40);
   const title = clean(node.name?.value);
   const description = DOCUMENTS.has(role) && clean(node.description?.value);
@@ -187,6 +212,11 @@ function project({ node, parent, depth, groupId, groupRole, rank, activeGroup, f
     ...(rank <= PRIORITY.popup && { popup: true }),
     ...(activeGroup && { activeGroup: true }),
     ...(feedback && { feedback: true }),
+    ...(rowHint && { rowHint }),
+    ...(groupRole === 'form' && role === 'textbox' && !password && node.backendDOMNodeId != null
+      && props.get('editable') === 'plaintext' && !props.get('multiline')
+      && !['disabled','readonly'].some(key => [true,'true'].includes(props.get(key)))
+      && { fillCandidate:true }),
     ...(batch && role === 'button' && node.backendDOMNodeId != null && [false,'false'].includes(props.get('expanded'))
       && ![true,'true'].includes(props.get('disabled')) && { disclosure: true }),
     ...(known && { checked: checked === true || checked === 'true' }),
@@ -201,7 +231,7 @@ function project({ node, parent, depth, groupId, groupRole, rank, activeGroup, f
 
 function signature(row) {
   // A baseline needs to recognize changes, not retain the original input.
-  return hash('sha256', JSON.stringify([row.role, row.name, row.value, row.states]));
+  return hash('sha256', JSON.stringify([row.role, row.name, row.value, row.states, row.rowHint]));
 }
 
 // Compare only rows actually delivered in the last result. Unknown nodes
@@ -236,7 +266,7 @@ function difference(rows, previous, anchor, fullNodes) {
     for (const step of [-1, 1]) {
       let controls = 0;
       for (let i = origin + step; rows[i] && controls < 2; i += step) {
-        if (rows[i].interactive) { keep.add(i); controls++; }
+        if (INTERACTIVE.has(rows[i].role)) { keep.add(i); controls++; }
       }
     }
   }
@@ -254,7 +284,7 @@ export function prepareAx(input, { within = null, previous, diff = false, anchor
   const nodes = Array.isArray(input) ? input : [];
   const scope = { within, interactiveOnly };
   const large = nodes.length > Math.min(maxNodes, Math.max(12, maxChars / 80));
-  const ordered = orderedNodes(nodes, { within, partial, groupId, prioritize: interactiveOnly || diff, large });
+  const ordered = orderedNodes(nodes, { within, partial, groupId, prioritize: interactiveOnly || diff, large, anchor });
   const collapseShell = interactiveOnly && within == null
     && ordered.some(({ node }) => ['main', 'form', 'dialog', 'alertdialog'].includes(node.role?.value));
   const projected = [];
@@ -287,7 +317,7 @@ export function prepareAx(input, { within = null, previous, diff = false, anchor
   return {
     mode: 'ax', rows, scope, bytes, overflow, partial, diff: !!changes, fallback: diff && !changes,
     hasAnchor: anchor != null && rows.some(row => row.backendDOMNodeId === anchor),
-    hasNeighbor: rows.some(row => row.interactive && row.backendDOMNodeId != null && row.backendDOMNodeId !== anchor),
+    hasNeighbor: rows.some(row => INTERACTIVE.has(row.role) && row.backendDOMNodeId != null && row.backendDOMNodeId !== anchor),
   };
 }
 
@@ -304,15 +334,16 @@ function axLine(row, ref, compact) {
   if (name) parts.push('"' + (compact ? truncate(name, 100) : name) + '"');
   if (value) parts.push('= "' + (compact ? truncate(value, 80) : value) + '"');
   if (states) parts.push(states);
+  if (row.rowHint) parts.push('[row ' + JSON.stringify(row.rowHint) + ']');
   return '  '.repeat(row.depth) + parts.join(' ');
 }
 
 /** maxChars limits page content. As before, truncation instructions are extra. */
-export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 1, offset = 0, cursor } = {}) {
+export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 1, offset = 0, cursor, hints = true } = {}) {
   const refs = new Map();
   const delivered = [];
   const lines = [];
-  const candidates = [], disclosures = [];
+  const candidates = [], disclosures = [], inputs = [];
   const textMode = view.mode === 'text';
   const count = textMode ? view.text.length : view.rows.length;
   let end = offset;
@@ -336,6 +367,7 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
       if (row.removed) continue;
       if (row.batchCandidate) candidates.push({ ref, row });
       if (row.disclosure) disclosures.push(ref);
+      if (row.fillCandidate) inputs.push({ref,row});
       const { role, name, nodeId, backendDOMNodeId, groupId } = row;
       refs.set(ref, { ref, role, name, nodeId, backendDOMNodeId, ...(groupId != null && { groupId }),
         ...(typeof row.checked === 'boolean' && { checked: row.checked }) });
@@ -362,19 +394,32 @@ export function renderPage(view, { maxNodes = 400, maxChars = 12000, startRef = 
       : '[snapshot truncated: cache limit. Request a narrower AX scope with within or interactiveOnly.]');
   }
   const truncated = !!truncatedBy;
-  if (!offset && !truncated && disclosures.length === 1 && !view.diff) {
-    const hint = `[If the next button is known in a linked panel, batch steps can wait for it. [{"action":"click","ref":"${disclosures[0]}"},{"action":"click","locator":{"role":"button","name":"<exact name>","openedBy":1}}]. Number from 1, use requires for prior edits. Never guess.]`;
-    if (lines.join('\n').length + 1 + hint.length <= maxChars) lines.push(hint);
-  }
-  if (!offset && !truncated && candidates.length === 2) {
-    const [a, b] = candidates;
-    if (a.row.groupId != null && a.row.groupId === b.row.groupId && a.row.backendDOMNodeId !== b.row.backendDOMNodeId) {
-      const hint = `[Same AX group: ${a.ref}, ${b.ref}. If both goals are known for native checkboxes in one form or labeled section, use one chrome_act batch with targets (ref, desired checked) and observe:diff.]`;
-      if (lines.join('\n').length + 1 + hint.length <= maxChars) lines.push(hint);
+  const shown = [];
+  function suggest(kind, hint) {
+    if (lines.join('\n').length + 1 + hint.length <= maxChars) {
+      lines.push(hint);
+      shown.push(kind);
     }
   }
+  if (hints && !offset && !truncated && disclosures.length === 1) {
+    suggest('openedBy', `[If the next button is known, batch steps [{"action":"click","ref":"${disclosures[0]}"},{"action":"click","locator":{"role":"button","name":"<exact>","openedBy":1}}]. Renumber from 1. Never guess.]`);
+  }
+  if (hints && !offset && !truncated && candidates.length === 2) {
+    const [a, b] = candidates;
+    if (a.row.groupId != null && a.row.groupId === b.row.groupId && a.row.backendDOMNodeId !== b.row.backendDOMNodeId) {
+      const hint = `[Same AX group: ${a.ref}, ${b.ref}. If both native checkbox goals are known, use batch targets and observe:diff.]`;
+      suggest('targets', hint);
+    }
+  }
+  // fill works in either benchmark arm. A shared AX form is a hint only,
+  // prepareFields still proves actual DOM ownership before the first write.
+  if (!offset && !truncated && inputs.length>=2 && inputs.length<=10 && inputs[0].row.groupId != null &&
+      inputs.every(item=>item.row.groupId===inputs[0].row.groupId) &&
+      new Set(inputs.map(item=>item.row.backendDOMNodeId)).size===inputs.length) {
+    suggest('fill', `[Form fields ${inputs.map(item=>item.ref).join(', ')}. Use fill for known values in ordinary text inputs.]`);
+  }
   return {
-    text: lines.join('\n'), refs, truncated, truncatedBy, elementCount: refs.size, cursor: nextCursor, nextOffset,
+    text: lines.join('\n'), refs, truncated, truncatedBy, elementCount: refs.size, cursor: nextCursor, nextOffset, hints:shown,
     diff: !!view.diff,
     previous: textMode ? null : {
       scope: view.scope, rows: delivered, complete: !offset && !truncated && !view.partial && !view.diff,

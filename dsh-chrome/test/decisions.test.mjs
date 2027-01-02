@@ -139,6 +139,8 @@ const start = step => ({ type: 'step/start', seq: step - 1, time: step * 100 - 2
   const s = summarizeDecisions(events);
   assert.deepEqual(s.gaps,[]);
   assert.deepEqual(s.signals,{ chooseSucceeded:1,chooseFailed:1,chooseUnknown:0,
+    panelHints:0,pairHints:0,fillHints:0,hintedPlans:0,scopedAttempts:0,scopedCompleted:0,relationProbes:0,relationMs:0,
+    successfulReads:0,consecutiveReads:0,stateReceipts:0,noStateReceipts:0,rangeReceipts:0,readyWaits:0,readyWaitMs:0,
     autoObserved:0, textVerified:0, replaceAttempted:0, replaceVerified:0, rejectedEnterPlans:0, dynamicAttempted:0, dynamicCompleted:0, visualDispatched:0,
     selectSucceeded:1,selectFailed:0,selectUnknown:1,obscured:1,editorVerified:1,navigated:1,
     evalCalls:0,evalWithSummary:0,evalSummaryRate:null });
@@ -333,6 +335,12 @@ for (const actionClass of ['act.back','act.forward','act.click','act.batch']) {
   }));
   const report = rows => compare({results:rows}).comparisons[0];
   const {groups:{A,B},comparable,twoRoundGate} = report(results);
+  assert.equal(A.outcomes.falseCompletionRate,null);
+  const claims = results.map(r=>({...r,claim:{status:'pass',claimsCompletion:true},
+    pagePassed:r.repeat!==1,verdict:{scenario:r.scenario,ok:r.repeat!==1}}));
+  assert.equal(report(claims).groups.A.outcomes.falseCompletionRate,1/3);
+  delete claims[0].verdict;
+  assert.equal(report(claims).groups.A.outcomes.falseCompletionRate,null);
   assert.ok(comparable && A.clean && B.clean);
   assert.equal(twoRoundGate,null);
   assert.equal(B.whole.chromeDecisions,15);
@@ -423,5 +431,25 @@ for (const actionClass of ['act.back','act.forward','act.click','act.batch']) {
   assert.deepEqual([s.signals.replaceAttempted,s.signals.replaceVerified,s.signals.textVerified],[1,1,1]);
   assert.deepEqual([s.signals.chooseUnknown,s.signals.chooseSucceeded],[1,0]);
   assert.doesNotMatch(JSON.stringify(s),/private/);
+}
+{
+  const text = '[e1] button "Open"\n[If the next button is known, [{"action":"click","ref":"e1"},{"action":"click","locator":{"role":"button","openedBy":1}}]]';
+  const meta = {mode:'ax',tabId:1,url:'https://test/',hints:['openedBy'],characters:text.length,reads:{full:1,partial:0,text:0}};
+  const a = call(2,'a',{},'chrome_snapshot'), b = call(5,'b',{},'chrome_snapshot');
+  const c = call(8,'c',{action:'batch',observe:'none',steps:[{action:'click',ref:'e1'},
+    {action:'click',locator:{role:'button',name:'Next',openedBy:1}}]});
+  const done = {status:'completed',dispatched:true};
+  const receipt = {tabId:1,url:meta.url,readyWaitMs:120,batch:{items:[done,done]},
+    verification:{goals:[],state:'unknown',outcome:'unknown'}};
+  const events = [message(1,a),a,result(3,'a',{text,meta}),message(4,b),b,result(6,'b',{text,meta}),
+    message(7,c),c,result(9,'c',{meta:receipt})];
+  const {signals,gaps}=summarizeDecisions(events);
+  assert.deepEqual(gaps,[]);
+  assert.deepEqual([signals.panelHints,signals.consecutiveReads,signals.hintedPlans,signals.scopedCompleted,
+    signals.noStateReceipts,signals.readyWaitMs],[2,1,1,1,1,120]);
+  receipt.tabId=2;
+  assert.equal(summarizeDecisions(events).signals.hintedPlans,0);
+  receipt.verification={goals:[{step:1,scope:'value'}],state:'verified',outcome:'unknown'};
+  assert.ok(summarizeDecisions(events).gaps.includes('invalid_verification_scope'));
 }
 console.log('DECISIONS_OK');

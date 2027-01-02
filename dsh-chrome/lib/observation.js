@@ -100,19 +100,24 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   const cdp = async (method, params, local = false) => {
     checked();
     // A speculative AX read should not consume the navigation timeout.
-    const timeoutMs = diff ? Math.min(settings.actionTimeoutMs, local ? 1500 : 5000) : settings.actionTimeoutMs;
+    const hint = method === 'DOM.describeNode';
+    const timeoutMs = hint ? Math.min(350,settings.actionTimeoutMs) :
+      diff ? Math.min(settings.actionTimeoutMs, local ? 1500 : 5000) : settings.actionTimeoutMs;
     const start = performance.now();
     try {
       const response = await binding.send('cdp', { tabId, method, params }, { timeoutMs, signal });
       return response?.result;
     } catch (error) {
       checked();
+      if (hint && ['TIMEOUT','CDP_COMMAND_FAILED'].includes(error?.code)) return null;
       if (error?.code !== 'TIMEOUT' || !diff) throw error;
       if (!local) throw new ChromeBridgeError('TIMEOUT', `Post-action ${method} timed out. Check the page with chrome_snapshot.`);
       reads.partialTimeout = method;
       return null; // Revalidate the document and grant before the single full read below.
     } finally {
-      timing[local ? 'partialMs' : method==='Runtime.evaluate' ? 'textMs' : 'fullMs'] += Math.round(performance.now()-start);
+      const elapsed = Math.round(performance.now()-start);
+      if (hint) timing.hintMs = elapsed;
+      else timing[local ? 'partialMs' : method==='Runtime.evaluate' ? 'textMs' : 'fullMs'] += elapsed;
     }
   };
   const first = await verify();
@@ -170,7 +175,8 @@ export async function observePage({ state, entry, binding, args, verify, retire,
       verified = await verify(frame);
       guardDocument();
       if (nodes?.length) {
-        const local = prepareAx(nodes, { ...projection, partial: true, groupId: prior.groupId });
+        const local = prepareAx(nodes, { ...projection, partial: true, groupId: prior.groupId,
+          batch: !!canBatch?.(verified.tab.url) });
         if (local.hasAnchor && local.hasNeighbor) view = local;
       }
     }
@@ -195,6 +201,25 @@ export async function observePage({ state, entry, binding, args, verify, retire,
     }
     view = prepareText(result.result.value);
   }
+  // A collapsed button alone says nothing about panel ownership. Check
+  // just its declared relation, never read the contents of a hidden panel.
+  // pinPanel rechecks the actual owner, target and uniqueness at execution.
+  if (!continuation && view.mode === 'ax' && canBatch?.(verified.tab.url)) {
+    const triggers = view.rows.filter(row => row.disclosure);
+    if (triggers.length === 1 && view.rows.length <= settings.snapshotMaxNodes && !view.overflow) {
+      const row = triggers[0];
+      const {node} = await cdp('DOM.describeNode', {backendNodeId:row.backendDOMNodeId, depth:0}) ?? {};
+      verified = await verify(frame);
+      guardDocument();
+      const attributes = new Map();
+      for (let i=0; i<node?.attributes?.length; i+=2) attributes.set(node.attributes[i],node.attributes[i+1]);
+      const controls = attributes.get('aria-controls'), owns = attributes.get('aria-owns');
+      const id = controls || owns;
+      row.disclosure = node?.backendNodeId === row.backendDOMNodeId && !!id && !/\s/.test(id)
+        && (!controls || !owns || controls === owns) && attributes.get('aria-expanded') !== 'true'
+        && !attributes.has('disabled') && attributes.get('aria-disabled') !== 'true';
+    }
+  }
   // No awaits after the final document check. Session-wide refs are
   // allocated only for delivered lines, including on a continuation.
   checked();
@@ -203,6 +228,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   const page = renderPage(view, {
     maxNodes: settings.snapshotMaxNodes, maxChars, startRef: state.nextRef,
     offset: continuation?.offset ?? 0, cursor: token,
+    hints: !continuation && !!canBatch?.(verified.tab.url),
   });
   if (settle === 'busy' && view.mode === 'ax') {
     page.text = '[DOM was still updating or quiet could not be confirmed. Check state before another write.]\n' + page.text;
@@ -226,6 +252,7 @@ export async function observePage({ state, entry, binding, args, verify, retire,
   return {
     ok: true, snapshotId, tabId, url: tab.url, title: tab.title, mode: view.mode,
     text: page.text, truncated: page.truncated, truncatedBy: page.truncatedBy ?? null,
+    ...(page.hints.length && {hints:page.hints}),
     elementCount: page.elementCount, cursor: page.cursor ?? null, reads, timing,
     ...(['quiet','widen','busy'].includes(settle) && {settleState:settle}),
     continued: Boolean(continuation), diff: Boolean(page.diff),

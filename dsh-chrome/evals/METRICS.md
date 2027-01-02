@@ -94,7 +94,13 @@
 - `approval_wait_ms`、`site_auth_tool_ms`（上界）、`e2e_ms`、`assistant_steps = count(assistant/message)`、`chrome_tool_calls`、`totalTokens`。
 - `ui_subagent_count`：为操作 DSH UI 拉起的子 Agent 数（trace 中可识别为调用 `cua` / `cua_run_code` 的子 session）；并单列其 `wait_agent` 时间/总 token。
 
-## 表单专项（form-v10）
+## 表单专项（form-v11）
+
+- `signals.panelHints / pairHints / fillHints` 只计观察元数据与模型可见文字对应的提示。`relationProbes / relationMs` 单列额外关系读取。`hintedPlans` 统计上一次观察在这轮模型回复前已送达，且同一标签与 URL 的计划使用该提示引用的次数。提示和采用同时出现不代表因果。
+- `scopedAttempts / scopedCompleted` 分开统计带 `openedBy` 的请求步骤和成功批次中有执行回执的步骤。完整业务片段还要核对 `contribution` 和同对省轮。可见性正反例的准确率仅在有独立判定的固定脚本计算。
+- `signals.consecutiveReadRate` 的分母是成功的显式 AX 首读和重读次数，不含续页。分子要求前一个 Chrome 调用也交付同标签同 URL 的 AX，且其结果早于本轮模型回复。包含必要的范围补读，不能一概计为浪费。零分母记为 null。
+- `stateReceipts / noStateReceipts / rangeReceipts` 分别计有目标、无目标、含局部修改证据的成功调用。`readyWaits / readyWaitMs` 按成功调用汇总首次输入前的遮罩等待，失败成本仍保留在全量工具与 E2E 中。
+- `outcomes.completionClaims` 只统计独立评审标为 complete 的声明。`unsupportedCompletions` 缺模型可见的充分证据。`contradictedCompletions` 与页面判定或预设应停条件矛盾。两者可重叠。`falseCompletionRate` 为矛盾数除以完成声明数，无完成声明或尚有页面结果未知时为 null。待审样本另列且不能通过正式门槛。
 
 与 [form-v9](experiments/form-v9/README.md) 使用相同场景与配对门槛。更新驱动指纹，历史成绩按原提交回放。
 

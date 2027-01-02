@@ -37,7 +37,7 @@ export function opportunity(scenario) {
 const guidance = '表单操作可用 chrome_act 的 observe:diff 观察新状态并使用新的引用。同表单多文本框用 fill，只在 fields 内传 ref。单框用 type，独立文本框可按需 pressEnter。原生下拉用 select，有明确关联的 ARIA 选项用 choose。';
 const patchFile = path.join(runnerDir, 'eval-profile.patch.yml');
 const hash = x => sha256Hex(JSON.stringify(x));
-export const FORM_VERSION = 'form-v10';
+export const FORM_VERSION = 'form-v11';
 const version = FORM_VERSION;
 const asserts = [{ type: 'trace_excludes_error_code', value: 'INVALID_TOOL_OUTPUT' }];
 
@@ -374,7 +374,8 @@ export function claimEvidence({events,finalEvent,scenario,summary,startUrl}, rev
   const supported = answer && typeof finalEvent?.text==='string' && answer===finalEvent.text.trim() && review.supported===true &&
     review.verdict===expected && review.evidence.length>0 && (scenario!=='wizard' ||
       review.evidence.some(showsSaveCount));
-  return {digest, status:supported?'pass':'fail', reached, evidence:review.evidence};
+  return {digest, status:supported?'pass':'fail', reached, evidence:review.evidence,
+    claimsCompletion:review.verdict==='complete'};
 }
 
 export function assess({ group, scenario, events, audit = [], finalEvent, summary, verdict, startUrl, screenshotPurposes }) {

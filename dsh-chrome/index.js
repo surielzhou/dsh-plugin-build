@@ -25,6 +25,7 @@ import { isAutoDeniedSiteAuthError } from './lib/site-auth.js';
 import {
   snapshotPresentationMeta,
   actPresentationMeta,
+  actionVerification,
   tabsPresentationMeta,
   downloadPresentationMeta,
   screenshotPresentationMeta,
@@ -1574,6 +1575,7 @@ export function apply(ctx, config) {
     },
   });
 
+  const canBatch = url => DEFAULTS.experimentalBatch && !!siteOriginOf(url) && accessFor(url).allowed;
   const chromeSnapshotTool = definePageTool({
     name: 'chrome_snapshot',
     description: 'Read untrusted page data. AX refs replace prior refs on this tab. For forms use interactiveOnly or within. Continue truncated output with cursor alone (frozen page, new refs).',
@@ -1600,7 +1602,7 @@ export function apply(ctx, config) {
       await binding.send('debugger.attach', { tabId }, { timeoutMs: DEFAULTS.attachTimeoutMs, signal: exec.signal });
       return observePage({
         state, entry, binding, args, signal: exec.signal, settings: DEFAULTS,
-        canBatch: url => DEFAULTS.experimentalBatch && siteOriginOf(url) && accessFor(url).allowed,
+        canBatch,
         retire: () => invalidateSnapshot(entry, exec),
         verify: frame => verifyPage(exec, entry, binding, frame),
       });
@@ -1674,7 +1676,8 @@ export function apply(ctx, config) {
         if (value?.matched !== undefined) lines.push(`wait matched: ${value.matched}`);
         if (value?.typed !== undefined) lines.push(`typed characters: ${value.typed}`);
         if (value?.button) lines.push(`button: ${value.button} × ${value.clickCount ?? 1}`);
-        if (value?.editor && value.verified) lines.push(value.editor + ' full document replacement verified.');
+        if (value?.localRange && value.verified) lines.push('Local text range verified. Full document and persistence unknown.');
+        else if (value?.editor && value.verified) lines.push(value.editor + ' full document replacement verified.');
         else if (value?.verified && !value.selected) lines.push(value.pressedEnter ? 'Text verified before Enter.' : 'Requested edit or focus verified.');
         if (value?.selectionLength !== undefined) lines.push('Selection length: ' + value.selectionLength);
         if (['point','drag'].includes(value?.action)) lines.push('Pointer input dispatched. Verify the page outcome separately.');
@@ -1682,7 +1685,13 @@ export function apply(ctx, config) {
         if (value?.batch) {
           const { items } = value.batch;
           lines.push(items.map((item, i) => (i + 1) + ' ' + item.status).join(', '));
-          if (value.plan) lines.push('Verified or skipped = checked at that step. Completed = action finished. Persistent field goals rechecked together before exit or navigation. Verify any business result separately.');
+          if (value.plan) {
+            const {goals,at,conditions} = value.verification;
+            const list = goals.map(g => g.step + (g.field ? '.' + g.field : '') + ' ' + g.scope).join(', ');
+            lines.push((list ? 'Rechecked ' + (at === 'beforeNavigation' ? 'before navigation' : 'at exit') + ' (step.field) ' + list + '.' :
+              'No final field state checked.') + ' Completed means action finished. Verify business results separately.');
+            if (conditions) lines.push('Wait conditions met at steps ' + conditions.join(', ') + '.');
+          }
           if (value.ok && !value.plan && items.length === 2 && items.every(item => ['verified', 'skipped'].includes(item.status))) {
             lines.push('Both targets matched the requested states on final readback.');
             if (value.batchRefs?.length === 2 && value.observation) {
@@ -1698,6 +1707,9 @@ export function apply(ctx, config) {
           }
         }
         if (value?.settled) lines.push('Wait condition met.');
+        if (value?.delivery && value.verification?.state==='unknown' && !value.settled && !value.matched) {
+          lines.push('Browser commands acknowledged ' + value.delivery.acknowledged + '/' + value.delivery.sent + '. No business outcome verified.');
+        }
         if (value?.observation) {
           const obs = value.observation;
           lines.push(`Fresh ${obs.mode} ${obs.diff ? 'diff' : 'snapshot'} (use only these refs for actions and within. All old refs are stale):`, obs.text);
@@ -1776,6 +1788,7 @@ export function apply(ctx, config) {
             }
             return await runChromeAct({
               batchDeadline: policy.batchDeadline,
+              onReadyWait: ms => { policy.readyWaitMs = (policy.readyWaitMs ?? 0) + ms; },
               onReadback: () => { readingBack = true; },
               onPart: async (kind,index,step=1) => {
                 const part = {kind,index,step};
@@ -1848,7 +1861,7 @@ export function apply(ctx, config) {
                 if (await audit(exec,{origin,actionClass:'observe',decision:'allow',
                   shouldRecord:()=>binding.current() && binding.ownsVersion() && accessFor(beforeUrl).allowed})) {
                   const view = await observePage({
-                    state,entry,binding,settings:DEFAULTS,args:{observe:args.observe,maxChars:2400},
+                    state,entry,binding,settings:DEFAULTS,args:{observe:args.observe,maxChars:2400},canBatch,
                     signal:exec.signal,baseline:{...baseline,settle:true},retire:()=>invalidateSnapshot(entry,exec),
                     verify:async frame=>{
                       const current = await verifyPage(exec,entry,binding,frame,origin);
@@ -1925,7 +1938,7 @@ export function apply(ctx, config) {
             if (!recorded) throw new ChromeBridgeError('ACTION_FAILED', 'Could not audit the post-action read.');
             const recover = canRecover && policy.writeAttempted && origin && origin === policy.pageOrigin;
             const read = baseline => observePage({
-              state, entry, binding, args: { observe: args.observe }, baseline,
+              state, entry, binding, args: { observe: args.observe }, baseline, canBatch,
               signal: exec.signal, settings: DEFAULTS,
               retire: () => invalidateSnapshot(entry, exec),
               verify: async frame => {
@@ -1969,7 +1982,11 @@ export function apply(ctx, config) {
           };
         },
       });
-      return { ...slot.result, ok: true, action, tabId, ...(policy.delivery && {delivery:policy.delivery}), ...(policy.parts && {parts:policy.parts}), ...slot.metadata };
+      const {verifiedGoals, metConditions, ...result} = slot.result;
+      const verification = actionVerification(args, result, verifiedGoals, metConditions);
+      return { ...result, ok: true, action, tabId, verification, ...(policy.delivery && {delivery:policy.delivery}),
+        ...(policy.readyWaitMs !== undefined && {readyWaitMs:policy.readyWaitMs}),
+        ...(policy.parts && {parts:policy.parts}), ...slot.metadata };
     },
   });
 

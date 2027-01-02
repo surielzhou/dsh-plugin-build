@@ -12,7 +12,7 @@
 - `RUNNER.md`：headless 运行器、专用 eval profile、session trace 与 audit 的采集/join 契约
 - `FRICTION.md`：四类 E2E 摩擦归因、UI 子 Agent=0 与 E2E p50 次目标
 - [人工验收](MANUAL-ACCEPTANCE.md) 单独验证站点授权和高风险审批，本分支尚未实测。
-- [表单专项](FORM-BENCHMARK.md)独立验证真实 Agent 表单操作，按决策轮数和任务结果判定。[首批实测](experiments/form-v1/README.md)未通过。[form-v2 实测](experiments/form-v2/README.md)向导通过，双勾选仍有额外复核。[form-v3 实测](experiments/form-v3/README.md)两次采用均无额外复核，另一次回到单步。[form-v9 复算](experiments/form-v9/README.md)自动核查 70/72。候选使用 form-v10，12 场景快检 72 次、正式 240 次，模型声明独立复核。历史数据按采集提交回放。
+- [表单专项](FORM-BENCHMARK.md)独立验证真实 Agent 表单操作，按决策轮数和任务结果判定。[首批实测](experiments/form-v1/README.md)未通过。[form-v2 实测](experiments/form-v2/README.md)向导通过，双勾选仍有额外复核。[form-v3 实测](experiments/form-v3/README.md)两次采用均无额外复核，另一次回到单步。[form-v9 复算](experiments/form-v9/README.md)自动核查 70/72。候选使用 form-v11，12 场景快检 72 次、正式 240 次，模型声明独立复核。历史数据按采集提交回放。
 - [跨组件对照](INTERACTION-BENCHMARK.md)独立跑普通字段、真实框架、未适配编辑区、延迟目标和绘图区，分开报告正确写入、安全停止、误写和耗时。
 - [本轮复测清单](REVIEW-WAVE-5.md) 覆盖 #95 及历史回归。另见[表单对照](FORM-E2E.md)和[跨模块评审](REVIEW-LIFECYCLE.md)。
 - `runner/`：`run.mjs`（caseset / 单 case）、`report.mjs`（从 run summary 生成摘要）、`trace.mjs`（trace 解析/断言）、`replay.mjs`（离线重放已归档的 Agent 会话）、`eval-profile.patch.yml`（本地 eval overlay）
@@ -41,7 +41,7 @@ node test/form-e2e.mjs --visual-ops
 node test/form-e2e.mjs --dynamic
 ```
 
-另用 `node evals/runner/blind-benchmark.mjs` 对比 #108–113 的六个本地样例。[对照脚本](runner/blind-benchmark.mjs)为 `31fd55a` 和本轮候选加载相同夹具，三对交替运行，每组 18 个结果。该历史版本对照独立于同提交的 form-v10 C/D，不能用来推断模型调用或审批成本。
+另用 `node evals/runner/blind-benchmark.mjs` 对比 #108–113 的六个本地样例。[对照脚本](runner/blind-benchmark.mjs)为 `31fd55a` 和本轮候选加载相同夹具，三对交替运行，每组 18 个结果。该历史版本对照独立于同提交的 form-v11 C/D，不能用来推断模型调用或审批成本。
 
 以下由 dsh 按 [RUNNER.md](RUNNER.md) 核对真实 bundle、独立评测 profile 的加载路径和扩展开关。按单桥约束临时停用桌面桥，完成后恢复。小红书 smoke 须通过且 `chromeToolCalls > 0`。若插件被跳过或未加载，停止并记录环境问题。全量 smoke 通过后再采集正式批次。
 

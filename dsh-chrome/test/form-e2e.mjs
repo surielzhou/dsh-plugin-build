@@ -26,6 +26,7 @@ const extras = {
   '--text-ops': ['text-ops', 'verifyTextOps'],
   '--visual-ops': ['visual-ops', 'verifyVisualOps'],
   '--interaction-sample': ['interaction-sample', 'verifyInteractionSample'],
+  '--capabilities': ['capability-sample', 'verifyCapabilities'],
   '--dynamic': ['dynamic', 'verifyDynamic'],
 };
 const mode = process.argv.filter(arg => Object.hasOwn(extras, arg));

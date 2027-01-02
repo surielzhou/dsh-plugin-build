@@ -3,7 +3,7 @@ import { ChromeBridgeError } from './errors.js';
 // Runs on the resolved ref. Keep the model, its original contents and all
 // identity checks inside one CDP object group. Neither viewport text nor a
 // proxy textarea's value is evidence of the document's contents.
-function bindEditor() {
+function bindEditor(localEdit) {
   const available = node => node?.isConnected && node.ownerDocument === document
     && !node.closest(':disabled,[readonly],[aria-disabled=true],[aria-readonly=true],[inert],[hidden],[aria-hidden=true]');
   const visible = node => {
@@ -83,7 +83,9 @@ function bindEditor() {
   if (bound === null) {
     const plain = this.isContentEditable && !this.parentElement?.isContentEditable && !this.editContext
       && (!this.childElementCount || (this.childNodes.length === 1 && this.firstChild.localName === 'br'));
-    return (this.localName === 'textarea' || plain) && visible(this) ? null : false;
+    // Local editing has its own structural probe in editField. A rich
+    // subtree never acquires whole-document authority through this path.
+    return (this.localName === 'textarea' || plain || (localEdit && this.isContentEditable)) && visible(this) ? null : false;
   }
   if (!bound) return false;
   const previous = bound.read();
@@ -123,9 +125,10 @@ function bindEditor() {
   };
 }
 
-export async function probeEditor({ refCall, objectId, objectGroup }) {
+export async function probeEditor({ refCall, objectId, objectGroup, action }) {
   const reply = await refCall('Runtime.callFunctionOn', {
-    objectId, objectGroup, functionDeclaration: String(bindEditor), arguments: [], returnByValue: false,
+    objectId, objectGroup, functionDeclaration: String(bindEditor),
+    arguments: [{value:['replaceText','selectText','paste'].includes(action)}], returnByValue: false,
   });
   if (!reply?.exceptionDetails) {
     if (reply?.result?.value === null) return null;

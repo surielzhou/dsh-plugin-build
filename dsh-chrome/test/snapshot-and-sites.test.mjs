@@ -116,6 +116,28 @@ assert.doesNotMatch(JSON.stringify(panel), /private/);
 }
 
 // #79. The shell itself is selectable, but its 450 links must not bury the form.
+{
+  const buttons = Array.from({length:40},(_,i)=>field(i+2,'button','Edit'));
+  const page = [field(1,'main','Orders',{},[...buttons.map(b=>b.nodeId),42]),...buttons,
+    field(42,'status','',{},[43]),field(43,'generic','',{},[44]),field(44,'StaticText','Saved 123')];
+  const compact = compressAxTree(page,{maxNodes:10,maxChars:500});
+  assert.match(compact.text,/Saved 123/);
+  assert.ok(compact.truncated);
+  const table = [field(1,'table','',{},[2,5]),...['North','South'].flatMap((name,i)=>{
+    const n = 2+i*3;
+    return [field(n,'row','',{},[n+1,n+2]),field(n+1,'rowheader',name),field(n+2,'button','Edit')];
+  })];
+  const rows = compressAxTree(table,{interactiveOnly:true});
+  assert.match(rows.text,/Edit" \[row "North"\]/);
+  assert.match(rows.text,/Edit" \[row "South"\]/);
+  assert.doesNotMatch(compressAxTree(table,{within:2}).text,/South|\[row /);
+  const form = [field(1,'form','Name',{},[2,3]),field(2,'textbox','First',{editable:'plaintext'}),
+    field(3,'textbox','Last',{editable:'plaintext'})];
+  assert.deepEqual(compressAxTree(form).hints,['fill']);
+  form[2].properties.push({name:'readonly',value:{value:true}});
+  assert.deepEqual(compressAxTree(form).hints,[]);
+}
+
 const links = Array.from({ length: 450 }, (_, i) => field(100 + i, 'link', 'Navigation ' + i));
 const tree = [
   field(20, 'RootWebArea', 'Portal', {}, [21, 1]), field(21, 'navigation', 'Workspace', {}, links.map(n => n.nodeId)),

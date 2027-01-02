@@ -10,7 +10,7 @@ export function editOptions({ action, text = '', oldText, newText, clear, prefix
 
 // Runs on the pinned node. The old document, selection and expected result
 // stay in one short-lived CDP object group and never cross the bridge.
-export function editField(mode, { action, text, oldText, clear, prefix = '', suffix = '', selectionType = 'select', expectedSelection, password }, prior, ...requirements) {
+export function editField(mode, { action, text, oldText, clear, prefix = '', suffix = '', selectionType = 'select', expectedSelection, password, inlineRange }, prior, ...requirements) {
   if (!(this instanceof Element)) return false;
   const { localName, type } = this;
   const input = localName === 'input';
@@ -23,10 +23,20 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   if (typeof text !== 'string' || (date && !clear) || (replace && (typeof oldText !== 'string' || !oldText))
     || ((select || paste || replace) && (native || !text))
     || (input && !native && !['text', 'search', 'tel', 'url'].includes(type) && !(password && type === 'password'))) return false;
-  // Never replace a rich document or infer its contents from visible lines.
+  // Only a local edit can use a styled text run. One continuous visible
+  // surface, no nested controls, virtual lines, hidden text or block layout.
+  const inline = editable && this.childElementCount > 0 && this.firstChild?.localName !== 'br';
+  const spans = inline ? [...this.querySelectorAll('*')] : [];
+  const local = () => (replace || select || paste) && !/[\r\n]/.test(text) &&
+    spans.length > 0 && spans.length <= 256 && this.innerText === this.textContent &&
+    this.querySelectorAll('*').length === spans.length && spans.every(node =>
+      this.contains(node) && ['span','b','i','em','strong','u','s','code','mark'].includes(node.localName) &&
+      !node.matches('[contenteditable],[role],[tabindex],[aria-hidden],[inert],[hidden]') &&
+      !node.shadowRoot && node.isContentEditable && getComputedStyle(node).display === 'inline' &&
+      node.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
   const plain = () => this.isContentEditable && ['true', 'plaintext-only'].includes(this.contentEditable)
     && !this.parentElement?.isContentEditable && !this.shadowRoot && !this.editContext
-    && (!this.childElementCount || (this.childNodes.length === 1 && this.firstChild.localName === 'br'));
+    && (inline ? local() : !this.childElementCount || (this.childNodes.length === 1 && this.firstChild.localName === 'br'));
   // A focus or paste handler can recycle a mounted field for a different row.
   const form = this.form || this.closest('form,[role=form]');
   const name = () => JSON.stringify([this.id, this.name, this.getAttribute('aria-label'), this.getAttribute('aria-labelledby'),
@@ -82,6 +92,23 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
     if (selectionType === 'after') start = end;
   }
   const expected = select || focus ? previous : previous.slice(0, start) + text + previous.slice(end);
+  let run;
+  if (inline) {
+    // Never span a formatting boundary. A later plan step must be able to
+    // prove the same run again on the live value, after the previous edit.
+    if (previous !== value() || start === end || !text) return false;
+    const walker = document.createTreeWalker(this, NodeFilter.SHOW_TEXT);
+    let offset = 0;
+    for (let node; (node = walker.nextNode()); offset += node.length) {
+      if (start < offset || end > offset + node.length) continue;
+      run = {node, offset, parent:node.parentNode, before:node.data};
+      break;
+    }
+    if (!run) return false;
+    run.after = select ? run.before : run.before.slice(0,start-run.offset) + text + run.before.slice(end-run.offset);
+  }
+  const sameRun = after => !run || (run.node.parentNode === run.parent && this.contains(run.node)
+    && run.node.data === (after ? run.after : run.before));
   if (native && !focus) {
     const copy = this.cloneNode(false);
     copy.value = expected;
@@ -90,11 +117,14 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   if (!editable && this.maxLength >= 0 && expected.length > this.maxLength) return false;
   if (mode === 'plan') return {
     expected, selection: select ? [start,end] : undefined,
-    ready: () => usable() && (clear || value() === previous),
-    verify: () => usable() && value() === expected && (!focus || focused()) &&
+    ready: () => usable() && sameRun(false) && (clear || value() === previous),
+    verify: () => usable() && sameRun(true) && value() === expected && (!focus || focused()) &&
       (!select || (focused() && range()[0] === start && range()[1] === end)),
   };
-  if (mode === 'probe') return true;
+  if (mode === 'probe') return inline ? 'range' : true;
+  // Do not silently switch between a text range and a field if the page
+  // changes its structure between the read-only probe and preparation.
+  if (mode === 'prepare' && inline !== !!inlineRange) return false;
   if (mode !== 'prepare') return false;
   // Scroll, focus and input handlers can invalidate a dependency inside the same CDP request.
   const allowed = () => requirements.every(p => p.verify() === true);
@@ -102,17 +132,21 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   this.scrollIntoView({ block: 'center', inline: 'center' });
   if (!usable() || !allowed()) return false;
   if (!paste) this.focus();
-  if (!focused() || value() !== previous || !allowed()) return false;
+  if (!focused() || !sameRun(false) || value() !== previous || !allowed()) return false;
   const rect = this.getBoundingClientRect();
   const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
   if (!this.contains(hit)) return false;
   const ready = () => {
-    if (!focused() || value() !== previous) return false;
+    if (!focused() || !sameRun(false) || value() !== previous) return false;
+    if (run) {
+      const selection = window.getSelection();
+      if (selection?.anchorNode !== run.node || selection.focusNode !== run.node) return false;
+    }
     const [a, b] = range();
     return a === start && b === end;
   };
   if (focus) return { verify: () => focused() && value() === previous };
-  const verify = () => usable() && value() === expected;
+  const verify = () => usable() && sameRun(true) && value() === expected;
   if (paste) {
     // A synthetic paste has no native insertion. A handler may take over
     // or veto it. Never insert again if it handled the event or changed state.
@@ -143,6 +177,7 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
   } else if (editable) {
     const selection = window.getSelection();
     const position = offset => {
+      if (run) return [run.node,offset-run.offset];
       for (const node of this.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE) continue;
         if (offset <= node.length) return [node, offset];
@@ -161,18 +196,18 @@ export function editField(mode, { action, text, oldText, clear, prefix = '', suf
 
 export async function dispatchEdit({ call, objectId, objectGroup, input, onDispatch, prior, onPrepared, requirements=[] }) {
   const fail = () => new ChromeBridgeError('ACTION_FAILED', 'Could not confirm the edit or selection. Check the current state before continuing. Do not repeat the write.');
-  const execute = mode => call('Runtime.callFunctionOn', {
+  const execute = (mode, options = input) => call('Runtime.callFunctionOn', {
     objectId, objectGroup, functionDeclaration: String(editField), returnByValue: mode === 'probe',
-    arguments: [{ value: mode }, { value: input }, prior ? {objectId:prior} : {value:null},
+    arguments: [{ value: mode }, { value: options }, prior ? {objectId:prior} : {value:null},
       ...requirements.map(objectId=>({objectId}))],
   }, undefined, mode === 'prepare' ? onDispatch : undefined);
   // Do not mark a known mismatch as dispatched. Check again in the same
   // page invocation that will actually focus or send the paste.
   const check = await execute('probe');
-  if (check?.exceptionDetails || check?.result?.value !== true) {
+  if (check?.exceptionDetails || ![true,'range'].includes(check?.result?.value)) {
     throw new ChromeBridgeError('INVALID_ACTION', 'No edit sent. Check the field, focus and unique selection before another action.');
   }
-  const response = await execute('prepare');
+  const response = await execute('prepare', check.result.value === 'range' ? {...input,inlineRange:true} : input);
   const handle = response?.result?.objectId;
   if (!handle || response.exceptionDetails) throw fail();
   async function read(fn) {
@@ -191,5 +226,5 @@ export async function dispatchEdit({ call, objectId, objectGroup, input, onDispa
     if (insert === true) await call('Input.insertText', { text: input.text }, undefined, onDispatch);
     else if (insert !== false) throw fail();
   }
-  return { handle, verify };
+  return { handle, verify, range:check.result.value === 'range' };
 }

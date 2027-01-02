@@ -2266,7 +2266,9 @@ for (const mode of ['enabled', 'disabled', 'readonly', 'mixed', 'third', 'off', 
   const full = await act({ action: 'click', ref: neighbor, observe: 'full' });
   assert.equal(full.observation.reads.full, 1);
   assert.equal(full.observation.diff, false);
-  assert.equal(trace().lastSnapshotText, full.observation.text);
+  assert.deepEqual(full.observation.hints,['targets']);
+  assert.match(full.observation.text,/Same AX group:/);
+  assert.equal(trace().lastSnapshotText, full.observation.text.split('\n').filter(line => /^\s*\[e\d+\] /.test(line)).join('\n'));
 }
 
 // Both AX and text continuations are frozen, rotate the cursor and expire

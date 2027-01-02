@@ -34,15 +34,35 @@ export async function verifyDynamic({host, cdp, evaluate, ref}) {
         if (${mode==='swapped'}) launch.setAttribute('aria-controls','outside');
       };
       if (${mode==='unlinked'}) launch.removeAttribute('aria-controls');true`);
-    const id=ref(await host.snapshot({interactiveOnly:true}),'Open','button');
+    const snap = await host.snapshot({interactiveOnly:true});
+    assert.equal(!!snap.hints?.includes('openedBy'), mode !== 'unlinked', mode);
+    const id=ref(snap,'Open','button');
     const action=plan(id,{...next,locator:{...next.locator,openedBy:1}});
     const allowed = mode==='linked' || mode==='toggle';
     if (allowed) await action;
     else await assert.rejects(action);
     assert.deepEqual(await page('log'),allowed?['open','inside']:mode==='unlinked'?[]:['open'],mode);
   }
+  // A business prerequisite changes while the requested region is mounting.
+  // The panel may appear later. Its arrival cannot revive an invalid plan.
+  await page(`document.body.innerHTML='<input aria-label="Note" id="note"><button id="launch" aria-expanded="false" aria-controls="late">Open</button><main id="late" hidden></main>';
+    window.log=[]; launch.onclick=()=>{
+      log.push('open');note.value='rolled back';
+      setTimeout(()=>{late.innerHTML='<button>Preview</button>';late.hidden=false;
+        launch.setAttribute('aria-expanded','true');late.onclick=()=>log.push('inside')},180);
+    };true`);
+  const view=await host.snapshot({interactiveOnly:true});
+  await assert.rejects(host.act({action:'batch',steps:[
+    {action:'setValue',ref:ref(view,'Note','textbox'),text:'new'},
+    {action:'click',ref:ref(view,'Open','button'),requires:[1]},
+    {action:'click',locator:{...next.locator,openedBy:2},requires:[1]},
+  ]}),{code:'STALE_REF'});
+  await new Promise(resolve=>setTimeout(resolve,220));
+  assert.deepEqual(await page('log'),['open']);
   const first = await open(button);
   const reply = await plan(first);
+  assert.equal(reply.finalVerified,true);
+  assert.deepEqual(reply.verification,{goals:[],at:'readback',state:'unknown',outcome:'unknown'});
   assert.deepEqual(reply.batch.items.map(i=>i.status),['completed','completed']);
   assert.ok(reply.observation.snapshotId);
   assert.deepEqual(await page('log'),['open','Preview']);
@@ -111,8 +131,30 @@ export async function verifyDynamic({host, cdp, evaluate, ref}) {
     block.style='position:fixed;left:110px;top:0;width:45px;height:60px;background:black';
     document.body.append(block);
     launch.onmouseenter=()=>{ block.style.left="0";block.style.width="240px" };
-    document.addEventListener("mousedown",()=>log.push("pressed"),{once:true});true`);
+    document.onmousedown=()=>log.push("pressed");true`);
   await assert.rejects(host.act({action:'click',ref:covered}),{code:'OBSCURED'});
   assert.deepEqual(await page('log'),[]);
+  for (const mode of ['transient','permanent','modal','replace','disable','rename']) {
+    const id = await open('');
+    await page(`{const cover = document.createElement("div");
+      cover.setAttribute("aria-busy","true"); cover.style="position:fixed;inset:0;background:grey";
+      document.body.append(cover);
+      if (${mode==='modal'}) cover.setAttribute("role","dialog");
+      if (${mode!=='permanent'}) setTimeout(()=>{
+        if (${mode==='replace'}) launch.replaceWith(launch.cloneNode(true));
+        if (${mode==='disable'}) launch.disabled=true;
+        if (${mode==='rename'}) launch.textContent='Other';
+        cover.remove();
+      },230);
+      document.onmousedown=()=>log.push("press");}true`);
+    const result = host.act({action:'click',ref:id,observe:'none'});
+    if (mode === 'transient') {
+      assert.ok((await result).readyWaitMs>0);
+      assert.deepEqual(await page('log'),['press','open']);
+    } else {
+      await assert.rejects(result);
+      assert.deepEqual(await page('log'),[],mode);
+    }
+  }
   console.log('DYNAMIC_OK');
 }

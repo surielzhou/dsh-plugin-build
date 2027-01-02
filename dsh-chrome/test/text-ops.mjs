@@ -38,6 +38,33 @@ export async function verifyTextOps({ host, cdp, evaluate, ref }) {
     assert.deepEqual(await state(),['alpha','untouched',[]]);
   }
   const local = {oldText:'red',newText:'新🙂',prefix:'blue '};
+  const rich = body => '<div contenteditable="true" role="textbox">' + body + '</div>';
+  const inline = rich('<span>red</span> blue <strong>red</strong>');
+  for (const batch of [false,true]) {
+    await mount(inline);
+    const step = {action:'replaceText',ref:await target(),...local};
+    const result = batch ? await plan([step]) : await host.act(step);
+    if (!batch) assert.equal(result.localRange,true);
+    assert.deepEqual(await state(), ['red blue 新🙂','untouched',['input']]);
+    assert.equal(await page('field.innerHTML'), '<span>red</span> blue <strong>新🙂</strong>');
+  }
+  await mount(inline);
+  const richRef = await target();
+  await plan([{action:'selectText',ref:richRef,text:'red',prefix:'blue '},
+    {action:'paste',ref:richRef,text:'green',expectedSelection:'red'}]);
+  assert.equal(await page('field.innerHTML'), '<span>red</span> blue <strong>green</strong>');
+  for (const [markup,action,args] of [
+    [inline,'replaceText',{...local,prefix:''}], [inline,'setValue',{text:'overwrite'}],
+    [rich('<span>red</span> blue <span contenteditable="false">red</span>'),'replaceText',local],
+    [rich('<span>red</span> blue <span>r</span>ed'),'replaceText',local],
+    [rich('<span hidden>red</span> blue <span>red</span>'),'replaceText',local],
+  ]) {
+    await mount(markup);
+    const original = await page('field.innerHTML');
+    await assert.rejects(act(action,args),{code:'INVALID_ACTION'});
+    assert.equal(await page('field.innerHTML'),original);
+    assert.deepEqual(await page('effects'),[]);
+  }
   for (const markup of [undefined, '<input value="red blue red">', '<div contenteditable="plaintext-only" role="textbox">red blue red</div>']) {
     await mount(markup);
     for (const prefix of ['', 'missing']) {
